@@ -1,0 +1,231 @@
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
+
+import { FLAME_PATH, FLAME_VIEWBOX } from '@/components/ui/flame-logo';
+import { PrimaryButton } from '@/components/ui/primary-button';
+import { Colors, EMBER_GRADIENT, Fonts } from '@/constants/theme';
+
+// ── WEEKLY LOG REVEAL (PHILOI_v2_DIRECTION §6) ──
+//
+// The Sunday-night ritual: the week tossed onto the collective campfire. Campus totals count up —
+// photos, gym hours, study hours, everything else — plus the most-active club and the Afterglow
+// teaser (weekend nights only). Net-new, additive; the aggregate numbers are stubbed here with a
+// TODO for the real query so the screen ships without a backend or migration.
+
+type WeeklyLog = {
+  weekRange: string;
+  moments: number;
+  photos: number;
+  gymHours: number;
+  studyHours: number;
+  otherHours: number;
+  topClub: { name: string; hours: number };
+  afterglowMoments: number;
+};
+
+// TODO (production): replace with an aggregate query over the campus's week (counts only — never
+// individual rows), thresholded so small cohorts never expose anyone. Keep this shape.
+const STUB: WeeklyLog = {
+  weekRange: 'Nov 17 – 23 · Wilfrid Laurier',
+  moments: 126,
+  photos: 1240,
+  gymHours: 918,
+  studyHours: 2106,
+  otherHours: 540,
+  topClub: { name: 'Laurier Run Club', hours: 214 },
+  afterglowMoments: 48,
+};
+
+function useCountUp(to: number, duration = 1300, delay = 300): number {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    let start: number | null = null;
+    const timer = setTimeout(() => {
+      const step = (ts: number) => {
+        if (start === null) start = ts;
+        const p = Math.min((ts - start) / duration, 1);
+        setValue(Math.floor((1 - Math.pow(1 - p, 3)) * to));
+        if (p < 1) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [to, duration, delay]);
+  return value;
+}
+
+export default function WeeklyLogScreen() {
+  const router = useRouter();
+  const data = STUB;
+
+  const photos = useCountUp(data.photos);
+  const gym = useCountUp(data.gymHours);
+  const study = useCountUp(data.studyHours);
+  const other = useCountUp(data.otherHours);
+
+  const flick = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(flick, { toValue: 1, duration: 1300, useNativeDriver: true }),
+        Animated.timing(flick, { toValue: 0, duration: 1300, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [flick]);
+  const flameScale = flick.interpolate({ inputRange: [0, 1], outputRange: [1, 1.08] });
+
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  return (
+    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      <Stack.Screen options={{ headerShown: false }} />
+
+      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        <View style={styles.head}>
+          <Text style={styles.kicker}>Weekly Log</Text>
+          <Text style={styles.title}>Your week on the Fire</Text>
+          <Text style={styles.dateline}>{data.weekRange}</Text>
+        </View>
+
+        {/* campfire scene */}
+        <View style={styles.scene}>
+          <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+            <Defs>
+              <RadialGradient id="wlGlow" cx="50%" cy="78%" r="55%">
+                <Stop offset="0" stopColor="#ff7a2f" stopOpacity={0.55} />
+                <Stop offset="0.6" stopColor="#ff7a2f" stopOpacity={0.12} />
+                <Stop offset="1" stopColor="#ff7a2f" stopOpacity={0} />
+              </RadialGradient>
+            </Defs>
+            <Circle cx="50%" cy="80%" r="60%" fill="url(#wlGlow)" />
+          </Svg>
+          <Animated.View style={{ transform: [{ scale: flameScale }] }}>
+            <Svg width={92} height={110} viewBox={`0 0 ${FLAME_VIEWBOX} ${FLAME_VIEWBOX}`}>
+              <Defs>
+                <LinearGradient id="wlFlame" x1="0" y1="0" x2="0" y2="1">
+                  <Stop offset="0" stopColor={EMBER_GRADIENT[2]} />
+                  <Stop offset="1" stopColor={EMBER_GRADIENT[0]} />
+                </LinearGradient>
+              </Defs>
+              <Path d={FLAME_PATH} fill="url(#wlFlame)" />
+            </Svg>
+          </Animated.View>
+          <Text style={styles.sceneCap}>126 moments, tossed on the fire this week</Text>
+        </View>
+
+        {/* stat grid */}
+        <View style={styles.grid}>
+          <Stat icon="camera" value={photos.toLocaleString()} label="photos shared" />
+          <Stat icon="barbell" value={`${gym.toLocaleString()} h`} label="hours at the gym" />
+          <Stat icon="book" value={`${study.toLocaleString()} h`} label="hours studying" />
+          <Stat icon="sparkles" value={`${other.toLocaleString()} h`} label="everything else" />
+        </View>
+
+        {/* most active club */}
+        <View style={styles.clubRow}>
+          <View style={styles.crest}>
+            <Text style={styles.crestText}>RC</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.clubKicker}>Most active club this week</Text>
+            <Text style={styles.clubName}>
+              {data.topClub.name} · {data.topClub.hours} hrs logged
+            </Text>
+          </View>
+        </View>
+
+        {/* afterglow teaser */}
+        <View style={styles.afterglow}>
+          <View style={styles.moon}>
+            <Ionicons name="moon" size={16} color="#1a0f2e" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.agKicker}>Afterglow</Text>
+            <Text style={styles.agValue}>{data.afterglowMoments} nightlife moments</Text>
+          </View>
+          <Text style={styles.agLock}>Fri–Sun{'\n'}8pm – 4am</Text>
+        </View>
+
+        <View style={{ marginTop: 16 }}>
+          <PrimaryButton label="Throw in your log" onPress={close} />
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function Stat({ icon, value, label }: { icon: keyof typeof Ionicons.glyphMap; value: string; label: string }) {
+  return (
+    <View style={styles.stat}>
+      <View style={styles.statIcon}>
+        <Ionicons name={icon} size={17} color="#2a1206" />
+      </View>
+      <Text style={styles.statValue}>{value}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: Colors.cream },
+  body: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 36 },
+  head: { alignItems: 'center', marginBottom: 6 },
+  kicker: { fontFamily: Fonts.bodyBold, fontSize: 10, letterSpacing: 2, textTransform: 'uppercase', color: Colors.amber },
+  title: { fontFamily: Fonts.black, fontSize: 24, color: Colors.ink, marginTop: 2 },
+  dateline: { fontFamily: Fonts.body, fontSize: 11, color: Colors.muted, marginTop: 2 },
+  scene: { height: 240, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  sceneCap: { position: 'absolute', bottom: 6, fontFamily: Fonts.bodyBold, fontSize: 12.5, color: Colors.warmSubtext },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 },
+  stat: {
+    width: '48%',
+    flexGrow: 1,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: 16,
+    backgroundColor: Colors.card,
+    padding: 13,
+  },
+  statIcon: { width: 30, height: 30, borderRadius: 9, backgroundColor: Colors.amber, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  statValue: { fontFamily: Fonts.black, fontSize: 24, color: Colors.ink },
+  statLabel: { fontFamily: Fonts.body, fontSize: 11, color: Colors.muted, marginTop: 1 },
+  clubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    borderWidth: 1,
+    borderColor: 'rgba(255,176,90,0.4)',
+    borderRadius: 14,
+    padding: 12,
+    marginTop: 12,
+    backgroundColor: Colors.card,
+  },
+  crest: { width: 34, height: 34, borderRadius: 10, backgroundColor: Colors.green, alignItems: 'center', justifyContent: 'center' },
+  crestText: { fontFamily: Fonts.black, fontSize: 13, color: '#eafff4' },
+  clubKicker: { fontFamily: Fonts.bodyBold, fontSize: 9.5, letterSpacing: 1, textTransform: 'uppercase', color: Colors.amber },
+  clubName: { fontFamily: Fonts.bodyBold, fontSize: 14, color: Colors.ink, marginTop: 1 },
+  afterglow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: 14,
+    padding: 11,
+    marginTop: 10,
+    backgroundColor: 'rgba(122,77,240,0.12)',
+  },
+  moon: { width: 34, height: 34, borderRadius: 10, backgroundColor: Colors.legend, alignItems: 'center', justifyContent: 'center' },
+  agKicker: { fontFamily: Fonts.bodyBold, fontSize: 9.5, letterSpacing: 1, textTransform: 'uppercase', color: '#c9a9ff' },
+  agValue: { fontFamily: Fonts.bodyBold, fontSize: 13.5, color: Colors.ink, marginTop: 1 },
+  agLock: { fontFamily: Fonts.body, fontSize: 10, color: Colors.muted, textAlign: 'right' },
+});

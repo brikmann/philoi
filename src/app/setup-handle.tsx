@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -581,6 +582,31 @@ export default function SetupHandleScreen() {
               )}
             </View>
           )}
+
+          {university ? (
+            <Pressable
+              onPress={() => router.push({ pathname: '/campus-lore', params: { school: university } })}
+              accessibilityRole="button"
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                marginTop: 14,
+                borderWidth: 1,
+                borderColor: 'rgba(185,139,255,0.4)',
+                borderRadius: 12,
+                paddingHorizontal: 13,
+                paddingVertical: 11,
+                backgroundColor: 'rgba(26,18,48,0.5)',
+              }}>
+              <Ionicons name="sparkles-outline" size={16} color={Colors.legend} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: Colors.ink, fontFamily: Fonts.bodyBold, fontSize: 13 }}>See your campus lore</Text>
+                <Text style={{ color: Colors.textTertiary, fontSize: 10.5, marginTop: 1 }}>Who you are, and the fire you join</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={15} color={Colors.legend} />
+            </Pressable>
+          ) : null}
         </View>
       )}
 
