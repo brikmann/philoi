@@ -13,7 +13,6 @@ import { useTrophyHall } from '@/hooks/use-trophy-hall';
 import { fetchMyProgram } from '@/lib/api/house';
 import { fetchMyLogPosts, type MyLogPost } from '@/lib/api/my-log';
 import { useAuth } from '@/lib/auth/auth-context';
-import { formatRankTier } from '@/lib/rank-tiers';
 import type { MyProgramRow } from '@/types/house';
 
 import { useEquippedCosmetics } from './equipped';
@@ -24,7 +23,7 @@ import { V2, V2_RADIUS } from './tokens';
 //
 //   hero card    — the equipped card theme behind, the avatar wearing its flare aura (spinning for
 //                  Aurora/Sparkle) + the equipped flame badge, name, @handle, patron · program
-//   chips        — streak · program rank (a personal belt, not a comparison) · lifetime XP
+//   chips        — streak · program · lifetime XP (no rank belt: ranks are retired)
 //   bio · stats  — hours locked in, longest streak, relics, posts
 //   Your Log     — a 3-up grid of your posts; the first tile is the door into the Archive
 //   clubs        — the existing ProfileClubs block
@@ -65,7 +64,7 @@ export function ProfileV2Screen() {
 
   const universal = ranks.find((r) => r.scope === 'universal');
   const xp = universal?.score ?? 0;
-  const belt = universal?.tier ? formatRankTier(universal.tier, universal.division) : null;
+  // No rank belt: ranks / divisions / tiers are retired (launch FIX-H). XP is the one lifetime stat.
   const programLabel = program ? program.program_abbrev || program.name : null;
   const hours = hall ? Math.floor(hall.stats.total_seconds / 3600) : null;
 
@@ -88,10 +87,10 @@ export function ProfileV2Screen() {
               </View>
             </View>
 
-            {/* ② identity chips — streak, program rank, XP (a lifetime stat, never spent) */}
+            {/* ② identity chips — streak, program, XP (a lifetime stat, never spent) */}
             <View style={styles.chips}>
               <Chip icon="flame" tone={V2.ember} label={`${profile.current_streak}-day streak`} />
-              {belt ? <Chip icon="ribbon" tone={V2.legend} label={programLabel ? `${programLabel} · ${belt}` : belt} /> : null}
+              {programLabel ? <Chip icon="school" tone={V2.legend} label={programLabel} /> : null}
               <Chip icon="sparkles" tone={V2.gold} label={`${xp.toLocaleString()} XP`} />
             </View>
 

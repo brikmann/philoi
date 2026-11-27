@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -10,6 +10,7 @@ import { UnlockReveal } from '@/components/economy/unlock-reveal';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Screen } from '@/components/ui/screen';
 import { SpaceButton } from '@/components/ui/space-kit';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { useShareCardCapture } from '@/hooks/use-share-card-capture';
@@ -39,7 +40,12 @@ import { getErrorMessage } from '@/lib/errors';
 // and then its reveal. Neither leg can fall through into the other's screen.
 type Phase = 'rolling' | 'animating' | 'flipping' | 'menu';
 
+// Economy v2 (launch FIX-H, 0313): retired. The route survives only for old deep links and pushes.
 export default function BoxOpenScreen() {
+  return ECONOMY_V2_ENABLED ? <Redirect href="/loadout" /> : <BoxOpenScreenLive />;
+}
+
+function BoxOpenScreenLive() {
   // The pull is BANKED before this screen renders a frame — the server granted it, salvaged the
   // dupes and spent the box the moment openBox() returned. So a render throw anywhere downstream
   // (a catalog key this build doesn't know, an art kind with no case, a null out of jsonb) must

@@ -25,6 +25,7 @@ import { GlobalFooter } from '@/components/nav/global-footer';
 import { ScreenBackground } from '@/components/ui/screen-background';
 import { OfflineBanner } from '@/components/offline-banner';
 import { RankUpWatcher } from '@/components/rank-up-watcher';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { RelicUnlockWatcher } from '@/components/relic-unlock-watcher';
 import { CindyHeaderFlame } from '@/components/cindy/cindy-header-flame';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
@@ -688,6 +689,10 @@ function RootNavigator() {
           name="purchase-success"
           options={{ headerShown: false, presentation: 'modal', gestureEnabled: false }}
         />
+        <Stack.Screen
+          name="plus-success"
+          options={{ headerShown: false, presentation: 'modal', gestureEnabled: false }}
+        />
         <Stack.Screen name="report" options={{ presentation: 'modal', title: 'Report' }} />
         <Stack.Screen name="legal" options={{ title: '' }} />
         <Stack.Screen name="blocked-users" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
@@ -736,8 +741,9 @@ function RootLayout() {
             {/* Renders nothing until a rank actually climbs. Mounted here, above the navigator, so
                 a rank earned from server-side XP (Strava/Whoop webhook, challenge payout) still
                 gets the forge no matter which screen the user is on — the done screen can only ever
-                celebrate a manual stop (punchlist 5.6). */}
-            <RankUpWatcher />
+                celebrate a manual stop (punchlist 5.6).
+                Economy v2 (launch FIX-H): ranks are retired, so there is no forge to play. */}
+            {ECONOMY_V2_ENABLED ? null : <RankUpWatcher />}
             {/* And for a DISCIPLINE RELIC (0176) — the payout Noah crossed and never saw. Relics
                 are granted by triggers on check_ins and lock_in_sessions, and the rows that fire
                 those triggers routinely arrive from somewhere the app is not: a Strava webhook, a

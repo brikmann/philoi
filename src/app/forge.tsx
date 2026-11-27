@@ -57,7 +57,7 @@ import { getErrorMessage } from '@/lib/errors';
 
 // Economy v2 (0310): this surface is retired — the route survives only for old deep links.
 export default function ForgeScreen() {
-  return ECONOMY_V2_ENABLED ? <Redirect href="/shop" /> : <ForgeScreenLive />;
+  return ECONOMY_V2_ENABLED ? <Redirect href="/loadout" /> : <ForgeScreenLive />;
 }
 
 function ForgeScreenLive() {

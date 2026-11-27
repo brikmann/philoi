@@ -1,7 +1,7 @@
 // SESSION DONE v2 (agents/11 · PHILOI_v2_DIRECTION §6 "Session Done").
 //
 // A calm close, not a payout: the brand flame SETTLED in the equipped flame colour, the session time
-// as the hero, three quiet stats, an EARNED season progress bar toward the next cosmetic, your people,
+// as the hero, three quiet stats (XP is lifetime — never spent, no season bar), your people,
 // and one primary answer — "Add to your Log". No spear-plant, no confetti, no reward reveal, no
 // prestige popup, no box. The v1 screen (lockin-done-screen.tsx) keeps all of that for flag-off.
 //
@@ -9,7 +9,6 @@
 //   • duration / XP / streak / goal  — props from lock-in/index.tsx
 //   • this week                      — fetchMyWeek (0288)
 //   • your people                    — fetchPeopleWeek (0288)
-//   • season progress                — fetchLockInPassCredit (0227) → pass_xp on the Pass curve
 //   • cheers                         — optional `cheers` prop (see CheersRow)
 // Posting reuses v1's consent exactly: postSessionToAgora with the audience the user picked, once
 // per screen, awaited, and the caption saved on BOTH exits.
@@ -26,19 +25,10 @@ import { useMyGroups } from '@/hooks/use-my-groups';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { postSessionToAgora } from '@/lib/api/agora';
 import { fetchMyFeedChannels } from '@/lib/api/feed-channels';
-import { fetchLockInPassCredit, type LockInPassCredit } from '@/lib/api/forge-pass';
 import { fetchMyWeek, fetchPeopleWeek, weekHeadline, type MyWeek, type PeopleWeek } from '@/lib/api/home';
 import { cheerPresetMeta, type ReceivedCheer } from '@/lib/api/lockin-cheers';
 import { setCheckInCaption } from '@/lib/api/lock-ins';
 import { useAuth } from '@/lib/auth/auth-context';
-import { getItem } from '@/lib/economy/catalog';
-import {
-  cumulativeXpThroughLevel,
-  levelFromXp,
-  PASS_LEVELS,
-  PRESTIGE_LEVEL_XP,
-  SEASON_XP_TOTAL,
-} from '@/lib/economy/forge-pass';
 import { getErrorMessage } from '@/lib/errors';
 import { formatDurationClock, formatSessionDuration } from '@/lib/format';
 import { GOAL_TYPE_META } from '@/lib/goal-types';
@@ -65,61 +55,6 @@ export type SessionDoneV2Props = LockInDoneScreenProps & {
   cheers?: ReceivedCheer[];
 };
 
-// ───────────────────────────── season progress (earned only) ─────────────────────────────
-
-type SeasonTarget = {
-  xp: number;
-  goalXp: number;
-  /** "On Fire" — the next cosmetic the FREE lane mints by climbing. Never a premium-lane item, box,
-   *  or embers: this bar is what you earn by showing up, not a pitch. */
-  label: string;
-  level: number | null;
-};
-
-function seasonTargetFor(passXp: number): SeasonTarget {
-  const { level } = levelFromXp(passXp);
-  const next = PASS_LEVELS.find(
-    (l) => l.level > level && l.free.some((r) => r.kind === 'item' || r.kind === 'badge')
-  );
-  if (next) {
-    const reward = next.free.find((r) => r.kind === 'item' || r.kind === 'badge');
-    const label =
-      reward?.kind === 'item' ? (getItem(reward.itemId)?.name ?? 'a new cosmetic') : reward?.kind === 'badge' ? reward.label : 'a new cosmetic';
-    return { xp: passXp, goalXp: cumulativeXpThroughLevel(next.level), label, level: next.level };
-  }
-  // Past the last earned cosmetic: the bar keeps moving toward the next prestige block.
-  const into = Math.max(0, passXp - SEASON_XP_TOTAL);
-  const goal = (Math.floor(into / PRESTIGE_LEVEL_XP) + 1) * PRESTIGE_LEVEL_XP;
-  return { xp: passXp, goalXp: SEASON_XP_TOTAL + goal, label: 'the next prestige', level: null };
-}
-
-function SeasonProgress({ credit }: { credit: LockInPassCredit }) {
-  const t = seasonTargetFor(credit.pass_xp);
-  const pct = Math.max(0, Math.min(1, t.goalXp > 0 ? t.xp / t.goalXp : 0));
-  const tail = t.level != null ? `next: ${t.label} earned at Season level ${t.level}` : `next: ${t.label}`;
-  return (
-    <V2Card style={styles.seasonCard}>
-      <View style={styles.seasonHead}>
-        <Text style={styles.seasonTitle}>Season progress</Text>
-        {credit.xp + credit.bonus_xp > 0 ? (
-          <Text style={styles.seasonGain}>+{(credit.xp + credit.bonus_xp).toLocaleString()}</Text>
-        ) : null}
-      </View>
-      <View style={styles.track} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(pct * 100) }}>
-        <LinearGradient
-          colors={V2_EMBER_GRADIENT}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={[styles.fill, { width: `${Math.max(2, pct * 100)}%` }]}
-        />
-      </View>
-      <Text style={styles.seasonSub}>
-        {t.xp.toLocaleString()} / {t.goalXp.toLocaleString()} XP · {tail}
-      </Text>
-    </V2Card>
-  );
-}
-
 // ───────────────────────────── screen ─────────────────────────────
 
 export function SessionDoneV2({
@@ -145,7 +80,6 @@ export function SessionDoneV2({
   const [forests, setForests] = useState<FeedChannel[]>([]);
   const [myWeek, setMyWeek] = useState<MyWeek | null>(null);
   const [peopleWeek, setPeopleWeek] = useState<PeopleWeek | null>(null);
-  const [passCredit, setPassCredit] = useState<LockInPassCredit | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -171,12 +105,6 @@ export function SessionDoneV2({
     fetchPeopleWeek()
       .then((w) => {
         if (!cancelled) setPeopleWeek(w);
-      })
-      .catch(() => {});
-    // Null = nothing credited (under 5 min, season not live) — no bar at all, not a "+0".
-    fetchLockInPassCredit(checkInId)
-      .then((c) => {
-        if (!cancelled) setPassCredit(c);
       })
       .catch(() => {});
     return () => {
@@ -295,7 +223,6 @@ export function SessionDoneV2({
           </Text>
         ) : null}
 
-        {passCredit ? <SeasonProgress credit={passCredit} /> : null}
 
         <CheersRow cheers={cheers} peopleWeek={peopleWeek} cosmetics={cosmetics} />
 
@@ -475,13 +402,6 @@ const styles = StyleSheet.create({
   statValue: { color: V2.ink, fontFamily: Fonts.black, fontSize: 20, fontVariant: ['tabular-nums'] },
   statLabel: { color: V2.dim, fontFamily: Fonts.bodySemiBold, fontSize: 11 },
   gymLine: { color: V2.dim, fontFamily: Fonts.bodySemiBold, fontSize: 12.5, textAlign: 'center', fontVariant: ['tabular-nums'] },
-  seasonCard: { gap: 8 },
-  seasonHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  seasonTitle: { color: V2.ink, fontFamily: Fonts.bodyBold, fontSize: 14 },
-  seasonGain: { color: V2.ember2, fontFamily: Fonts.bodyBold, fontSize: 12.5, fontVariant: ['tabular-nums'] },
-  track: { height: 8, borderRadius: 4, backgroundColor: V2.line, overflow: 'hidden' },
-  fill: { height: 8, borderRadius: 4 },
-  seasonSub: { color: V2.dim, fontFamily: Fonts.body, fontSize: 12, fontVariant: ['tabular-nums'] },
   peopleCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   faces: { flexDirection: 'row' },
   face: { marginRight: -8 },

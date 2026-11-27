@@ -389,6 +389,29 @@ export async function storeSaysPlusActive(): Promise<boolean> {
   }
 }
 
+/**
+ * Subscribe to RevenueCat customer-info pushes (renewal, expiry, a purchase finishing on another
+ * screen) and hear whether Philoi+ is active in each. Returns the unsubscribe. A no-op when billing
+ * isn't configured. The SDK keeps listeners JS-side, so this is safe before configure resolves.
+ */
+export function addPlusListener(onChange: (active: boolean) => void): () => void {
+  const rc = sdk();
+  if (!isBillingConfigured() || !rc) return () => {};
+  const listener = (info: CustomerInfo) => onChange(hasPhiloiPlus(info));
+  try {
+    rc.default.addCustomerInfoUpdateListener(listener);
+  } catch {
+    return () => {};
+  }
+  return () => {
+    try {
+      rc.default.removeCustomerInfoUpdateListener(listener);
+    } catch {
+      // nothing to remove
+    }
+  };
+}
+
 export function hasForgePass(info: CustomerInfo): boolean {
   return info.entitlements.active[FORGE_PASS_ENTITLEMENT] !== undefined;
 }

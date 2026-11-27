@@ -25,7 +25,7 @@ import { RARITY_COLOR, RARITY_LABEL, SALVAGE_EMBERS, SALVAGE_PCT } from '@/lib/e
 
 // Economy v2 (0310): this surface is retired — the route survives only for old deep links.
 export default function BoxDetailScreen() {
-  return ECONOMY_V2_ENABLED ? <Redirect href="/shop" /> : <BoxDetailScreenLive />;
+  return ECONOMY_V2_ENABLED ? <Redirect href="/loadout" /> : <BoxDetailScreenLive />;
 }
 
 function BoxDetailScreenLive() {

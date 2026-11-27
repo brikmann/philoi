@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
@@ -129,7 +129,12 @@ function prestigeRewards(rewards: PassPrestigeReward[]): PassReward[] {
   return out;
 }
 
+// Economy v2 (launch FIX-H, 0313): retired. The route survives only for old deep links and pushes.
 export default function ForgePassScreen() {
+  return ECONOMY_V2_ENABLED ? <Redirect href="/loadout" /> : <ForgePassScreenLive />;
+}
+
+function ForgePassScreenLive() {
   const router = useRouter();
   // Full-bleed (`edges={[]}`) so the sky reaches the status bar; this screen insets its own chrome.
   // Top only: the global footer sits under this screen and already absorbs the home-indicator

@@ -1,23 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
 
-import { useAuth } from '@/lib/auth/auth-context';
+import { usePhiloiPlus } from '@/hooks/use-philoi-plus';
 
 const DEV_MEMBER_OVERRIDE_KEY = 'philoi_dev_member_override';
 
 /**
- * Thin stub for the FEATURE-GATING membership that never shipped: Philoi's app features are free
- * for everyone, so nothing here gates anything, and `is_pro` has no live writer.
+ * "Does this account hold Philoi+?" — now a thin wrapper over usePhiloiPlus() (RevenueCat's
+ * `philoi_plus` entitlement OR the server's `my_philoi_plus()` record), keeping the old
+ * `{ isMember, devOverride, setDevOverride }` shape so archive.tsx and Settings keep working.
+ * Philoi+ only gates self-facing extras (archive depth, cosmetics); never XP or standing.
  *
  * ⚠️ NOT the Flame Pass. The Pass is an entitlement (`forge_pass`) owned by RevenueCat and read
- * from `pass.owns_premium` on the inventory — see hooks/use-inventory.ts. This hook answers a
- * different question ("does this account hold a Philoi membership") that the product no longer
- * asks, and the flat-membership pricing it used to point at has been deleted from lib/billing.ts.
- * It survives only for the dev override in Settings; do not reach for it to decide whether someone
- * bought the season.
+ * from `pass.owns_premium` on the inventory — see hooks/use-inventory.ts.
  */
 export function useEntitlement() {
-  const { profile } = useAuth();
+  const { isPlus } = usePhiloiPlus();
   const [devOverride, setDevOverrideState] = useState(false);
 
   useEffect(() => {
@@ -29,7 +27,7 @@ export function useEntitlement() {
     await SecureStore.setItemAsync(DEV_MEMBER_OVERRIDE_KEY, String(value));
   }, []);
 
-  const isMember = Boolean(profile?.is_pro) || (__DEV__ && devOverride);
+  const isMember = isPlus || (__DEV__ && devOverride);
 
   return { isMember, devOverride, setDevOverride };
 }

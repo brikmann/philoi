@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -13,6 +13,7 @@ import { ShineSweep } from '@/components/pass/pass-motion';
 import { IconText } from '@/components/ui/icon';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Screen } from '@/components/ui/screen';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useInventory } from '@/hooks/use-inventory';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
@@ -56,7 +57,12 @@ const at = (ms: number) => ms / INTRO_MS;
 const POLL_MS = 2500;
 const POLL_TRIES = 6;
 
+// Economy v2 (launch FIX-H, 0313): retired. The route survives only for old deep links and pushes.
 export default function PurchaseSuccessScreen() {
+  return ECONOMY_V2_ENABLED ? <Redirect href="/" /> : <PurchaseSuccessScreenLive />;
+}
+
+function PurchaseSuccessScreenLive() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { product } = useLocalSearchParams<{ product?: string }>();

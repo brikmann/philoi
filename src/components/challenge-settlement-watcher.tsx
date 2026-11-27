@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { ChallengeRewardScreen } from '@/components/economy/challenge-reward-screen';
 import { ChallengeWinShareCard } from '@/components/economy/challenge-win-share-card';
 import { prefetchAvatars } from '@/components/economy/king-statue';
@@ -93,7 +94,7 @@ export function ChallengeSettlementWatcher() {
   const current = queue[0] ?? null;
   // `challengeRewardResult` takes the challenge shape the info screen passes it. The row carries
   // exactly those columns (0137), so this is a rename, not a second derivation of anything.
-  const result =
+  const built =
     current && current.placement != null
       ? challengeRewardResult(
           {
@@ -108,6 +109,9 @@ export function ChallengeSettlementWatcher() {
           session?.user.id
         )
       : null;
+  // Economy v2 (launch FIX-H): the placement and XP are real; a box or embers in an old payload is
+  // not (0313 mints neither), so the reveal never promises one.
+  const result = built && ECONOMY_V2_ENABLED ? { ...built, embers: 0, box: null } : built;
 
   /**
    * Stamp it shown and move to the next.
@@ -217,8 +221,8 @@ export function ChallengeSettlementWatcher() {
               myUserId={session?.user.id ?? null}
               challengeName={challengeTitle(current)}
               handle={profile?.handle ?? null}
-              rankTier={shareRank.tier}
-              division={shareRank.division}
+              rankTier={ECONOMY_V2_ENABLED ? undefined : shareRank.tier}
+              division={ECONOMY_V2_ENABLED ? undefined : shareRank.division}
             />
           </View>
         </SafeAreaView>

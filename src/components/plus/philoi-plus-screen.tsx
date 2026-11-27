@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
@@ -9,8 +9,9 @@ import { PrimaryButton } from '@/components/ui/primary-button';
 import { SPACE_GUTTER, SpaceHeader, SpaceSection } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { Colors, EMBER_GRADIENT, Fonts, Spacing } from '@/constants/theme';
+import { usePhiloiPlus } from '@/hooks/use-philoi-plus';
 import { useProductPrices } from '@/hooks/use-purchase';
-import { isBillingConfigured, purchaseProduct, restorePurchases, storeSaysPlusActive } from '@/lib/billing';
+import { isBillingConfigured, purchaseProduct, restorePurchases } from '@/lib/billing';
 import { PHILOI_PLUS_PLANS, type PhiloiPlusPlan } from '@/lib/economy/iap';
 import { getErrorMessage } from '@/lib/errors';
 
@@ -21,26 +22,28 @@ import { getErrorMessage } from '@/lib/errors';
 // last, every row taps to a preview) → the never-pay-to-win promise → gift → restore + terms.
 //
 // Prices are the STORE's localized strings, never literals (see lib/billing.ts). PhiloiPlusPlan's
-// listPrice exists for copy only. A build without keys, or with the products not yet created, shows
-// "—" and refuses to buy rather than inventing a charge.
+// listPrice exists for copy only: a build without keys, or with the products not yet created, shows
+// the list price GREYED (so the tiers still read $3.99 / $14.99 / $24.99) and refuses to buy rather
+// than inventing a charge. The buy button never quotes a listPrice.
+//
+// A cleared purchase (or a Restore that finds Philoi+) refreshes the shared usePhiloiPlus store and
+// replaces this screen with /plus-success.
 
 const GOOD = '#7CE0A3';
 
-type PreviewKind = 'flames' | 'flares' | 'cards' | 'icons' | 'analytics' | 'ads' | 'early' | 'archive' | 'afterglow' | 'campfires';
+type PreviewKind = 'flames' | 'cards' | 'icons' | 'analytics' | 'ads' | 'archive' | 'afterglow' | 'campfires';
 
 type Row = { key: PreviewKind; label: string; free: string | boolean; plus: string | boolean };
 
 // Binary ✓/✗ unlocks first, quantitative upgrades last (direction §10).
 const ROWS: Row[] = [
-  { key: 'flames', label: 'All flame colours', free: false, plus: true },
-  { key: 'flares', label: 'Animated flares', free: false, plus: true },
+  { key: 'flames', label: 'Flame colours & flares', free: false, plus: true },
   { key: 'cards', label: 'Profile card themes', free: false, plus: true },
   { key: 'icons', label: 'Custom app icons', free: false, plus: true },
   { key: 'analytics', label: 'Personal analytics', free: false, plus: true },
   { key: 'ads', label: 'No ads', free: false, plus: true },
-  { key: 'early', label: 'Early access', free: false, plus: true },
-  { key: 'archive', label: 'Archive', free: '8 wks', plus: '∞' },
-  { key: 'afterglow', label: 'Afterglow clips', free: '15s', plus: '60s' },
+  { key: 'archive', label: 'Log archive', free: '8 wks', plus: '∞' },
+  { key: 'afterglow', label: 'Afterglow', free: '15s', plus: '60s' },
   { key: 'campfires', label: 'Campfire size', free: '8', plus: '50' },
 ];
 
@@ -50,17 +53,7 @@ export function PhiloiPlusScreen() {
   const [selected, setSelected] = useState<PhiloiPlusPlan['key']>('semester');
   const [preview, setPreview] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
-  const [active, setActive] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void storeSaysPlusActive().then((on) => {
-      if (!cancelled) setActive(on);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { isPlus: active, refresh } = usePhiloiPlus();
 
   const plan = PHILOI_PLUS_PLANS.find((p) => p.key === selected) ?? PHILOI_PLUS_PLANS[1];
   const planPrice = prices[plan.productId];
@@ -75,8 +68,8 @@ export function PhiloiPlusScreen() {
       const outcome = await purchaseProduct(plan.productId);
       switch (outcome.status) {
         case 'granted':
-          setActive(true);
-          Alert.alert('Thank you', 'You’re keeping the fire lit. Philoi+ is yours.');
+          await refresh();
+          router.replace('/plus-success');
           break;
         case 'pending':
           Alert.alert('Almost there', 'Your purchase is pending. Philoi+ turns on as soon as it clears.');
@@ -98,8 +91,12 @@ export function PhiloiPlusScreen() {
   async function onRestore() {
     try {
       const { restoredPlus } = await restorePurchases();
-      if (restoredPlus) setActive(true);
-      Alert.alert(restoredPlus ? 'Restored' : 'Nothing to restore', restoredPlus ? 'Philoi+ is back on this device.' : 'No Philoi+ purchase was found for this account.');
+      if (restoredPlus) {
+        await refresh();
+        router.replace('/plus-success');
+        return;
+      }
+      Alert.alert('Nothing to restore', 'No Philoi+ purchase was found for this account.');
     } catch (e) {
       Alert.alert('Couldn’t restore', getErrorMessage(e, 'Something went wrong.'));
     }
@@ -137,7 +134,10 @@ export function PhiloiPlusScreen() {
                   </View>
                 ) : null}
                 <Text style={[styles.tierLabel, on && styles.tierLabelOn]}>{p.label}</Text>
-                <Text style={styles.tierPrice}>{prices[p.productId] ?? '—'}</Text>
+                {/* Store price when known; otherwise the list price, greyed, as copy — never a charge. */}
+                <Text style={[styles.tierPrice, !prices[p.productId] && styles.tierPriceList]}>
+                  {prices[p.productId] ?? p.listPrice}
+                </Text>
                 <Text style={styles.tierPeriod}>{p.period}</Text>
               </Pressable>
             );
@@ -145,7 +145,9 @@ export function PhiloiPlusScreen() {
         </View>
         <Text style={styles.lunch}>Less than lunch, to help support your community.</Text>
 
-        {active ? null : (
+        {active ? (
+          <PrimaryButton label="Customize" onPress={() => router.push('/loadout')} />
+        ) : (
           <PrimaryButton
             label={planPrice ? `Get Philoi+ · ${planPrice}` : `Get Philoi+ · ${plan.label}`}
             onPress={() => void onBuy()}
@@ -182,7 +184,7 @@ export function PhiloiPlusScreen() {
 
         {/* fairness */}
         <View style={styles.fair}>
-          <Text style={styles.fairTitle}>Never pay-to-win</Text>
+          <Text style={styles.fairTitle}>Never pay-to-win — XP & standing stay earned.</Text>
           <Text style={styles.fairBody}>
             Philoi+ never touches the leaderboards, your rank, your hours or who can find you. Every board, PR and streak is
             free and fair for everyone. Privacy controls are free too.
@@ -273,13 +275,11 @@ const CARD_THEMES: [string, string][] = [
 ];
 
 const PREVIEW_COPY: Record<PreviewKind, string> = {
-  flames: 'Your flame, any colour. It shows everywhere your name burns.',
-  flares: 'Glow, Pulse, Aurora, Sparkle. An aura around your flame, tinted to match.',
+  flames: 'Your flame, any colour, with an animated flare (Glow, Pulse, Aurora, Sparkle) tinted to match. It shows everywhere your name burns.',
   cards: 'Your profile card’s background, your way.',
   icons: 'Swap the Philoi icon on your home screen.',
   analytics: 'Your own study hours, streaks and PR trends. Only you see them; they never rank you.',
   ads: 'Philoi+ keeps your feed ad-free if ads ever arrive.',
-  early: 'Try new features before everyone else.',
   archive: 'Free keeps your last 8 weeks. Philoi+ keeps everything, with export.',
   afterglow: 'Longer Afterglow clips: up to 60 seconds instead of 15.',
   campfires: 'Bigger campfires: up to 50 people instead of 8.',
@@ -289,18 +289,17 @@ function PreviewArt({ kind }: { kind: PreviewKind }): ReactNode {
   switch (kind) {
     case 'flames':
       return (
-        <View style={styles.artRow}>
-          {FLAME_COLOURS.map((c, i) => (
-            <Flame key={c} size={30} color={c} id={`pvFlame${i}`} />
-          ))}
-        </View>
-      );
-    case 'flares':
-      return (
-        <View style={styles.artRow}>
-          {FLAME_COLOURS.slice(0, 4).map((c, i) => (
-            <Flame key={c} size={40} color={c} id={`pvFlare${i}`} glow />
-          ))}
+        <View style={styles.artCol}>
+          <View style={styles.artRow}>
+            {FLAME_COLOURS.map((c, i) => (
+              <Flame key={c} size={30} color={c} id={`pvFlame${i}`} />
+            ))}
+          </View>
+          <View style={styles.artRow}>
+            {FLAME_COLOURS.slice(0, 4).map((c, i) => (
+              <Flame key={c} size={40} color={c} id={`pvFlare${i}`} glow />
+            ))}
+          </View>
         </View>
       );
     case 'cards':
@@ -346,7 +345,6 @@ function PreviewArt({ kind }: { kind: PreviewKind }): ReactNode {
     case 'campfires':
       return <Upgrade from="8 people" to="50 people" />;
     case 'ads':
-    case 'early':
       return <Flame size={48} id={`pv${kind}`} />;
   }
 }
@@ -386,6 +384,7 @@ const styles = StyleSheet.create({
   tierLabel: { color: Colors.spaceDim, fontFamily: Fonts.bodyBold, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6 },
   tierLabelOn: { color: Colors.ink },
   tierPrice: { color: Colors.ink, fontFamily: Fonts.displayHeavy, fontSize: 20, fontVariant: ['tabular-nums'] },
+  tierPriceList: { color: Colors.spaceDim },
   tierPeriod: { color: Colors.spaceDim, fontFamily: Fonts.body, fontSize: 11 },
   lunch: { color: Colors.spaceDim, fontFamily: Fonts.bodySemiBold, fontSize: 13, textAlign: 'center' },
   table: { borderRadius: 16, borderWidth: 1, borderColor: Colors.spaceLine, overflow: 'hidden' },
@@ -429,6 +428,7 @@ const styles = StyleSheet.create({
   sheetTitle: { color: Colors.ink, fontFamily: Fonts.bodyBold, fontSize: 18 },
   sheetArt: { alignItems: 'center', justifyContent: 'center', minHeight: 110, borderRadius: 16, backgroundColor: 'rgba(26,18,48,0.6)', padding: Spacing.three },
   sheetBody: { color: Colors.spaceDim, fontFamily: Fonts.body, fontSize: 14, lineHeight: 20 },
+  artCol: { gap: Spacing.three, alignItems: 'center' },
   artRow: { flexDirection: 'row', gap: Spacing.two, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' },
   appIcon: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.spaceLine },
   upgrade: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },

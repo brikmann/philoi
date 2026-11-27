@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Modal, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { GoalCompleteRewardScreen } from '@/components/economy/goal-complete-reward-screen';
 import { useRevealFloor } from '@/components/economy/reward-reveal';
 import { ScreenBackground } from '@/components/ui/screen-background';
@@ -51,7 +52,13 @@ import type { UnseenGoalReward } from '@/types/database';
 // the only client-side leak left is a fetch still in flight when the session changes, and the queue
 // below carries whose it is so that one renders nothing rather than needing a cleanup effect.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
+// Economy v2 (launch FIX-H): this reveal IS the box + embers payout, and 0313 mints neither, so
+// there is nothing honest left to show. The goal itself still completes and counts.
 export function GoalCompletionWatcher() {
+  return ECONOMY_V2_ENABLED ? null : <GoalCompletionWatcherLive />;
+}
+
+function GoalCompletionWatcherLive() {
   const { session } = useAuth();
   const router = useRouter();
   // The unseen set, TAGGED WITH WHOSE IT IS. A bare array would need an effect to clear it when the

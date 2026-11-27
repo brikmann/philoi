@@ -28,7 +28,7 @@ import { DIRECT_BUY_PRICE, RARITY_COLOR, SALVAGE_EMBERS, rarityGlow } from '@/li
 
 // Economy v2 (0310): this surface is retired — the route survives only for old deep links.
 export default function ShopItemScreen() {
-  return ECONOMY_V2_ENABLED ? <Redirect href="/shop" /> : <ShopItemScreenLive />;
+  return ECONOMY_V2_ENABLED ? <Redirect href="/loadout" /> : <ShopItemScreenLive />;
 }
 
 function ShopItemScreenLive() {

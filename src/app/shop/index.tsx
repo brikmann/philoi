@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,7 +11,6 @@ import { MemeDropCard } from '@/components/economy/meme-drop-card';
 import { FlamePassTile } from '@/components/pass/flame-pass-tile';
 import { PreviewBadgeCorner } from '@/components/economy/preview-button';
 import { SPACE_GUTTER, SpaceHeader, SpaceSection } from '@/components/ui/space-kit';
-import { UnlocksScreen } from '@/components/economy/unlocks-screen';
 import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useCoachMark } from '@/hooks/use-coach-mark';
@@ -79,7 +78,7 @@ function rotatesInLabel(now: number): string {
 
 // Economy v2 (§10, 0310): the shop is retired; /shop is the Unlocks surface instead.
 export default function ShopScreen() {
-  return ECONOMY_V2_ENABLED ? <UnlocksScreen /> : <ShopScreenLive />;
+  return ECONOMY_V2_ENABLED ? <Redirect href="/loadout" /> : <ShopScreenLive />;
 }
 
 function ShopScreenLive() {

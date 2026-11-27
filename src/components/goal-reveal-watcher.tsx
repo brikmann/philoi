@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { AppState, Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { GoalStreakRewardScreen } from '@/components/economy/goal-streak-reward-screen';
 import { useRevealFloor } from '@/components/economy/reward-reveal';
 import { ScreenBackground } from '@/components/ui/screen-background';
@@ -57,7 +58,13 @@ import { shiftGoalReveal, useNextGoalReveal } from '@/lib/goal-reveal-queue';
  */
 const LOCKED_IN_SYNC_MS = 60_000;
 
+// Economy v2 (launch FIX-H): the daily reveal is the ember payout, and 0313 mints none. The goal
+// and its streak still complete and count; there is just no wallet figure to announce.
 export function GoalRevealWatcher() {
+  return ECONOMY_V2_ENABLED ? null : <GoalRevealWatcherLive />;
+}
+
+function GoalRevealWatcherLive() {
   const { session } = useAuth();
   const { session: activeSession } = useActiveSession();
   const { connected: deviceFitnessConnected } = useFitnessConnection();
