@@ -69,6 +69,46 @@ const GRANTING_EVENTS = new Set([
   'UNCANCELLATION',
 ]);
 
+// ─────────────────────────────── Philoi+ (0313) ───────────────────────────────
+// MONEY-CRITICAL. Must match PHILOI_PLUS_PLANS in src/lib/economy/iap.ts (pinned by check:iap).
+// Philoi+ is a subscription, so unlike embers it has a lifecycle: every event below WRITES the
+// membership row (plus_set_membership), which is what equip_cosmetic checks server-side. The client
+// also reads RevenueCat directly for display; this row is the server's source of truth.
+const PHILOI_PLUS_PRODUCTS = new Set([
+  'app.philoi.plus.monthly',
+  'app.philoi.plus.semester',
+  'app.philoi.plus.annual',
+]);
+/** Semester may be sold as a NON-renewing 4-month pass (neither store has a 4-month auto-renew).
+ *  If RevenueCat sends no expiration for it, the pass runs this long from purchase. */
+const SEMESTER_PASS_MS = 122 * 24 * 60 * 60 * 1000;
+
+/** Events after which the member HAS Philoi+ (until expiration_at_ms). CANCELLATION only turns off
+ *  auto-renew — access runs to the period end — so it is an "active until" write too. */
+const PLUS_ACTIVE_EVENTS = new Set([
+  'INITIAL_PURCHASE',
+  'NON_RENEWING_PURCHASE',
+  'RENEWAL',
+  'UNCANCELLATION',
+  'PRODUCT_CHANGE',
+  'CANCELLATION',
+  'BILLING_ISSUE',
+  'SUBSCRIPTION_EXTENDED',
+  'TEMPORARY_ENTITLEMENT_GRANT',
+]);
+/** Events after which access has ended. */
+const PLUS_ENDED_EVENTS = new Set(['EXPIRATION', 'SUBSCRIPTION_PAUSED']);
+
+function plusExpiry(event: Record<string, unknown>, productId: string): string | null {
+  const exp = Number(event.expiration_at_ms ?? 0);
+  if (exp > 0) return new Date(exp).toISOString();
+  if (productId === 'app.philoi.plus.semester') {
+    const bought = Number(event.purchased_at_ms ?? 0) || Date.now();
+    return new Date(bought + SEMESTER_PASS_MS).toISOString();
+  }
+  return null; // lifetime / unknown: active with no expiry
+}
+
 /** Timing-safe compare, so the secret can't be recovered a byte at a time. */
 function secretMatches(provided: string | null, expected: string): boolean {
   if (!provided || provided.length !== expected.length) return false;
@@ -110,6 +150,10 @@ Deno.serve(async (req) => {
   const eventType = String(event.type ?? '');
   const appUserId = String(event.app_user_id ?? '');
   const productId = String(event.product_id ?? '');
+
+  if (PHILOI_PLUS_PRODUCTS.has(productId)) {
+    return handlePlus(event, eventId, eventType, appUserId, productId);
+  }
 
   if (!GRANTING_EVENTS.has(eventType)) {
     // Acknowledged on purpose — see the note about 200 meaning "stop sending this".
@@ -181,3 +225,62 @@ Deno.serve(async (req) => {
     headers: { 'Content-Type': 'application/json' },
   });
 });
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+/** Philoi+ lifecycle → plus_memberships (source 'store'). Idempotent: it is a state write, not a
+ *  credit, so a redelivered event just rewrites the same row. */
+async function handlePlus(
+  event: Record<string, unknown>,
+  eventId: string,
+  eventType: string,
+  appUserId: string,
+  productId: string
+): Promise<Response> {
+  const active = PLUS_ACTIVE_EVENTS.has(eventType);
+  if (!active && !PLUS_ENDED_EVENTS.has(eventType)) {
+    console.log(`[revenuecat] plus: ignoring ${eventType} (${eventId})`);
+    return json({ ok: true, ignored: eventType });
+  }
+
+  const service = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const { data: userId, error: lookupError } = await service.rpc('profile_id_for_app_user', {
+    p_app_user_id: appUserId,
+  });
+  if (lookupError) {
+    console.error('[revenuecat] plus: user lookup failed', lookupError);
+    return new Response('Lookup failed', { status: 500 });
+  }
+  if (!userId) {
+    console.error(`[revenuecat] plus: NO PROFILE for app_user_id "${appUserId}" on ${eventId}`);
+    return json({ ok: true, unmatchedUser: appUserId });
+  }
+
+  // Same sandbox rule as the ember/Pass path (main tree, uncommitted at the time of writing): a
+  // sandbox purchase is free, so it grants Philoi+ only to dev/test accounts unless
+  // HONOR_SANDBOX_IAP=true (store review). Without this a TestFlight build is free Philoi+.
+  const environment = String(event.environment ?? '');
+  if (environment !== 'PRODUCTION' && Deno.env.get('HONOR_SANDBOX_IAP') !== 'true') {
+    const { data: prof } = await service.from('profiles').select('is_dev, is_test').eq('id', userId).maybeSingle();
+    if (!(prof?.is_dev || prof?.is_test)) {
+      console.warn(`[revenuecat] plus: dropping ${environment || 'NON-PROD'} ${eventType} for non-tester ${userId} (${eventId})`);
+      return json({ ok: true, droppedSandbox: environment || 'non-production' });
+    }
+  }
+
+  const { data, error } = await service.rpc('plus_set_membership', {
+    p_user: userId,
+    p_source: 'store',
+    p_active: active,
+    p_product_id: productId,
+    p_expires_at: active ? plusExpiry(event, productId) : new Date().toISOString(),
+  });
+  if (error) {
+    console.error(`[revenuecat] plus: write failed for ${eventId}`, error);
+    return new Response('Membership write failed', { status: 500 });
+  }
+  console.log(`[revenuecat] plus ${eventType} ${productId} → user ${userId} member=${String(data)}`);
+  return json({ ok: true, member: data });
+}

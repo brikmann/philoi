@@ -32,7 +32,7 @@ import { V2, V2_RADIUS } from './tokens';
 // SETTINGS v2 (agents/16, PHILOI_v2_DIRECTION §6 Settings, §7 consent spine). Behind UI_V2; the
 // production screen in src/app/settings.tsx is untouched and still what ships with the flag off.
 //
-//   ① Presence & privacy — first, ember-bordered. Always free, never paywalled (§7, §10).
+//   ① Presence & privacy — first, ember-bordered (§7).
 //   ② Your stuff        — Archive first, then Customize, Shop / Philoi+.
 //   ③ Account           — the existing account rows, same handlers/RPCs as the production screen.
 //   ④ Log out.
@@ -358,7 +358,6 @@ export function SettingsV2() {
               <Ionicons name="shield-checkmark" size={16} color={V2.ember} />
               <Text style={styles.privacyTitle}>PRESENCE & PRIVACY</Text>
             </View>
-            <Text style={styles.privacyCaption}>Always free. Never paywalled.</Text>
 
             <ToggleRow
               icon="location"
@@ -600,7 +599,6 @@ const styles = StyleSheet.create({
   },
   privacyHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   privacyTitle: { color: V2.ember2, fontFamily: Fonts.black, fontSize: 12.5, letterSpacing: 1.2 },
-  privacyCaption: { color: V2.gold, fontFamily: Fonts.bodySemiBold, fontSize: 12, marginTop: 3, marginBottom: 4 },
 
   group: { paddingVertical: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },

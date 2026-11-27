@@ -142,6 +142,20 @@ if (/EMBER_PACKS[\s\S]*?\];/.test(read(CLIENT)) && /price:\s*'\$/.test(read(CLIE
   fail('a hardcoded `price: \'$…\'` is back in EMBER_PACKS — prices must come from the store at runtime');
 }
 
+// Philoi+ (0313): the app's PHILOI_PLUS_PLANS and the webhook's PHILOI_PLUS_PRODUCTS must be the
+// same set, or a subscriber is charged and the server never records the membership.
+{
+  const clientPlus = new Set([...read(IAP).matchAll(/productId:\s*'(app\.philoi\.plus\.[^']+)'/g)].map((m) => m[1]));
+  const block = webhookSrc.match(/const PHILOI_PLUS_PRODUCTS\s*=\s*new Set\(\[([\s\S]*?)\]\)/);
+  const hookPlus = new Set(block ? [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]) : []);
+  if (clientPlus.size === 0) fail('PHILOI_PLUS_PLANS parsed as empty in iap.ts');
+  if (!block) fail('could not find PHILOI_PLUS_PRODUCTS in the webhook');
+  for (const id of clientPlus) if (!hookPlus.has(id)) fail(`Philoi+ "${id}" is sold by the app but the webhook ignores it`);
+  for (const id of hookPlus) if (!clientPlus.has(id)) fail(`Philoi+ "${id}" is in the webhook but the app does not sell it`);
+  for (const id of hookPlus) if (webhookPacks.has(id) || webhookLegacy.has(id)) fail(`"${id}" is both Philoi+ and an ember pack`);
+  console.log(`  Philoi+: ${[...clientPlus].join(', ')}`);
+}
+
 if (failures > 0) {
   console.error(`\n${failures} problem(s). These ids are money-critical — do not ship until they match.`);
   process.exit(1);
