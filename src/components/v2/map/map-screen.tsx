@@ -1,18 +1,23 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { PlacePicker, placeLiveLabel } from '@/components/v2/composer-blocks';
+import { useCampusVerified } from '@/hooks/use-campus-verified';
+import { PRECISE_ACCURACY_M, useDeviceLocation } from '@/hooks/use-device-location';
 import { useAuth } from '@/lib/auth/auth-context';
+import { centroid, metresBetween, ON_CAMPUS_M, placeAt } from '@/lib/campus-geo';
 import { getErrorMessage } from '@/lib/errors';
 import {
   checkInAt,
+  checkInByLocation,
   fetchFriendsOnMap,
   fetchMyPresence,
   fetchPlaceLiveCounts,
+  fetchPlaceRadii,
   PresenceUnavailableError,
   setPresenceVisibility,
   type FriendOnMap,
@@ -24,18 +29,35 @@ import {
 import { V2, V2_CATEGORY, V2_CATEGORY_LABEL } from '../tokens';
 import { CampusMap, type MapMode } from './campus-map';
 import { FriendQuickCard } from './friend-card';
+import { PlaceSheet } from './place-sheet';
 
 // The v2 Map tab (05 places + 06 friends). Reads ONLY presence (0308): place_live_counts for the
 // places layer, friends_on_map for bubbles, the caller's own presence row for the ghost toggle.
 // Counts under 8 never render as a number ("quiet"), and the screen never reads dead: an all-quiet
 // campus still shows every venue with a soft glow and an invitation to check in.
+//
+// GATED ON CAMPUS VERIFICATION (FIX-D/E): unverified, this is one explicit "verify to unlock" screen;
+// no map, no location prompt, nothing that implies the map is ready.
+//
+// REAL LOCATION, PRECISE-IN / VENUE-OUT (FIX-E). The device fix (useDeviceLocation) frames the map,
+// draws your own dot, and detects the venue you're standing in. Checking in from it hands the fix to
+// set_presence, which snaps it to that venue and discards it. Friends only ever see the venue.
+// Location denied (or a binary without expo-location) is not a dead end: the places list and manual
+// check-in still work, under a "turn on location" prompt.
 
 const REFRESH_MS = 60_000;
 
 export function MapScreenV2() {
-  const { session, profile } = useAuth();
+  const router = useRouter();
+  const { session } = useAuth();
   const userId = session?.user.id ?? null;
-  const verified = Boolean(profile?.university_email_verified);
+  const { verified, canVerify, verifyRoute } = useCampusVerified();
+
+  const [focused, setFocused] = useState(false);
+  const location = useDeviceLocation(focused && verified);
+  const { recheck } = location;
+  const [radii, setRadii] = useState<Map<string, number>>(() => new Map());
+  const [sheetPlace, setSheetPlace] = useState<string | null>(null);
 
   const [mode, setMode] = useState<MapMode>('places');
   const [places, setPlaces] = useState<LivePlace[]>([]);
@@ -51,7 +73,10 @@ export function MapScreenV2() {
   const [sheetOpen, setSheetOpen] = useState(true);
 
   const load = useCallback(async () => {
-    if (!userId) return;
+    if (!userId || !verified) {
+      setLoading(false);
+      return;
+    }
     try {
       const [p, f, m] = await Promise.all([fetchPlaceLiveCounts(), fetchFriendsOnMap(), fetchMyPresence(userId)]);
       setPlaces(p);
@@ -63,15 +88,39 @@ export function MapScreenV2() {
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [userId, verified]);
 
   useFocusEffect(
     useCallback(() => {
+      setFocused(true);
       load();
       const t = setInterval(load, REFRESH_MS);
-      return () => clearInterval(t);
+      return () => {
+        clearInterval(t);
+        setFocused(false);
+      };
     }, [load])
   );
+
+  // The registry's radii, once: venue detection runs the same test set_presence does.
+  useEffect(() => {
+    if (!verified) return;
+    let alive = true;
+    fetchPlaceRadii().then((r) => {
+      if (alive) setRadii(r);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [verified]);
+
+  // Back from Settings with location switched on: pick it up without a restart.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') recheck();
+    });
+    return () => sub.remove();
+  }, [recheck]);
 
   const visibility: PresenceVisibility = me?.visibility ?? 'campus';
   const ghost = visibility === 'off';
@@ -109,6 +158,48 @@ export function MapScreenV2() {
     });
 
   const selectedPlace = places.find((p) => p.place_id === selected) ?? null;
+  const openPlace = places.find((p) => p.place_id === sheetPlace) ?? null;
+
+  // The fix only counts as "on campus" near the registry; off campus, the map stays framed on the
+  // venues and the chip says so.
+  const fix = location.fix;
+  const center = centroid(places);
+  const onCampusFix =
+    fix && center && metresBetween(fix.lat, fix.lng, center.lat, center.lng) <= ON_CAMPUS_M ? fix : null;
+  const detected = onCampusFix ? placeAt(onCampusFix.lat, onCampusFix.lng, places, radii) : null;
+  const precise = fix?.accuracy != null && fix.accuracy <= PRECISE_ACCURACY_M;
+  const locOff =
+    location.status === 'denied' || location.status === 'unavailable' || location.status === 'undetermined';
+
+  const checkInHere = () =>
+    run(async () => {
+      if (!onCampusFix) return;
+      const snapped = await checkInByLocation(onCampusFix.lat, onCampusFix.lng);
+      if (!snapped) Alert.alert('Not at a campus spot', 'Move a little closer to a venue, or pick it from the list.');
+      setPicking(false);
+    });
+
+  // -- the gate --
+  if (!verified) {
+    return (
+      <SafeAreaView edges={['top']} style={styles.safe}>
+        <AppTopBar title="Map" />
+        <View style={styles.gate}>
+          <View style={styles.gateIcon}>
+            <Ionicons name="lock-closed" size={26} color={V2.ember2} />
+          </View>
+          <Text style={styles.gateTitle}>Verify your campus email to see who&apos;s live</Text>
+          {canVerify ? (
+            <Pressable onPress={() => router.push(verifyRoute)} style={styles.gateBtn} accessibilityRole="button">
+              <Text style={styles.gateBtnText}>Verify campus email</Text>
+            </Pressable>
+          ) : (
+            <Text style={styles.gateBody}>Your school can&apos;t be verified yet. The map opens as soon as it can.</Text>
+          )}
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
@@ -120,11 +211,9 @@ export function MapScreenV2() {
         ) : places.length === 0 ? (
           <View style={styles.emptyMap}>
             <Ionicons name="map" size={34} color={V2.legend} />
-            <Text style={styles.emptyTitle}>{unavailable && verified ? 'The map lights up soon' : 'Verify your campus to see the map'}</Text>
+            <Text style={styles.emptyTitle}>The map lights up soon</Text>
             <Text style={styles.emptyBody}>
-              {verified
-                ? 'Live campus spots are being switched on for your school.'
-                : 'Live spots and friends on campus are for verified students only. Add your campus email in Settings → Campus.'}
+              {unavailable ? 'Live campus spots are being switched on for your school.' : 'No campus spots for your school yet.'}
             </Text>
           </View>
         ) : (
@@ -136,9 +225,10 @@ export function MapScreenV2() {
             mode={mode}
             myPlaceId={me?.place_id ?? null}
             selectedPlaceId={selected}
+            me={onCampusFix}
             onPlacePress={(p) => {
-              setSelected(p.place_id === selected ? null : p.place_id);
-              setSheetOpen(true);
+              setSelected(p.place_id);
+              setSheetPlace(p.place_id);
             }}
             onFriendsPress={(_, list) => setCard({ friend: list[0], nearby: friends })}
           />
@@ -166,6 +256,47 @@ export function MapScreenV2() {
             ))}
           </View>
         </View>
+
+        {/* location chip: Precise / Approximate / Off campus / Location off */}
+        {!loading && places.length > 0 ? (
+          <Pressable
+            onPress={locOff ? location.request : undefined}
+            disabled={!locOff || location.status === 'unavailable'}
+            style={styles.locChip}
+            accessibilityRole={locOff ? 'button' : 'text'}
+            accessibilityLabel={locOff ? 'Turn on location' : undefined}>
+            <View
+              style={[
+                styles.locDot,
+                { backgroundColor: locOff ? V2.dim : fix && !onCampusFix ? V2.legend : precise ? '#4ade80' : V2.ember2 },
+              ]}
+            />
+            <Text style={styles.locText}>
+              {locOff
+                ? 'Location off'
+                : !fix
+                  ? 'Locating…'
+                  : !onCampusFix
+                    ? 'Off campus'
+                    : precise
+                      ? 'Precise'
+                      : 'Approximate'}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {/* denied: never a dead screen; the list and manual check-in below still work */}
+        {!loading && places.length > 0 && locOff ? (
+          <View style={styles.locBanner}>
+            <Ionicons name="navigate" size={15} color={V2.ember2} />
+            <Text style={styles.locBannerText}>Turn on location to see yourself and who&apos;s nearby.</Text>
+            {location.status !== 'unavailable' ? (
+              <Pressable onPress={location.request} style={styles.locBannerBtn} accessibilityRole="button" hitSlop={6}>
+                <Text style={styles.locBannerBtnText}>{location.canAskAgain ? 'Turn on' : 'Settings'}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.sheet}>
@@ -234,6 +365,19 @@ export function MapScreenV2() {
                       <Text style={styles.smallBtnText}>Leave</Text>
                     </Pressable>
                   </>
+                ) : !picking && detected && !ghost ? (
+                  <>
+                    <View style={[styles.catDot, { backgroundColor: V2_CATEGORY[detected.category] }]} />
+                    <Text style={styles.meText} numberOfLines={2}>
+                      Looks like you&apos;re at <Text style={{ color: V2.ink, fontWeight: '800' }}>{detected.name}</Text>
+                    </Text>
+                    <Pressable disabled={busy} onPress={checkInHere} style={styles.checkInBtn} accessibilityRole="button">
+                      <Text style={styles.checkInText}>Check in</Text>
+                    </Pressable>
+                    <Pressable disabled={busy} onPress={() => setPicking(true)} style={styles.smallBtn} accessibilityRole="button">
+                      <Text style={styles.smallBtnText}>Other</Text>
+                    </Pressable>
+                  </>
                 ) : picking || !myPlace ? (
                   <View style={{ flex: 1 }}>
                     <Text style={styles.meText}>{picking ? 'Where are you?' : 'Check in where you are'}</Text>
@@ -277,7 +421,10 @@ export function MapScreenV2() {
                     <Pressable
                       key={p.place_id}
                       style={[styles.row, p.place_id === selected && { backgroundColor: `${tint}14` }]}
-                      onPress={() => setSelected(p.place_id === selected ? null : p.place_id)}>
+                      onPress={() => {
+                        setSelected(p.place_id);
+                        setSheetPlace(p.place_id);
+                      }}>
                       <View style={[styles.catDot, { backgroundColor: tint }, p.level === 'quiet' && { opacity: 0.45 }]} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.rowName} numberOfLines={1}>
@@ -302,6 +449,17 @@ export function MapScreenV2() {
           </ScrollView>
         ) : null}
       </View>
+
+      <PlaceSheet
+        place={openPlace}
+        friends={ghost ? [] : friends}
+        verified={verified}
+        onClose={() => setSheetPlace(null)}
+        onFriendPress={(f, here) => {
+          setSheetPlace(null);
+          setCard({ friend: f, nearby: here });
+        }}
+      />
 
       <FriendQuickCard
         friend={card?.friend ?? null}
@@ -388,4 +546,56 @@ const styles = StyleSheet.create({
   rowCount: { fontSize: 12.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
   hereBtn: { borderRadius: 999, backgroundColor: '#ff7a2f22', paddingHorizontal: 10, paddingVertical: 5 },
   hereText: { color: V2.ember2, fontSize: 11.5, fontWeight: '800' },
+  checkInBtn: { borderRadius: 999, backgroundColor: V2.ember, paddingHorizontal: 12, paddingVertical: 6 },
+  checkInText: { color: V2.ctaInk, fontSize: 12, fontWeight: '900' },
+  locChip: {
+    position: 'absolute',
+    top: 10,
+    right: 12,
+    zIndex: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(14,10,28,0.85)',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: V2.line,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  locDot: { width: 7, height: 7, borderRadius: 4 },
+  locText: { color: V2.ink, fontSize: 11.5, fontWeight: '800' },
+  locBanner: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 12,
+    zIndex: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(26,18,48,0.94)',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: V2.line,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  locBannerText: { color: V2.ink, fontSize: 12.5, fontWeight: '600', flex: 1, lineHeight: 17 },
+  locBannerBtn: { borderRadius: 999, backgroundColor: '#ff7a2f26', paddingHorizontal: 11, paddingVertical: 6 },
+  locBannerBtnText: { color: V2.ember2, fontSize: 12, fontWeight: '800' },
+  gate: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 10 },
+  gateIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: 18,
+    backgroundColor: '#ff7a2f1f',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
+  gateTitle: { color: V2.ink, fontSize: 20, fontWeight: '900', textAlign: 'center' },
+  gateBody: { color: V2.dim, fontSize: 13.5, lineHeight: 20, textAlign: 'center' },
+  gateBtn: { marginTop: 10, backgroundColor: V2.ember, borderRadius: 14, paddingHorizontal: 22, paddingVertical: 13 },
+  gateBtnText: { color: V2.ctaInk, fontSize: 15, fontWeight: '900' },
 });

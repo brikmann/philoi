@@ -2,18 +2,23 @@ import { Ionicons } from '@expo/vector-icons';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import { nudgeToLockIn } from '@/lib/api/friends';
 import type { FriendOnMap } from '@/lib/api/presence';
+import { useAuth } from '@/lib/auth/auth-context';
+import { venueDirectionsUrl } from '@/lib/campus-geo';
 import { supabase } from '@/lib/supabase';
 
 import { V2, V2_CATEGORY } from '../tokens';
 
-// The friend quick card (06): Ping · Message · Profile, plus patron / program / streak and who else
-// is nearby. Opened from a bubble. A bubble holding several friends opens the card on the first and
-// lists the rest as "Nearby", each tappable to swap the card's subject.
+// The friend quick card (06, FIX-E): avatar with flame badge + ring + live dot, where they are, the
+// context you share (streak, same program), Ping · Message · Profile, and a quiet Directions link to
+// their VENUE (the registry centroid friends_on_map returns, never anyone's GPS). Opened from a bubble,
+// a friends row, or a place sheet. A bubble holding several friends opens the card on the first and
+// lists the rest as "Nearby", each tappable to swap the card's subject. Ping is nudge_to_lock_in: a
+// one-shot nudge (bell row + push), never a thread.
 
 type Extra = { streak: number | null; patron: string | null; program: string | null };
 
@@ -65,6 +70,7 @@ export function FriendQuickCard({
   onSelect: (f: FriendOnMap) => void;
 }) {
   const router = useRouter();
+  const { profile } = useAuth();
   // Keyed by user id so swapping the subject (Nearby) never paints the previous person's facts or
   // ping state: anything stored for another id simply reads as "not loaded yet".
   const [extraFor, setExtraFor] = useState<{ id: string; extra: Extra } | null>(null);
@@ -109,19 +115,29 @@ export function FriendQuickCard({
     else router.push({ pathname: '/friend-profile', params: { userId: friend.user_id } });
   };
 
+  const sameProgram = Boolean(friend.program_id && profile?.program_id && friend.program_id === profile.program_id);
   const facts = [
-    extra?.patron,
-    extra?.program,
     extra?.streak ? `🔥 ${extra.streak}-day streak` : null,
+    extra?.program ? (sameProgram ? `Same program · ${extra.program}` : extra.program) : null,
+    extra?.patron,
   ].filter(Boolean) as string[];
+
+  const openDirections = () => {
+    Linking.openURL(venueDirectionsUrl(Platform.OS, friend.lat, friend.lng, friend.place_name)).catch(() => {});
+  };
 
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close">
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.head}>
-            <View style={[styles.ring, { borderColor: tint }]}>
-              <MatchAvatar name={friend.display_name} avatarUrl={friend.avatar_url} size={58} />
+            <View style={[styles.ring, { borderColor: tint, shadowColor: tint }]}>
+              <MatchAvatar name={friend.display_name} avatarUrl={friend.avatar_url} size={58} live />
+              {extra?.streak ? (
+                <View style={styles.flameBadge} accessibilityLabel={`${extra.streak}-day streak`}>
+                  <Text style={styles.flameText}>🔥</Text>
+                </View>
+              ) : null}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.name} numberOfLines={1}>
@@ -131,7 +147,7 @@ export function FriendQuickCard({
               <View style={styles.atRow}>
                 <View style={[styles.dot, { backgroundColor: tint }]} />
                 <Text style={styles.at} numberOfLines={1}>
-                  at {friend.place_name} · {minutesAgo(friend.updated_at)}
+                  at {friend.place_name} · checked in {minutesAgo(friend.updated_at)}
                 </Text>
               </View>
             </View>
@@ -170,6 +186,16 @@ export function FriendQuickCard({
             </Pressable>
           </View>
 
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`Directions to ${friend.place_name}`}
+            onPress={openDirections}
+            style={styles.directions}
+            hitSlop={8}>
+            <Ionicons name="navigate-outline" size={13} color={V2.dim} />
+            <Text style={styles.directionsText}>Directions to {friend.place_name}</Text>
+          </Pressable>
+
           {others.length > 0 ? (
             <>
               <Text style={styles.nearbyLabel}>Nearby · {others.length}</Text>
@@ -203,7 +229,30 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   head: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-  ring: { borderWidth: 2, borderRadius: 34, padding: 2 },
+  ring: {
+    borderWidth: 2,
+    borderRadius: 34,
+    padding: 2,
+    shadowOpacity: 0.8,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  flameBadge: {
+    position: 'absolute',
+    left: -4,
+    bottom: -4,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: V2.cardSolid,
+    borderWidth: 1.5,
+    borderColor: V2.ember,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  flameText: { fontSize: 12 },
+  directions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: 12 },
+  directionsText: { color: V2.dim, fontSize: 12, fontWeight: '600' },
   name: { color: V2.ink, fontSize: 17, fontWeight: '800' },
   handle: { color: V2.dim, fontSize: 12.5, marginTop: 1 },
   atRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 5 },

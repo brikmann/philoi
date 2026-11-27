@@ -2,10 +2,11 @@ import { usePathname, useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
-import { Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ShareCampfireSheet } from '@/components/nav/share-campfire-sheet';
 import { Icon } from '@/components/ui/icon';
 import { PhiloiIcon, type PhiloiIconName } from '@/components/ui/philoi-icon';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
@@ -34,25 +35,14 @@ type NavRow = {
   /** Paths that light this row up. Defaults to `route`. */
   match?: string[];
   badge?: string;
-  /**
-   * Mock 158's `.mrow.forge` treatment — an ember left border, ember icon and ember label, on a
-   * faint ember wash. One row in the whole drawer gets it, and mock 158 gives it to the Forge.
-   *
-   * Not a "NEW" badge (the Agora has one of those, and it is a different promise): a badge says
-   * "recently added" and goes stale, this says "this row leads its group". It sits UNDER the active
-   * state — the screen you are on is still the one drawn filled and orange, because a permanently
-   * lit row that also looked selected would break the one signal the drawer has.
-   */
-  lit?: boolean;
 };
 
 type NavGroup = { title: string; rows: NavRow[] };
 
-// THE MENU BEHIND ☰ (ShareSpot mock 368). Trimmed to what earns a row: the campfire-URL header
-// (philoi.app/{username} — never an @ in a URL — with Share / Copy), then You and Rewards, then
-// Settings apart. Rooms opens Home → Rooms (where group chats live). Destinations the mock dropped
-// stay reachable elsewhere: Forge + Inventory from the Shop and your Campfire, Cindy from every
-// header, Challenges + fitness from Lock In, People like you from Search.
+// THE MENU BEHIND ☰ (ShareSpot mock 368, LAUNCH_REDESIGN §5). Opens from the RIGHT. Trimmed to
+// what earns a row: the campfire-URL header (philoi.app/{username} — never an @ in a URL — with
+// Share / Copy), then You and Unlocks, then Settings apart. Rooms opens Home → Rooms (where group
+// chats live). Cindy is in every header, Challenges + fitness in Lock In, People like you in Search.
 const GROUPS: NavGroup[] = [
   {
     title: 'You',
@@ -64,11 +54,17 @@ const GROUPS: NavGroup[] = [
       { key: 'history', label: 'History', icon: 'agora', route: '/lock-in-history' },
     ],
   },
+  // FIX-G, after the economy teardown (FIX-H): the Shop and the Flame Pass are retired, so are the
+  // Forge, seasons and ranks. Nothing here is bought or rolled. What's left is what you've
+  // unlocked: the Locker (Customize), the earned hall, the collection, and Philoi+, the one paid
+  // thing. No season track.
   {
-    title: 'Rewards',
+    title: 'Unlocks',
     rows: [
-      { key: 'shop', label: 'Shop', icon: 'shop', route: '/shop' },
-      { key: 'pass', label: 'Flame Pass', icon: 'pass', route: '/forge-pass', lit: true },
+      { key: 'customize', label: 'Customize', icon: 'customize', route: '/loadout', match: ['/loadout', '/inventory', '/cosmetic-gallery'] },
+      { key: 'achievements', label: 'Achievements', icon: 'medal', route: '/trophy-hall', match: ['/trophy-hall', '/milestone'] },
+      { key: 'collection', label: 'Collection', icon: 'inventory', route: '/collection' },
+      { key: 'plus', label: 'Philoi+', icon: 'philoi-plus', route: '/paywall', match: ['/paywall', '/purchase-success'] },
     ],
   },
 ];
@@ -76,6 +72,8 @@ const GROUPS: NavGroup[] = [
 const SETTINGS_ROW: NavRow = { key: 'settings', label: 'Settings', icon: 'settings', route: '/settings' };
 
 const PANEL_WIDTH = 292;
+/** LAUNCH_REDESIGN `.mr` — the one resting label colour for every drawer row. */
+const ROW_INK = '#C9BFE0';
 const OPEN_MS = 220;
 const CLOSE_MS = 170;
 
@@ -95,12 +93,21 @@ export function useNavDrawer(): NavDrawerValue {
  */
 export function NavDrawerProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const value = useMemo(() => ({ open: () => setOpen(true), close: () => setOpen(false) }), []);
+
+  // Share campfire: close the drawer first, THEN raise the share sheet once the drawer's Modal is
+  // gone. iOS refuses to present a second Modal over one that is still dismissing.
+  const openShare = useCallback(() => {
+    setOpen(false);
+    setTimeout(() => setSharing(true), CLOSE_MS + 60);
+  }, []);
 
   return (
     <NavDrawerContext.Provider value={value}>
       {children}
-      <AppDrawer open={open} onClose={value.close} />
+      <AppDrawer open={open} onClose={value.close} onShare={openShare} />
+      <ShareCampfireSheet visible={sharing} onClose={() => setSharing(false)} />
     </NavDrawerContext.Provider>
   );
 }
@@ -121,7 +128,8 @@ export function DrawerButton({ color = Colors.ink, size = 22 }: { color?: string
 }
 
 // Mock 368's header: your avatar + flame, philoi.app/{username} (no @ — SHARED §1), Share / Copy.
-function CampfireUrlCard({ onOpen }: { onOpen: () => void }) {
+// Share opens the story-card sheet (Instagram Stories first, share sheet as the fallback).
+function CampfireUrlCard({ onOpen, onShare }: { onOpen: () => void; onShare: () => void }) {
   const { profile } = useAuth();
   const [copied, setCopied] = useState(false);
   const url = campfireUrl(profile?.handle);
@@ -152,7 +160,7 @@ function CampfireUrlCard({ onOpen }: { onOpen: () => void }) {
         <View style={styles.urlActions}>
           <Pressable
             style={[styles.urlBtn, styles.urlBtnPrimary]}
-            onPress={() => void Share.share({ message: `Come find me on Philoi — https://${url}` })}
+            onPress={onShare}
             accessibilityRole="button">
             <Text style={[styles.urlBtnText, styles.urlBtnTextPrimary]}>📣 Share campfire</Text>
           </Pressable>
@@ -172,7 +180,7 @@ function CampfireUrlCard({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-function AppDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+function AppDrawer({ open, onClose, onShare }: { open: boolean; onClose: () => void; onShare: () => void }) {
   const router = useRouter();
   const pathname = usePathname();
   // Insets are read HERE, out in the root SafeAreaProvider's tree, and applied as plain padding
@@ -183,11 +191,14 @@ function AppDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   // Held mounted through the closing animation — a <Modal> unmounts its children the instant
   // `visible` flips, so animating the panel out means keeping it here a beat longer than `open`.
   const [mounted, setMounted] = useState(open);
+  // Mount the instant `open` flips true. This is state adjusted DURING render (React's
+  // "storing information from previous renders" pattern), not a setState inside the effect below,
+  // which would cost a second commit before the panel could start moving.
+  if (open && !mounted) setMounted(true);
   const t = useSharedValue(0);
 
   useEffect(() => {
     if (open) {
-      setMounted(true);
       t.value = withTiming(1, { duration: OPEN_MS, easing: Easing.out(Easing.cubic) });
       return;
     }
@@ -229,8 +240,10 @@ function AppDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
     return () => clearTimeout(timer);
   }, [open, t]);
 
+  // FIX-G: the drawer lives on the RIGHT (LAUNCH_REDESIGN §5), so it slides in from off the right
+  // edge, a positive offset that reaches 0 when open.
   const panelStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -PANEL_WIDTH * (1 - t.value) }],
+    transform: [{ translateX: PANEL_WIDTH * (1 - t.value) }],
   }));
   const backdropStyle = useAnimatedStyle(() => ({ opacity: t.value }));
 
@@ -272,7 +285,7 @@ function AppDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-              <CampfireUrlCard onOpen={() => go('/profile')} />
+              <CampfireUrlCard onOpen={() => go('/profile')} onShare={onShare} />
               {GROUPS.map((group) => (
                 <View key={group.title} style={styles.group}>
                   <Text style={styles.groupTitle}>{group.title.toUpperCase()}</Text>
@@ -313,26 +326,18 @@ function Row({
 }) {
   const active = isActive(row, pathname);
   // Mock 159: the screen you are on is filled + Philoi orange, everything else is a grey outline.
-  // Style AND colour, so the active row still reads at 21px in a list of eleven.
-  //
-  // A `lit` row (mock 158's `.mrow.forge`) sits between the two: ember, but outline rather than
-  // filled, so the active row is still the only filled glyph in the drawer.
-  const restTint = row.lit ? Colors.amber : muted ? Colors.textTertiary : Colors.muted;
+  // Style AND colour, so the active row still reads at 21px in a list of eleven. Every resting row
+  // (Friends and Invite friends included) takes ONE tint, never a per-row colour.
+  const restTint = muted ? Colors.textTertiary : Colors.muted;
 
   return (
     <Pressable
-      style={[styles.row, row.lit && styles.rowLit, active && styles.rowActive]}
+      style={[styles.row, active && styles.rowActive]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}>
       <PhiloiIcon name={row.icon} size={21} active={active} color={active ? undefined : restTint} />
-      <Text
-        style={[
-          styles.rowLabel,
-          row.lit && styles.rowLabelLit,
-          active && styles.rowLabelActive,
-          muted && styles.rowLabelMuted,
-        ]}>
+      <Text style={[styles.rowLabel, muted && styles.rowLabelMuted, active && styles.rowLabelActive]}>
         {row.label}
       </Text>
       {row.badge ? (
@@ -380,15 +385,19 @@ const styles = StyleSheet.create({
   backdrop: {
     backgroundColor: 'rgba(6,4,10,0.62)',
   },
+  // Right-anchored (LAUNCH_REDESIGN `.dr`): left border, rounded inner corners.
   panel: {
     position: 'absolute',
-    left: 0,
+    right: 0,
     top: 0,
     bottom: 0,
     width: PANEL_WIDTH,
     backgroundColor: Colors.spacePanel,
-    borderRightWidth: 1,
-    borderRightColor: Colors.spaceLine,
+    borderLeftWidth: 1,
+    borderLeftColor: Colors.spaceLine,
+    borderTopLeftRadius: 16,
+    borderBottomLeftRadius: 16,
+    overflow: 'hidden',
   },
   panelInner: {
     flex: 1,
@@ -438,24 +447,12 @@ const styles = StyleSheet.create({
     borderLeftColor: Colors.amber,
     paddingLeft: 15,
   },
-  // Mock 158's `.mrow.forge`: the same ember left border, over a wash weaker than the active row's
-  // so the two never read as the same state. Listed BEFORE rowActive at the call site, so being on
-  // /forge still paints the full active treatment over the top.
-  rowLit: {
-    backgroundColor: 'rgba(242,163,60,0.055)',
-    borderLeftWidth: 3,
-    borderLeftColor: Colors.amber,
-    paddingLeft: 15,
-  },
   rowLabel: {
     flex: 1,
     fontFamily: Fonts.bodyBold,
     fontSize: 14,
-    color: '#C9BFE0',
-  },
-  // Mock 158's `.mrow.forge .mt` — the ember label that comes with the lit border.
-  rowLabelLit: {
-    color: Colors.ember,
+    // LAUNCH_REDESIGN `.mr`: the standard row colour, the same on every row.
+    color: ROW_INK,
   },
   rowLabelActive: {
     color: Colors.ember,

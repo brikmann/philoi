@@ -4,9 +4,9 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { CampusVerification } from '@/components/campus-verification';
 import { ProgramPicker } from '@/components/house/program-picker';
 import { PatronPicker } from '@/components/patron/patron-picker';
-import { FirstRunSpine, SPINE_ROW_HEIGHT } from '@/components/tutorial/first-run-spine';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Screen } from '@/components/ui/screen';
 import { TextInput } from '@/components/ui/text-input';
@@ -86,10 +86,13 @@ type Availability = 'idle' | 'checking' | 'available' | 'taken';
 // program that follow are the paperwork the claim reads. "Skip for now" beside it. A failed save is
 // swallowed: 0272 may not be live, and a headline must never hold an account hostage —
 // /edit-identity and the profile's own prompt pick it up later.
-type Step = 1 | 2 | 3 | 4 | 5;
-
-/** The full run. A school with no programs drops the program step the moment that is known. */
-const SETUP_STEPS = 5;
+//
+// Step 6 is CAMPUS VERIFY (LAUNCH_REDESIGN §2, FIX-D): straight after the school, for a school with a
+// known email domain and an account that isn't verified yet. It is explicit — its own screen, its own
+// "Skip — verify later" — because the Map and the Campus board stay locked until it's done, and setup
+// must never imply they're ready before it. Numbered 6 only so the existing 1–5 stay put; it sits
+// between 3 and 4 in the run.
+type Step = 1 | 2 | 3 | 4 | 5 | 6;
 
 const PROGRAM_CONFIRM_NOTE = 'Next, pick your patron — the persona you rep.';
 
@@ -195,11 +198,6 @@ export default function SetupHandleScreen() {
   // Not while the domain is still resolving: the school saves WITH its domain, which campus
   // verification (campus.tsx) reads later.
   const canContinueStudy = (Boolean(university) || notListed) && !resolvingDomain;
-  // Known on step 3 only for a listed school whose prefetch has answered — the program step is last,
-  // so nothing after it needs the answer fixed.
-  const programsKnownAbsent =
-    (step === 3 && Boolean(university && programsBySchool[university]?.length === 0)) || (step === 5 && !programStep);
-  const setupTotal = SETUP_STEPS - (programsKnownAbsent ? 1 : 0);
 
   // Only the cached schools can show a domain without a network call. Anything else shows "—",
   // which is honest: we don't know it yet, and it's resolved on select if Hipolabs does.
@@ -297,8 +295,18 @@ export default function SetupHandleScreen() {
     const rows = resolvedUniversity ? await loadPrograms(resolvedUniversity) : [];
     setProgramStep(resolvedUniversity && rows.length > 0 ? { university: resolvedUniversity, rows } : null);
     setLoading(false);
+    // A verifiable school and an unverified account → the explicit verify step first.
+    if (domain && !profile?.university_email_verified) {
+      setStep(6);
+      return;
+    }
     // No programs at this school → straight to the patron; the patron never depends on a program.
     setStep(rows.length > 0 ? 4 : 5);
+  }
+
+  /** Leave the verify step (verified or skipped) for the program step, or the patron without one. */
+  function afterVerify() {
+    setStep(programStep ? 4 : 5);
   }
 
   /**
@@ -421,11 +429,8 @@ export default function SetupHandleScreen() {
 
   return (
     <Screen padded={false} style={styles.container}>
-      {/* The same spine the tour draws (mock 239 "ONE SPINE"). Four until a school with no programs is
-          picked — at which point the program step is known not to exist and stops being promised. */}
-      <View style={styles.spineRow}>
-        <FirstRunSpine total={setupTotal} filled={step} label={`SETUP ${step} / ${setupTotal}`} />
-      </View>
+      {/* No step bar (LAUNCH_REDESIGN §2): the old "SETUP n / 5" spine is gone — Back + Continue carry
+          the run on their own. */}
 
       {step === 1 && (
         <View style={styles.step}>
@@ -601,13 +606,39 @@ export default function SetupHandleScreen() {
               }}>
               <Ionicons name="sparkles-outline" size={16} color={Colors.legend} />
               <View style={{ flex: 1 }}>
-                <Text style={{ color: Colors.ink, fontFamily: Fonts.bodyBold, fontSize: 13 }}>See your campus lore</Text>
-                <Text style={{ color: Colors.textTertiary, fontSize: 10.5, marginTop: 1 }}>Who you are, and the fire you join</Text>
+                <Text style={{ color: Colors.ink, fontFamily: Fonts.bodyBold, fontSize: 13 }} numberOfLines={1}>
+                  {university}
+                </Text>
+                <Text style={{ color: Colors.textTertiary, fontSize: 10.5, marginTop: 1 }}>your lore is still being written</Text>
               </View>
               <Ionicons name="chevron-forward" size={15} color={Colors.legend} />
             </Pressable>
           ) : null}
         </View>
+      )}
+
+      {/* Campus verify (step 6, between school and program). The shared component owns email → code;
+          the copy above it says plainly what verification unlocks, so nothing reads as ready before it. */}
+      {step === 6 && university && universityDomain && (
+        <ScrollView style={styles.step} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <View style={styles.verifyLocks}>
+            <Ionicons name="lock-closed" size={13} color={Colors.amber} />
+            <Text style={styles.verifyLocksText}>
+              The campus Map and Campus board unlock once your {shortSchoolName(university)} email is verified.
+            </Text>
+          </View>
+          <CampusVerification
+            university={shortSchoolName(university)}
+            domain={universityDomain}
+            verifyCtaLabel="Verify & unlock campus"
+            onVerified={async () => {
+              await refreshProfile();
+              afterVerify();
+            }}
+            onSkip={afterVerify}
+            skipLabel="Skip — verify later in Settings → Campus"
+          />
+        </ScrollView>
       )}
 
       {/* What you study (mock 291) — only ever reached when the school has programs. The picker carries
@@ -676,9 +707,9 @@ export default function SetupHandleScreen() {
             />
           </View>
 
-          {/* What you're into — /edit-identity's tag picker, same limits, same save. */}
+          {/* What you study / your hustle — /edit-identity's tag picker, same limits, same save. */}
           <Text style={styles.lbl}>
-            What you&apos;re into · {interests.length}/{MAX_TAGS}
+            What you study / your hustle · {interests.length}/{MAX_TAGS}
           </Text>
           {interests.length > 0 && (
             <View style={styles.tags}>
@@ -747,11 +778,11 @@ export default function SetupHandleScreen() {
         {step > 1 && (
           <Pressable
             style={styles.back}
-            onPress={() => setStep((s) => (s === 5 && !programStep ? 3 : ((s - 1) as Step)))}>
+            onPress={() => setStep((s) => (s === 6 || (s === 5 && !programStep) ? 3 : ((s - 1) as Step)))}>
             <Text style={styles.backLabel}>Back</Text>
           </Pressable>
         )}
-        {step !== 4 && (
+        {step !== 4 && step !== 6 && (
           <View style={styles.nextWrap}>
             <PrimaryButton
               label={step === 5 ? 'Enter Philoi →' : 'Continue'}
@@ -772,17 +803,10 @@ export default function SetupHandleScreen() {
 }
 
 const styles = StyleSheet.create({
-  // Top and sides match tutorial.tsx's spine row exactly, so the spine does not move when the run
-  // hands over from SETUP to TOUR.
   container: {
-    paddingTop: Spacing.two,
+    paddingTop: Spacing.four,
     paddingHorizontal: Spacing.three,
     paddingBottom: 14,
-  },
-  spineRow: {
-    minHeight: SPINE_ROW_HEIGHT,
-    justifyContent: 'center',
-    marginBottom: 18,
   },
   consentBlock: {
     marginTop: 'auto',
@@ -1070,5 +1094,24 @@ const styles = StyleSheet.create({
   },
   nextWrap: {
     flex: 1,
+  },
+  verifyLocks: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.line,
+    borderRadius: Radius.input,
+    paddingVertical: 9,
+    paddingHorizontal: 11,
+    marginBottom: Spacing.three,
+  },
+  verifyLocksText: {
+    flex: 1,
+    fontFamily: Fonts.body,
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: Colors.muted,
   },
 });

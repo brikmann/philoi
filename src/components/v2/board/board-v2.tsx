@@ -1,16 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { FitnessBoardPanel } from '@/components/fitness/fitness-board-panel';
-import { LeaderboardList } from '@/components/leaderboard-list';
+import { MetricPickerSheet } from '@/components/fitness/metric-picker-sheet';
 import { AppTopBar } from '@/components/nav/app-top-bar';
-import { PrivateClimb } from '@/components/private-climb';
 import { FlameLogo } from '@/components/ui/flame-logo';
 import { V2, V2_EMBER_GRADIENT } from '@/components/v2/tokens';
+import { Fonts } from '@/constants/theme';
 import { useMetricCatalog, useMetricLeaderboard } from '@/hooks/use-metric-leaderboard';
 import { usePresence } from '@/hooks/use-presence';
 import { fetchMyProgram } from '@/lib/api/house';
@@ -18,24 +17,28 @@ import { rankVisibilityOf } from '@/lib/api/privacy';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useCompetition } from '@/lib/competition';
 import { formatMetricValue } from '@/lib/stats/format';
-import type { MetricCatalogRow, MetricLeaderboardRow, MetricScope, MyProgramRow } from '@/types/house';
+import type { MetricCatalogRow, MetricLeaderboardRow, MyProgramRow } from '@/types/house';
 
-import { LiveStrip } from './live-strip';
+import { LiveStrip, type LivePerson } from './live-strip';
 import { XpRow } from './xp-row';
 
-// BOARD v2 (philoi-v2-redesign/agents/08_board.md, direction §6 "Board"). Behind UI_V2 — the v1
-// Standings body in (tabs)/leaderboards.tsx is untouched and still what every store build draws.
+// THE BOARD (LAUNCH_REDESIGN.html §3, FIX-C). This is the only board UI. The v1 Standings screen
+// is gone, so (tabs)/leaderboards.tsx draws this whatever UI_V2 says.
 //
-//   • XP-FIRST rows: the big number is lifetime XP (economy §10: XP is a lifetime stat, never a
-//     currency). Falls back to season_xp only on a catalog that has no lifetime_xp row.
-//   • Scopes Campus / Program / Friends → get_metric_leaderboard's my_uni / my_program / friends.
-//     The wider two stay opt-in exactly as v1 (rank is personal by default; useCompetition is the
-//     one switch), and the privacy dial is honoured the same way.
-//   • The real quantitative boards are one toggle away: Hours (lock-in time from the same catalog)
-//     and Fitness (the existing FitnessBoardPanel, unchanged).
-//   • "Locked in right now" strip = get_people_active_now (0290), the signal the Log rail reads.
-//   • Your rank pinned above a Start-a-lock-in CTA → the existing lock-in picker (/lockin), which
-//     also turns into "Return to your lock-in" when a session is running.
+// PURE XP. Progression is lifetime XP and nothing else: no tier, no division, no ladder, no season.
+// The number on the left of a row is just the place on this list; the dock's "#8 of 35 · Campus"
+// is that place and the size of the list.
+//
+//   • XP | Hours | Fitness pick the METRIC. They all draw the same XpRow list. Fitness is one more
+//     metric, with a chip to pick which fitness stat (run km, gym time, a lift).
+//   • Campus | Program | Friends → get_metric_leaderboard's my_uni / my_program / friends. The wider
+//     two stay opt-in exactly as before (rank is personal by default; useCompetition is the one
+//     switch), and the privacy dial is honoured. Everyone in scope is listed (0276 includeUnranked),
+//     so the list size is the real member count. The server only boards campus-VERIFIED members.
+//   • "Locked in right now": friends → get_people_active_now; campus/program → the in-scope rows
+//     whose presence says locked_in, so the count matches the board you're on.
+//   • A row opens that person's profile (your own row opens yours).
+//   • Start a lock-in → /lockin, the one lock-in start route (agreed with FIX-B).
 
 type Board = 'xp' | 'hours' | 'fitness';
 type V2Scope = 'my_uni' | 'my_program' | 'friends';
@@ -46,11 +49,29 @@ const SCOPES: { key: V2Scope; label: string }[] = [
   { key: 'friends', label: 'Friends' },
 ];
 
+// Server-written pushes and old links still name the v1 board's scopes (0253 sends {"scope":"uni"}).
+// Global has no v2 equivalent; it lands on Campus, the widest board left.
+const LINKED_SCOPE: Record<string, V2Scope> = {
+  uni: 'my_uni',
+  my_uni: 'my_uni',
+  campus: 'my_uni',
+  global: 'my_uni',
+  house: 'my_program',
+  my_program: 'my_program',
+  program: 'my_program',
+  friends: 'friends',
+};
+
+/** The fitness board's opening stat. Falls back to the first fitness stat if the key is renamed. */
+const DEFAULT_FITNESS_KEY = 'run_distance_30d';
+
+/** Places above/below your row where the list stops centring and just clamps to an end. */
+const WINDOW_EDGE = 4;
+
 function pickXp(catalog: MetricCatalogRow[]): MetricCatalogRow | null {
   return (
     catalog.find((r) => r.key === 'lifetime_xp') ??
-    catalog.find((r) => r.key === 'season_xp') ??
-    catalog.find((r) => r.unit === 'xp') ??
+    catalog.find((r) => r.unit === 'xp' && r.metric_window === 'all' && r.key !== 'season_xp') ??
     null
   );
 }
@@ -58,11 +79,20 @@ function pickXp(catalog: MetricCatalogRow[]): MetricCatalogRow | null {
 function pickHours(catalog: MetricCatalogRow[]): MetricCatalogRow | null {
   const timed = catalog.filter((r) => r.unit === 'seconds' && !r.fitness);
   return (
+    timed.find((r) => r.duel_metric === 'lockin_time' && r.key.startsWith('lockin')) ??
     timed.find((r) => r.duel_metric === 'lockin_time') ??
     timed.find((r) => /lock|focus|study|time|hour/.test(r.key) && r.key !== 'longest_session') ??
     timed[0] ??
     null
   );
+}
+
+function windowCaption(row: MetricCatalogRow): string | null {
+  if (row.unit === 'xp') return 'XP';
+  if (row.metric.startsWith('ex:')) return 'est 1RM';
+  if (row.metric_window === '30d') return 'last 30 days';
+  if (row.metric_window === 'week') return 'this week';
+  return null;
 }
 
 function groupDigits(n: number): string {
@@ -76,13 +106,34 @@ export function BoardV2() {
   const { profile } = useAuth();
   const dial = rankVisibilityOf(profile);
   const competition = useCompetition();
+  const { scope: linkedScope, board: linkedBoard } = useLocalSearchParams<{ scope?: string; board?: string }>();
+
   const [board, setBoard] = useState<Board>('xp');
-  const [scope, setScope] = useState<V2Scope>('friends');
+  const [pickedScope, setPickedScope] = useState<V2Scope | null>(null);
+  // Follow a push/deep link's params, which change while the tab stays mounted.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the route param
+    if (linkedScope && LINKED_SCOPE[linkedScope]) setPickedScope(LINKED_SCOPE[linkedScope]);
+  }, [linkedScope]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the route param
+    if (linkedBoard === 'fitness' || linkedBoard === 'hours' || linkedBoard === 'xp') setBoard(linkedBoard);
+  }, [linkedBoard]);
+  // Someone who opted into standings lands on Campus (the design's default); everyone else on Friends.
+  const scope: V2Scope = pickedScope ?? (competition.on && dial === 'public' ? 'my_uni' : 'friends');
 
   const { catalog } = useMetricCatalog();
+  const [fitnessKey, setFitnessKey] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const fitnessStats = catalog.filter((r) => r.fitness);
+  const fitnessStat =
+    fitnessStats.find((r) => r.key === fitnessKey) ??
+    fitnessStats.find((r) => r.key === DEFAULT_FITNESS_KEY) ??
+    fitnessStats[0] ??
+    null;
   const xpStat = pickXp(catalog);
   const hoursStat = pickHours(catalog);
-  const stat = board === 'hours' ? hoursStat : xpStat;
+  const stat = board === 'hours' ? hoursStat : board === 'fitness' ? fitnessStat : xpStat;
 
   const [program, setProgram] = useState<MyProgramRow | null>(null);
   const [programLoaded, setProgramLoaded] = useState(false);
@@ -93,114 +144,136 @@ export function BoardV2() {
       .finally(() => setProgramLoaded(true));
   }, []);
 
+  // A private dial reads every board as just yourself (0217), so it gets no scope chips and no gates.
+  const isPrivate = dial === 'private';
   // Wider scopes are opt-in (connection-first): friends-only dial, or competition off, holds them.
-  const wideLocked = scope !== 'friends' && (dial === 'friends' || !competition.on);
-  const gate: 'none' | 'no_school' | 'unverified' | 'no_program' =
-    scope === 'my_uni' && !profile?.university
+  const wideLocked = !isPrivate && scope !== 'friends' && (dial === 'friends' || !competition.on);
+  const gate: 'none' | 'no_school' | 'unverified' | 'no_program' = isPrivate
+    ? 'none'
+    : scope === 'my_uni' && !profile?.university
       ? 'no_school'
       : scope === 'my_uni' && !profile?.university_email_verified
         ? 'unverified'
         : scope === 'my_program' && programLoaded && !program
           ? 'no_program'
           : 'none';
-  const scopeHeld = wideLocked || gate !== 'none' || (scope === 'my_program' && !programLoaded);
-  const held = dial === 'private' || scopeHeld || !stat || board === 'fitness';
+  const effectiveScope: V2Scope = isPrivate ? 'friends' : scope;
+  const held = wideLocked || gate !== 'none' || (effectiveScope === 'my_program' && !programLoaded) || !stat;
 
   const { rows, loading, error, refetch } = useMetricLeaderboard({
     metric: held || !stat ? null : stat.metric,
-    scope: scope as MetricScope,
+    scope: effectiveScope,
     window: stat?.metric_window ?? 'all',
     includeUnranked: true,
   });
   const presence = usePresence(rows.map((r) => r.user_id));
   const me = useMemo(() => rows.find((r) => r.is_me) ?? null, [rows]);
-  const total = rows.filter((r) => r.rank != null).length;
+  const meIndex = rows.findIndex((r) => r.is_me);
+  const scopeLabel = isPrivate ? 'Just you' : (SCOPES.find((s) => s.key === scope)?.label ?? '');
+
+  // Campus/Program: the live strip is the in-scope rows that are locked in right now.
+  const scopedLive: LivePerson[] | undefined =
+    effectiveScope === 'friends'
+      ? undefined
+      : rows
+          .filter((r) => !r.is_me && presence[r.user_id]?.locked_in)
+          .map((r) => ({ userId: r.user_id, name: r.display_name, avatarUrl: r.avatar_url }));
 
   const bigValue = (r: MetricLeaderboardRow) => {
-    if (r.rank == null) return '—';
     if (!stat || stat.unit === 'xp') return groupDigits(r.value);
+    if (r.rank == null) return '–';
     return formatMetricValue(stat.unit, r.value);
   };
-  const unitLabel = !stat || stat.unit === 'xp' ? 'XP' : null;
+  const caption = stat ? windowCaption(stat) : 'XP';
 
-  function openProfile(row: MetricLeaderboardRow) {
-    if (row.is_me) router.push('/profile');
-    else router.push({ pathname: '/friend-profile', params: { userId: row.user_id } });
+  function openProfile(userId: string, isMe: boolean) {
+    if (isMe) router.push('/profile');
+    else router.push({ pathname: '/friend-profile', params: { userId } });
   }
-  function openRow(row: MetricLeaderboardRow) {
-    if (row.is_me) router.push('/profile');
-    else router.push({ pathname: '/versus', params: { with: row.user_id } });
-  }
+
+  // Open on YOUR place: once per board, when the new rows land, centre your row.
+  const listRef = useRef<FlatList<MetricLeaderboardRow>>(null);
+  const boardKey = `${stat?.key ?? ''}|${effectiveScope}`;
+  const centredKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading || meIndex < 0 || centredKey.current === boardKey) return;
+    centredKey.current = boardKey;
+    if (meIndex <= WINDOW_EDGE) return;
+    const id = requestAnimationFrame(() =>
+      listRef.current?.scrollToIndex({ index: meIndex, viewPosition: 0.5, animated: false })
+    );
+    return () => cancelAnimationFrame(id);
+  }, [boardKey, loading, meIndex]);
 
   const boards: { key: Board; label: string; show: boolean }[] = [
     { key: 'xp', label: 'XP', show: true },
     { key: 'hours', label: 'Hours', show: Boolean(hoursStat) },
-    { key: 'fitness', label: 'Fitness', show: true },
+    { key: 'fitness', label: 'Fitness', show: fitnessStats.length > 0 },
   ];
 
-  let body: React.ReactNode;
-  if (dial === 'private') {
-    body = <PrivateClimb />;
-  } else if (wideLocked) {
-    body =
+  let notice: React.ReactNode = null;
+  if (wideLocked) {
+    notice =
       dial === 'friends' ? (
         <Notice
           icon="lock-closed"
           title="Your board is friends-only"
-          body="Your rank visibility is set to friends. Change it in Settings → Privacy to climb Campus and Program."
+          body="Your board visibility is set to friends. Change it in Settings → Privacy to see Campus and Program."
         />
       ) : (
         <Notice
-          icon="trophy"
-          title="Climb with your campus"
-          body="Standings beyond your friends are opt-in. Turn them on to see Campus and Program ladders."
-          action={competition.saving ? 'Turning on…' : 'Show me campus standings'}
+          icon="people"
+          title="See your campus board"
+          body="Boards beyond your friends are opt-in. Turn them on to see Campus and Program."
+          action={competition.saving ? 'Turning on…' : 'Show me the campus board'}
           onAction={() => void competition.setOn(true).catch(() => {})}
         />
       );
   } else if (gate !== 'none') {
-    body = (
+    notice = (
       <Notice
         icon="school"
         title={gate === 'no_program' ? 'Pick your program' : gate === 'no_school' ? 'Add your school' : 'Verify your campus email'}
         body={
           gate === 'no_program'
-            ? 'Program ladders are the close ones. Choose your program to join one.'
+            ? 'The Program board is the people in your program. Choose yours to join it.'
             : gate === 'no_school'
-              ? 'The Campus board ranks people at your school.'
+              ? 'The Campus board is everyone at your school.'
               : 'Only verified students appear on the Campus board.'
         }
         action={gate === 'no_program' ? 'Choose program' : 'Open Campus settings'}
         onAction={() => router.push(gate === 'no_program' ? '/house/change-program' : '/campus')}
       />
     );
-  } else if (board === 'fitness') {
-    body = <FitnessBoardPanel scope={scope as MetricScope} held={scopeHeld} notice={null} program={program} />;
-  } else {
-    body = (
-      <LeaderboardList
-        rows={rows}
-        loading={loading}
-        error={error}
-        onRefresh={refetch}
-        boardKey={`${board}|${scope}`}
-        emptyTitle="Nobody on this board yet"
-        emptyBody="Lock in and you're on it."
-        header={<LiveStrip onPressPerson={(id) => router.push({ pathname: '/friend-profile', params: { userId: id } })} />}
-        footer={<View style={{ height: 150 }} />}
-        renderRow={(item) => (
-          <XpRow
-            row={item}
-            value={bigValue(item)}
-            unitLabel={unitLabel}
-            presence={presence[item.user_id]}
-            onPressRow={openRow}
-            onPressAvatar={openProfile}
-          />
-        )}
-      />
-    );
   }
+
+  const listHeader = (
+    <>
+      {board === 'fitness' ? (
+        <Pressable
+          style={styles.metricChip}
+          onPress={() => setPickerOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Change fitness stat">
+          <Text style={styles.metricLabel} numberOfLines={1}>
+            {fitnessStat ? `${fitnessStat.emoji} ${fitnessStat.label}` : 'Loading stats…'}
+          </Text>
+          <Ionicons name="chevron-down" size={14} color={V2.dim} />
+        </Pressable>
+      ) : null}
+      {isPrivate ? (
+        <Notice
+          icon="eye-off"
+          title="Your board is private"
+          body="Only you are on it. Change it in Settings → Privacy to see your friends and campus."
+          compact
+        />
+      ) : (
+        <LiveStrip people={scopedLive} onPressPerson={(id) => openProfile(id, false)} />
+      )}
+      {effectiveScope === 'my_program' && program ? <Text style={styles.program}>{program.name}</Text> : null}
+    </>
+  );
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
@@ -224,14 +297,14 @@ export function BoardV2() {
           })}
       </View>
 
-      {dial === 'private' ? null : (
+      {isPrivate ? null : (
         <View style={styles.scopes}>
           {SCOPES.map((s) => {
             const on = s.key === scope;
             return (
               <Pressable
                 key={s.key}
-                onPress={() => setScope(s.key)}
+                onPress={() => setPickedScope(s.key)}
                 style={[styles.scopeBtn, on && styles.scopeBtnOn]}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: on }}>
@@ -242,29 +315,81 @@ export function BoardV2() {
         </View>
       )}
 
-      <View style={styles.body}>{body}</View>
+      <View style={styles.body}>
+        {notice ?? (
+          <FlatList
+            ref={listRef}
+            data={held ? [] : rows}
+            keyExtractor={(r) => r.user_id}
+            ListHeaderComponent={listHeader}
+            ListFooterComponent={<View style={{ height: 160 }} />}
+            refreshControl={<RefreshControl refreshing={loading && rows.length > 0} onRefresh={refetch} tintColor={V2.ember} />}
+            renderItem={({ item }) => (
+              <XpRow
+                row={item}
+                value={bigValue(item)}
+                unitLabel={caption}
+                presence={presence[item.user_id]}
+                onPress={(r) => openProfile(r.user_id, r.is_me)}
+              />
+            )}
+            onScrollToIndexFailed={({ index, averageItemLength }) => {
+              listRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+            }}
+            ListEmptyComponent={
+              loading || held ? (
+                <ActivityIndicator color={V2.ember} style={styles.loader} />
+              ) : (
+                <Notice
+                  icon={error ? 'cloud-offline' : 'flame'}
+                  title={error ? "Couldn't load this board" : 'Nobody on this board yet'}
+                  body={error ?? "Lock in and you're on it."}
+                  action={error ? 'Try again' : undefined}
+                  onAction={error ? () => void refetch() : undefined}
+                  compact
+                />
+              )
+            }
+          />
+        )}
+      </View>
 
-      {/* Pinned: your rank, then the one action that moves it. */}
+      {/* Pinned: your place on this list, and the one action that moves it. */}
       <View style={styles.dock} pointerEvents="box-none">
-        {me && board !== 'fitness' && !wideLocked && gate === 'none' && dial !== 'private' ? (
-          <View style={styles.mePill}>
-            <Text style={styles.meRank}>{me.rank != null ? `#${me.rank}` : '—'}</Text>
+        {me && !notice ? (
+          <View style={styles.mePill} accessibilityLabel={me.rank != null ? `You're number ${me.rank} of ${rows.length}, ${scopeLabel}` : 'Not on this board yet'}>
+            <Text style={styles.meRank}>{me.rank != null ? `#${me.rank}` : '–'}</Text>
             <Text style={styles.meOf} numberOfLines={1}>
-              {me.rank != null ? `of ${total} · ${SCOPES.find((s) => s.key === scope)?.label}` : 'Not ranked yet'}
-            </Text>
-            <Text style={styles.meValue}>
-              {bigValue(me)}
-              {unitLabel ? <Text style={styles.meUnit}> {unitLabel}</Text> : null}
+              {me.rank != null ? `of ${rows.length} · ${scopeLabel}` : scopeLabel}
             </Text>
           </View>
         ) : null}
-        <Pressable onPress={() => router.push('/lockin')} accessibilityRole="button" accessibilityLabel="Start a lock-in">
+        <Pressable
+          style={styles.ctaWrap}
+          onPress={() => router.push('/lockin')}
+          accessibilityRole="button"
+          accessibilityLabel="Start a lock-in">
           <LinearGradient colors={[...V2_EMBER_GRADIENT]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.cta}>
             <FlameLogo size={20} color={V2.ctaInk} />
             <Text style={styles.ctaText}>Start a lock-in</Text>
           </LinearGradient>
         </Pressable>
       </View>
+
+      <MetricPickerSheet
+        visible={pickerOpen}
+        catalog={catalog}
+        selectedKey={fitnessStat?.key ?? null}
+        onPick={(r) => setFitnessKey(r.key)}
+        onPickExercise={(ex) => {
+          setPickerOpen(false);
+          router.push({
+            pathname: '/fitness/exercise',
+            params: { slug: ex.slug, name: ex.name, unit: ex.unit, muscle: ex.muscleGroup ?? '' },
+          });
+        }}
+        onClose={() => setPickerOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -275,15 +400,17 @@ function Notice({
   body,
   action,
   onAction,
+  compact,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
   body: string;
   action?: string;
   onAction?: () => void;
+  compact?: boolean;
 }) {
   return (
-    <View style={styles.notice}>
+    <View style={[styles.notice, compact && styles.noticeCompact]}>
       <Ionicons name={icon} size={22} color={V2.ember2} />
       <Text style={styles.noticeTitle}>{title}</Text>
       <Text style={styles.noticeBody}>{body}</Text>
@@ -303,7 +430,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignSelf: 'center',
     marginTop: 8,
-    backgroundColor: V2.card,
+    backgroundColor: V2.cardSolid,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: V2.line,
@@ -312,9 +439,9 @@ const styles = StyleSheet.create({
   },
   boardBtn: { paddingHorizontal: 18, paddingVertical: 7, borderRadius: 999 },
   boardBtnOn: { backgroundColor: V2.ember },
-  boardText: { color: V2.dim, fontSize: 13, fontWeight: '800' },
+  boardText: { color: V2.dim, fontSize: 13, fontFamily: Fonts.bodyBold },
   boardTextOn: { color: V2.ctaInk },
-  scopes: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 12, marginBottom: 4 },
+  scopes: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 12, marginBottom: 12 },
   scopeBtn: {
     flex: 1,
     alignItems: 'center',
@@ -324,25 +451,41 @@ const styles = StyleSheet.create({
     borderColor: V2.line,
   },
   scopeBtnOn: { borderColor: V2.ember2, backgroundColor: 'rgba(255,176,90,0.12)' },
-  scopeText: { color: V2.dim, fontSize: 13, fontWeight: '700' },
+  scopeText: { color: V2.dim, fontSize: 13, fontFamily: Fonts.bodyBold },
   scopeTextOn: { color: V2.ink },
-  dock: { position: 'absolute', left: 16, right: 16, bottom: 12, gap: 8 },
-  mePill: {
+  metricChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'space-between',
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: V2.cardSolid,
+    borderWidth: 1,
+    borderColor: V2.line,
+  },
+  metricLabel: { flexShrink: 1, color: V2.ink, fontSize: 13, fontFamily: Fonts.bodyBold },
+  program: { color: V2.gold, fontSize: 12, fontFamily: Fonts.bodyBold, letterSpacing: 0.4, marginHorizontal: 16, marginBottom: 8 },
+  loader: { marginTop: 40 },
+  dock: { position: 'absolute', left: 16, right: 16, bottom: 12, flexDirection: 'row', alignItems: 'stretch', gap: 10 },
+  mePill: {
+    justifyContent: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderRadius: 16,
     backgroundColor: V2.cardSolid,
     borderWidth: 1,
     borderColor: V2.ember,
+    maxWidth: '42%',
   },
-  meRank: { color: V2.ember2, fontSize: 18, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  meOf: { flex: 1, color: V2.dim, fontSize: 12.5, fontWeight: '600' },
-  meValue: { color: V2.gold, fontSize: 18, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  meUnit: { color: V2.dim, fontSize: 10, fontWeight: '800' },
+  meRank: { color: V2.ember2, fontSize: 18, fontFamily: Fonts.black, fontVariant: ['tabular-nums'] },
+  meOf: { color: V2.dim, fontSize: 11.5, fontFamily: Fonts.bodyBold },
+  ctaWrap: { flex: 1 },
   cta: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -355,7 +498,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     elevation: 6,
   },
-  ctaText: { color: V2.ctaInk, fontSize: 16, fontWeight: '900' },
+  ctaText: { color: V2.ctaInk, fontSize: 16, fontFamily: Fonts.black },
   notice: {
     margin: 16,
     padding: 18,
@@ -366,8 +509,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  noticeTitle: { color: V2.ink, fontSize: 16, fontWeight: '800', textAlign: 'center' },
-  noticeBody: { color: V2.dim, fontSize: 13, textAlign: 'center', lineHeight: 18 },
+  noticeCompact: { marginTop: 0 },
+  noticeTitle: { color: V2.ink, fontSize: 16, fontFamily: Fonts.black, textAlign: 'center' },
+  noticeBody: { color: V2.dim, fontSize: 13, fontFamily: Fonts.body, textAlign: 'center', lineHeight: 18 },
   noticeBtn: { marginTop: 6, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999, borderWidth: 1, borderColor: V2.ember2 },
-  noticeBtnText: { color: V2.ember2, fontSize: 13, fontWeight: '800' },
+  noticeBtnText: { color: V2.ember2, fontSize: 13, fontFamily: Fonts.bodyBold },
 });

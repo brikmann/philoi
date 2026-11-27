@@ -18,6 +18,7 @@ import {
   reportAgora,
   setMilestoneInAgora,
 } from '@/lib/api/agora';
+import { mergeAgoraMeta } from '@/lib/api/agora-meta';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
 import type { AgoraItem } from '@/types/database';
@@ -53,6 +54,8 @@ export default function AgoraPostScreen() {
   useEffect(() => {
     let live = true;
     fetchAgoraItem(id, type === 'milestone' ? 'milestone' : 'post')
+      // The tagged campus spot (0308 post meta) rides on the card; a server without it leaves p as is.
+      .then(async (p) => (p ? ((await mergeAgoraMeta([p]))[0] ?? p) : p))
       .then((p) => {
         if (live) setItem(p);
       })

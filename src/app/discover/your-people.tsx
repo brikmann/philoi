@@ -1,10 +1,11 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { CoverCard, EmptyLine, ErrorLine, JoinButton, PersonRow, SectionHead, useAddFriend, useJoin } from '@/components/discover/kit';
-import { FirstRunSpine } from '@/components/tutorial/first-run-spine';
+import { CoverCard, EmptyLine, ErrorLine, JoinButton, SectionHead, useAddFriend, useJoin, type AddState } from '@/components/discover/kit';
+import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import {
@@ -67,9 +68,6 @@ export default function YourPeople() {
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.safe}>
-      <View style={styles.spine}>
-        <FirstRunSpine total={4} filled={4} label="SETUP · 4 of 4" />
-      </View>
       <ScrollView contentContainerStyle={styles.body}>
         <Text style={styles.h}>Your people</Text>
         <Text style={styles.sub}>Here&apos;s your crew, matched on what you love. Add a few — it&apos;s how Philoi comes alive.</Text>
@@ -77,19 +75,21 @@ export default function YourPeople() {
         <SectionHead title="People like you" />
         {!people ? <ActivityIndicator color={Colors.navEmber} /> : null}
         {people && people.length === 0 ? <EmptyLine>No one lines up yet — you&apos;re early. Rooms below are open now.</EmptyLine> : null}
-        {(people ?? []).map((p) => (
-          <PersonRow
-            key={p.user_id}
-            name={p.display_name}
-            avatarUrl={p.avatar_url}
-            sub={p.sub}
-            live={p.live}
-            addState={adds.state[p.user_id]}
-            onAdd={() => adds.add(p.user_id)}
-            // First run stays on rails: tapping a face adds, it doesn't wander off to a profile.
-            onPress={() => !adds.state[p.user_id] && adds.add(p.user_id)}
-          />
-        ))}
+        {/* Avatars only at this stage (LAUNCH_REDESIGN §2) — fresh accounts often have no name yet, and
+            a grid of "…" rows read as broken. A tap sends the request; the face gets a check. */}
+        {people && people.length > 0 ? (
+          <View style={styles.faces}>
+            {people.map((p) => (
+              <FaceTile
+                key={p.user_id}
+                avatarUrl={p.avatar_url}
+                state={adds.state[p.user_id]}
+                onPress={() => !adds.state[p.user_id] && adds.add(p.user_id)}
+              />
+            ))}
+          </View>
+        ) : null}
+        {people && people.length > 0 ? <Text style={styles.facesHint}>Tap a face to add them.</Text> : null}
         <ErrorLine message={adds.error} />
 
         <SectionHead title="Rooms for you" />
@@ -134,11 +134,71 @@ export default function YourPeople() {
   );
 }
 
+function FaceTile({
+  avatarUrl,
+  state,
+  onPress,
+}: {
+  avatarUrl: string | null;
+  state?: AddState;
+  onPress: () => void;
+}) {
+  const sent = state === 'sent';
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={Boolean(state)}
+      style={({ pressed }) => [styles.face, pressed && styles.pressed]}
+      accessibilityRole="button"
+      accessibilityLabel={sent ? 'Request sent' : 'Add this match'}>
+      {avatarUrl ? (
+        <MatchAvatar name="" avatarUrl={avatarUrl} size={60} />
+      ) : (
+        <View style={styles.facePlaceholder}>
+          <Ionicons name="person" size={26} color={Colors.spaceDim} />
+        </View>
+      )}
+      <View style={[styles.faceBadge, sent && styles.faceBadgeSent]}>
+        {state === 'busy' ? (
+          <ActivityIndicator size="small" color={Colors.ink} />
+        ) : (
+          <Ionicons name={sent ? 'checkmark' : 'add'} size={14} color={sent ? Colors.ink : '#2a1206'} />
+        )}
+      </View>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.spaceBg },
-  spine: { paddingHorizontal: Spacing.three, paddingTop: Spacing.two },
+  faces: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: Spacing.two },
+  face: { width: 60, height: 60 },
+  pressed: { opacity: 0.7 },
+  facePlaceholder: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: Colors.spacePanel2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  faceBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: Colors.navEmber,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: Colors.spaceBg,
+  },
+  faceBadgeSent: { backgroundColor: Colors.green },
+  facesHint: { marginTop: Spacing.two, fontFamily: Fonts.body, fontSize: 12, color: Colors.spaceDim },
   body: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.four },
-  h: { marginTop: Spacing.three, fontFamily: Fonts.bodyBold, fontSize: 26, color: Colors.ink },
+  h: { marginTop: Spacing.four, fontFamily: Fonts.bodyBold, fontSize: 26, color: Colors.ink },
   sub: { marginTop: Spacing.two, fontFamily: Fonts.body, fontSize: 15, lineHeight: 21, color: Colors.muted },
   cards: { gap: Spacing.twelve },
   foot: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.two, gap: Spacing.two },

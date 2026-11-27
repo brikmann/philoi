@@ -1189,6 +1189,8 @@ export type AnalyticsEventName =
   | 'milestone_shared'
   // The story-share sticker. `target` is instagram | save | system; `backdrop` is photo | cosmetic.
   | 'story_sticker_shared'
+  // The drawer's Share campfire sheet (FIX-G). `target` is instagram_stories | image | link | copy.
+  | 'campfire_shared'
   // "Share → Philoi" (mock 324, 0286): a post made from a photo / clip shared in from another app.
   | 'shared_post_created'
   // The Agora (AGORA_SPEC) — appended block. No event carries a cheer or comment COUNT, only that

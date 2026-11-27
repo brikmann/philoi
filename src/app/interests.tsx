@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { MatchingSwitch } from '@/components/discover/matching-opt-in';
-import { FirstRunSpine, SPINE_ROW_HEIGHT } from '@/components/tutorial/first-run-spine';
+import { ConnectYourWorld } from '@/components/tutorial/connect-your-world';
 import { Icon } from '@/components/ui/icon';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Screen } from '@/components/ui/screen';
@@ -35,7 +35,7 @@ import { clearInterestsPending } from '@/lib/interests-flow';
 // are intent, never a tracked target. One local `step`, like setup-handle, so Back is just state.
 //
 // SHARESPOT (ss2, mocks 378 → 383 → 379): first run is ONE step here now — interests, an optional
-// Spotify/Calendar connect, and "Find my people →", which runs the matcher (/discover/matchmaking)
+// "Connect your world" (Strava / this phone's health store), and "Find my people →", which runs the matcher (/discover/matchmaking)
 // and lands on Your people (/discover/your-people), which ends first run. The goals step is edit-
 // mode only. Matching ("friends-matching ON by default") is a visible switch beside the button,
 // starting on, with what it means written under it; it's applied only when the person taps on.
@@ -196,7 +196,7 @@ export default function InterestsScreen() {
       <Screen padded={false} style={styles.container}>
         <View style={styles.center}>
           <Text style={styles.h}>Couldn&apos;t load this just now</Text>
-          <Text style={styles.sub}>You can set what you&apos;re into later from your profile.</Text>
+          <Text style={styles.sub}>You can set what you study and your hustle later from your profile.</Text>
           <PrimaryButton label="Try again" onPress={() => setLoadKey((k) => k + 1)} />
           <Pressable style={styles.skip} onPress={finish} accessibilityRole="button">
             <Text style={styles.skipText}>{editing ? 'Back' : 'Continue to Philoi'}</Text>
@@ -214,22 +214,17 @@ export default function InterestsScreen() {
     );
   }
 
-  // First run is ShareSpot's 4-step setup: identity, patron, THIS (3), your people (4).
-  const total = editing ? 2 : 4;
-  const filled = editing ? step : 3;
   const picked = disciplines.length + tags.length;
 
   return (
     <Screen padded={false} style={styles.container}>
-      <View style={styles.spineRow}>
-        <FirstRunSpine total={total} filled={filled} label={`SETUP · ${filled} of ${total}`} />
-      </View>
+      {/* No step bar (LAUNCH_REDESIGN §2). */}
 
       {step === 1 && (
         <>
           <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-            <Text style={styles.h}>What you&apos;re into</Text>
-            <Text style={styles.sub}>Pick what you love. The more you add, the better we find your people.</Text>
+            <Text style={styles.h}>What you study / your hustle</Text>
+            <Text style={styles.sub}>Your classes, your grind, what you&apos;re chasing. The more you add, the better we find your people.</Text>
 
             <View style={styles.search}>
               <Icon name="search" size={15} color={Colors.spaceDim} />
@@ -319,23 +314,9 @@ export default function InterestsScreen() {
               </Text>
             ) : null}
 
-            {/* Mock 378 · optional syncs. The tokens are ss5's (Settings → Connected apps); this only
-                points there, so skipping costs nothing. */}
-            {!editing ? (
-              <>
-                <Text style={styles.sec}>Connect (optional)</Text>
-                <View style={styles.chips}>
-                  <Pressable style={styles.chip} onPress={() => router.push('/connected-apps' as never)} accessibilityRole="button">
-                    <Icon name="music" size={14} color={Colors.muted} />
-                    <Text style={styles.chipText}>Spotify</Text>
-                  </Pressable>
-                  <Pressable style={styles.chip} onPress={() => router.push('/connected-apps' as never)} accessibilityRole="button">
-                    <Icon name="calendar" size={14} color={Colors.muted} />
-                    <Text style={styles.chipText}>Calendar</Text>
-                  </Pressable>
-                </View>
-              </>
-            ) : null}
+            {/* Optional syncs (LAUNCH_REDESIGN §2 "Connect your world"): only sources that can connect on this
+                build, each Connect or Linked — no dead Spotify "soon". */}
+            {!editing ? <ConnectYourWorld /> : null}
           </ScrollView>
 
           <View style={styles.foot}>
@@ -452,16 +433,11 @@ function GoalRow({ goal, selected, onPress }: { goal: VocabTag; selected: boolea
 }
 
 const styles = StyleSheet.create({
-  // Same frame as setup-handle, so the spine doesn't move when first run hands over.
+  // Same frame as setup-handle.
   container: {
-    paddingTop: Spacing.two,
+    paddingTop: Spacing.four,
     paddingHorizontal: Spacing.three,
     paddingBottom: 14,
-  },
-  spineRow: {
-    minHeight: SPINE_ROW_HEIGHT,
-    justifyContent: 'center',
-    marginBottom: 18,
   },
   flex: {
     flex: 1,

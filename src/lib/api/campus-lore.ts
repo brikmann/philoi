@@ -20,6 +20,9 @@ export type CampusLore = {
   heritage: string;
   /** Student-voice culture lines — what the place is actually known for. */
   knownFor: string[];
+  /** True for the fallback object (no built-in lore yet): the screen shows "your lore is still
+   *  being written" instead of a "You're a …" mascot line it can't fill honestly. */
+  generic?: boolean;
 };
 
 // Built-in lore. Keyed by a normalized school name. Facts for Laurier verified Nov 2026.
@@ -55,6 +58,7 @@ function genericLore(school: string): CampusLore {
     namesake: null,
     heritage: `${school} — your campus, your people, your fire. Your lore is still being written.`,
     knownFor: [],
+    generic: true,
   };
 }
 
@@ -75,6 +79,12 @@ function normalize(name: string): string {
 export async function getCampusLore(school: string | null | undefined): Promise<CampusLore> {
   const name = (school ?? '').trim();
   if (!name) return genericLore('Your campus');
-  const hit = BUILT_IN[normalize(name)];
+  const key = normalize(name);
+  // Exact key first, then a loose match so "Laurier", "WLU" or "Wilfrid Laurier University (Waterloo)"
+  // still find Laurier's lore rather than falling through to the generic "student" card.
+  const hit =
+    BUILT_IN[key] ??
+    Object.entries(BUILT_IN).find(([k]) => k.includes(key) || key.includes(k))?.[1] ??
+    (/(wlu|laurier)/.test(key) ? BUILT_IN['wilfrid laurier university'] : undefined);
   return hit ?? genericLore(name);
 }
