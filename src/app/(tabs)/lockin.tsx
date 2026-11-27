@@ -1,4 +1,5 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,6 +22,7 @@ import {
   type PeopleActiveNow,
   type PeopleWeek,
 } from '@/lib/api/home';
+import { checkInAt } from '@/lib/api/presence';
 import { fetchMySocialChallenges } from '@/lib/api/social-challenges';
 import { useCompetition } from '@/lib/competition';
 import { setSessionAudioChoice } from '@/lib/economy/equipped-audio';
@@ -73,11 +75,36 @@ function pickFeed(items: AgoraItem[]): AgoraItem[] {
 
 const LIVE_STATUSES = new Set<SocialChallenge['status']>(['pending', 'active']);
 
+/** FIX-E: the Map's "Lock in here" lands with the venue; its category picks the obvious discipline. */
+function disciplineForPlace(category: string | undefined): Discipline | null {
+  if (category === 'gym') return DISCIPLINES.find((d) => d.key === 'gym') ?? null;
+  if (category === 'study') return DISCIPLINES.find((d) => d.key === 'study') ?? null;
+  return null;
+}
+
 export default function LockInTab() {
   const router = useRouter();
   const { session: activeSession } = useActiveSession();
   const competition = useCompetition();
   const [picked, setPicked] = useState<Discipline>(DISCIPLINES[0]);
+
+  // /lockin?place=<placeId>&placeName=&placeCategory= (FIX-E, the Map's place sheet). Pre-fill only:
+  // the chip names the venue, the discipline follows its category, and Start checks you in there
+  // (set_presence with the venue id) before the session opens. The param is forwarded to /lock-in
+  // too, harmless where it isn't read.
+  const params = useLocalSearchParams<{ place?: string; placeName?: string; placeCategory?: string }>();
+  const [place, setPlace] = useState<{ id: string; name: string } | null>(null);
+  // Adjusted during render (not in an effect) when a NEW place arrives; the same param on a later
+  // focus is not re-applied, so clearing the chip sticks.
+  const [seenPlace, setSeenPlace] = useState<string | undefined>(undefined);
+  if (params.place !== seenPlace) {
+    setSeenPlace(params.place);
+    if (params.place) {
+      setPlace({ id: params.place, name: params.placeName || 'this spot' });
+      const d = disciplineForPlace(params.placeCategory);
+      if (d) setPicked(d);
+    }
+  }
 
   const [myWeek, setMyWeek] = useState<MyWeek | null>(null);
   const [peopleWeek, setPeopleWeek] = useState<PeopleWeek | null>(null);
@@ -115,6 +142,8 @@ export default function LockInTab() {
     // Same contract as the goal picker's handleStart: audio reset on every start, and the gym
     // session gets its energy param so start_workout runs once the lock-in exists.
     setSessionAudioChoice(undefined);
+    // Best-effort: a failed check-in (unverified, 0308 not live) must never block the start.
+    if (place) checkInAt(place.id).catch(() => {});
     router.push({
       pathname: '/lock-in',
       params: {
@@ -122,8 +151,10 @@ export default function LockInTab() {
         category: picked.category,
         ...(picked.activity ? { activity: picked.activity } : {}),
         ...(picked.activity === 'strength' ? { energy: 'same' } : {}),
+        ...(place ? { place: place.id } : {}),
       },
     });
+    setPlace(null);
   }
 
   return (
@@ -160,6 +191,18 @@ export default function LockInTab() {
                 );
               })}
             </View>
+
+            {place ? (
+              <View style={styles.placeChip}>
+                <Ionicons name="location" size={14} color={Colors.navEmber} />
+                <Text style={styles.placeChipText} numberOfLines={1}>
+                  At {place.name}
+                </Text>
+                <Pressable onPress={() => setPlace(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear spot">
+                  <Text style={styles.placeChipClear}>✕</Text>
+                </Pressable>
+              </View>
+            ) : null}
 
             {/* Mock 314: Gym or Cardio is the moment a tracker matters — say so right there. Renders
                 nothing once any tracker is connected, and never for Study / Deep Work. */}
@@ -248,6 +291,30 @@ const styles = StyleSheet.create({
   },
   discLabelOn: {
     color: Colors.ink,
+  },
+  placeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    marginTop: Spacing.two,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: Colors.spaceLine,
+    backgroundColor: 'rgba(255,122,47,0.08)',
+  },
+  placeChipText: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 12,
+    color: Colors.ink,
+    maxWidth: 220,
+  },
+  placeChipClear: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 11,
+    color: Colors.spaceDim,
   },
   trackerPrompt: {
     marginTop: Spacing.three,

@@ -150,3 +150,24 @@ export async function touchPlacePresence(): Promise<void> {
   if (isMissingServer(error)) return;
   if (error) throw error;
 }
+
+/**
+ * Check in from the device fix (FIX-E, precise-in / venue-out). The coordinates go to set_presence
+ * and nowhere else: the server picks the registered venue whose radius contains them, writes THAT
+ * venue's registry lat/lng, and discards the fix (0308 §3). Returns the venue it snapped to, or
+ * null when the fix is on no venue (which also clears any earlier check-in, by design).
+ */
+export async function checkInByLocation(lat: number, lng: number): Promise<string | null> {
+  const { data, error } = await db.rpc('set_presence', { p_lat: lat, p_lng: lng });
+  if (isMissingServer(error)) throw new PresenceUnavailableError();
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as { place_id: string | null } | null;
+  return row?.place_id ?? null;
+}
+
+/** Each venue's check-in radius, from the registry (select-only RLS for authenticated). */
+export async function fetchPlaceRadii(): Promise<Map<string, number>> {
+  const { data, error } = await db.from('campus_places').select('id, radius_m');
+  if (error || !data) return new Map();
+  return new Map((data as { id: string; radius_m: number }[]).map((r) => [r.id, r.radius_m]));
+}

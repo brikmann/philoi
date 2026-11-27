@@ -8,6 +8,7 @@ import { AgoraVideoTile } from '@/components/agora/agora-video-tile';
 import { feedCardImage } from '@/components/home/home-feed';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { Colors, Fonts } from '@/constants/theme';
+import { useAuth } from '@/lib/auth/auth-context';
 import { itemVideo } from '@/lib/api/agora-video';
 import { formatRelativeTime, formatSessionDuration } from '@/lib/format';
 import { shortSchoolName } from '@/lib/universities';
@@ -48,12 +49,19 @@ type CardProps = {
 
 function Author({ item }: { item: AgoraItem }) {
   const router = useRouter();
+  const { session } = useAuth();
   const place = placeChip(item);
+  // Your own name goes to YOUR profile: friend-profile has no relationship row from you to yourself
+  // and draws blank (same split as the Agora card).
+  const openAuthor = () =>
+    item.user_id === session?.user.id
+      ? router.push('/profile')
+      : router.push({ pathname: '/friend-profile', params: { userId: item.user_id } });
   return (
     <View style={styles.author}>
       <Pressable
         style={styles.authorTap}
-        onPress={() => router.push({ pathname: '/friend-profile', params: { userId: item.user_id } })}
+        onPress={openAuthor}
         hitSlop={4}
         accessibilityRole="link"
         accessibilityLabel={`${item.display_name}'s profile`}>

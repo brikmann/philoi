@@ -26,6 +26,9 @@ export type CampusLore = {
   heritage: string;
   /** Student-voice culture lines — what the place is actually known for. */
   knownFor: string[];
+  /** True for the fallback object (no lore yet): the screen shows "your lore is still being
+   *  written" instead of a "You're a …" mascot line it can't fill honestly. */
+  generic?: boolean;
 };
 
 // A safe, generic default for any school we do not yet have lore for — themed in Philoi's own
@@ -40,6 +43,7 @@ function genericLore(school: string): CampusLore {
     namesake: null,
     heritage: `${school} — your campus, your people, your fire. Your lore is still being written.`,
     knownFor: [],
+    generic: true,
   };
 }
 

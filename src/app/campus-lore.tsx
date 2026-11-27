@@ -73,9 +73,19 @@ export default function CampusLoreScreen() {
           <Crest primary={primary} secondary={secondary} size={150} />
         </View>
 
-        <Text style={styles.youAre}>You're a</Text>
-        <Text style={[styles.mascot, { color: secondary }]}>{titleCase(lore.mascot)}</Text>
-        <Text style={styles.school}>{lore.school}</Text>
+        {lore.generic ? (
+          // No built-in lore for this school yet: say so, never "You're a Student".
+          <>
+            <Text style={[styles.mascot, { color: secondary }]}>{lore.school}</Text>
+            <Text style={styles.school}>your lore is still being written.</Text>
+          </>
+        ) : (
+          <>
+            <Text style={styles.youAre}>You&apos;re a</Text>
+            <Text style={[styles.mascot, { color: secondary }]}>{titleCase(lore.mascot)}</Text>
+            <Text style={styles.school}>{lore.school}</Text>
+          </>
+        )}
         {hasStats ? (
           <View style={styles.colrow}>
             <View style={[styles.sw, { backgroundColor: primary }]} />

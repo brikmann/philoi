@@ -1,13 +1,16 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { V2 } from '@/components/v2/tokens';
+import { Fonts } from '@/constants/theme';
 import type { PresenceRow } from '@/types/database';
 import type { MetricLeaderboardRow } from '@/types/house';
 
 import { PersonAvatar } from './person-avatar';
 
-// One Board v2 row. XP-FIRST: the big tabular number on the right IS the row. Rank on the left,
-// who in the middle (program · patron underneath), a live ember ring while they're locked in.
+// One Board v2 row (LAUNCH_REDESIGN.html §3). The big tabular number on the right IS the row: XP,
+// hours, or a fitness stat. The position on the left is only the place on this list. No tier, no
+// division, no ladder. Who is in the middle (program · @handle underneath), with a live ember ring
+// while they're locked in. The whole row opens their profile.
 
 const PODIUM = [V2.gold, '#d9d4ea', '#e0a26b'];
 
@@ -16,17 +19,15 @@ export function XpRow({
   value,
   unitLabel,
   presence,
-  onPressRow,
-  onPressAvatar,
+  onPress,
 }: {
   row: MetricLeaderboardRow;
   /** Pre-formatted big number ("12,480" / "14h 20m"). */
   value: string;
-  /** Small unit under the number ("XP"). */
+  /** Small caption under the number ("XP", "LAST 30 DAYS"). */
   unitLabel?: string | null;
   presence?: PresenceRow;
-  onPressRow: (row: MetricLeaderboardRow) => void;
-  onPressAvatar: (row: MetricLeaderboardRow) => void;
+  onPress: (row: MetricLeaderboardRow) => void;
 }) {
   const podium = row.rank != null && row.rank <= 3 ? PODIUM[row.rank - 1] : null;
   const live = Boolean(presence?.locked_in);
@@ -34,14 +35,12 @@ export function XpRow({
 
   return (
     <Pressable
-      onPress={() => onPressRow(row)}
+      onPress={() => onPress(row)}
       accessibilityRole="button"
-      accessibilityLabel={`${row.rank != null ? `Rank ${row.rank}, ` : 'Not ranked yet, '}${row.display_name}, ${value}${unitLabel ? ` ${unitLabel}` : ''}`}
-      style={[styles.row, row.is_me && styles.me]}>
-      <Text style={[styles.rank, podium ? { color: podium } : null]}>{row.rank ?? '—'}</Text>
-      <Pressable onPress={() => onPressAvatar(row)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${row.display_name}'s profile`}>
-        <PersonAvatar uri={row.avatar_url} name={row.display_name} size={40} ring={live ? V2.ember : podium} />
-      </Pressable>
+      accessibilityLabel={`${row.rank != null ? `Number ${row.rank}, ` : ''}${row.display_name}, ${value}${unitLabel ? ` ${unitLabel}` : ''}. Open profile`}
+      style={({ pressed }) => [styles.row, row.is_me && styles.me, pressed && styles.pressed]}>
+      <Text style={[styles.rank, podium ? { color: podium } : null]}>{row.rank ?? '–'}</Text>
+      <PersonAvatar uri={row.avatar_url} name={row.display_name} size={40} ring={live ? V2.ember : podium} />
       <View style={styles.who}>
         <Text style={styles.name} numberOfLines={1}>
           {row.is_me ? 'You' : row.display_name}
@@ -71,19 +70,20 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginHorizontal: 16,
-    marginBottom: 6,
+    marginBottom: 8,
     borderRadius: 16,
     backgroundColor: V2.card,
     borderWidth: 1,
     borderColor: V2.line,
   },
   me: { borderColor: V2.ember, backgroundColor: 'rgba(255,122,47,0.10)' },
-  rank: { width: 28, textAlign: 'center', color: V2.dim, fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  pressed: { opacity: 0.8 },
+  rank: { width: 28, textAlign: 'center', color: V2.dim, fontSize: 16, fontFamily: Fonts.black, fontVariant: ['tabular-nums'] },
   who: { flex: 1, minWidth: 0 },
-  name: { color: V2.ink, fontSize: 14.5, fontWeight: '700' },
-  liveTag: { color: V2.ember2, fontSize: 11.5, fontWeight: '700' },
-  sub: { color: V2.dim, fontSize: 11.5, marginTop: 1 },
+  name: { color: V2.ink, fontSize: 14.5, fontFamily: Fonts.bodyBold },
+  liveTag: { color: V2.ember2, fontSize: 11.5, fontFamily: Fonts.bodyBold },
+  sub: { color: V2.dim, fontSize: 11.5, marginTop: 1, fontFamily: Fonts.body },
   valueCol: { alignItems: 'flex-end' },
-  value: { color: V2.gold, fontSize: 20, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  unit: { color: V2.dim, fontSize: 9.5, fontWeight: '800', letterSpacing: 1 },
+  value: { color: V2.gold, fontSize: 20, fontFamily: Fonts.black, fontVariant: ['tabular-nums'] },
+  unit: { color: V2.dim, fontSize: 9.5, fontFamily: Fonts.bodyBold, letterSpacing: 1, textTransform: 'uppercase' },
 });

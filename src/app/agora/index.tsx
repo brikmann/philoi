@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -22,8 +22,10 @@ import { ForestsBrowse } from '@/components/forests/forests-browse';
 import { ReportBlockSheet } from '@/components/report-block-sheet';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { IconText } from '@/components/ui/icon';
+import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { ScreenBackground } from '@/components/ui/screen-background';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useAgoraFeed } from '@/hooks/use-agora-feed';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
@@ -94,7 +96,11 @@ function isFeedSentinel(row: FeedRow | undefined): row is FeedSentinel {
 }
 
 export default function AgoraScreen() {
-  return <AgoraFeed />;
+  const router = useRouter();
+  // ?channel=campfire:<id> — a campfire's "posts" button and old /social?channel= links land here
+  // (the Discover tab forwards them) now that the immersive square is retired.
+  const { channel } = useLocalSearchParams<{ channel?: string }>();
+  return <AgoraFeed requestedChannel={channel} onRequestedChannelSeen={() => router.setParams({ channel: undefined })} />;
 }
 
 /**
@@ -223,6 +229,12 @@ export function AgoraFeed({
   }, [requestedChannel]);
 
   const [commentsFor, setCommentsFor] = useState<AgoraItem | null>(null);
+  // A bare tap on a post opens it: the permalink + its comments (/agora/[id]). Stable, so the
+  // memoized cards don't re-render on every feed patch.
+  const openPost = useCallback(
+    (item: AgoraItem) => router.push({ pathname: '/agora/[id]', params: { id: item.id, type: item.item_type } }),
+    [router]
+  );
   const [moreFor, setMoreFor] = useState<AgoraItem | null>(null);
   // The item the branded confirm is asking about, and whether its removal is in flight.
   const [removeFor, setRemoveFor] = useState<AgoraItem | null>(null);
@@ -465,7 +477,11 @@ export function AgoraFeed({
                           ? { pathname: '/agora/compose', params: { campfireId: channel.id, campfireName: channel.name } }
                           : channel?.kind === 'forest'
                             ? { pathname: '/agora/compose', params: { forestId: channel.id, forestName: channel.name } }
-                            : '/agora/compose'
+                            : // FIX-A: the bare row opens the same composer as the center (+). Only a channel
+                              // lane still needs the v1 sheet, the one that can post into a campfire/forest.
+                              UI_V2
+                              ? (V2_COMPOSE_HREF as never)
+                              : '/agora/compose'
                       );
                     }}
                     accessibilityRole="button"
@@ -505,6 +521,7 @@ export function AgoraFeed({
                     loadout={loadouts[item.user_id] ?? {}}
                     onComment={setCommentsFor}
                     onMore={handleMore}
+                    onOpen={openPost}
                   />
                 );
                 return item.id === freshId ? <View style={styles.fresh}>{card}</View> : card;

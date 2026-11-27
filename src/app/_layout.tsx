@@ -615,6 +615,11 @@ function RootNavigator() {
         <Stack.Screen name="agora/index" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="agora/[id]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="agora/compose" options={{ headerShown: false, presentation: 'modal' }} />
+        {/* The v2 composer (center (+) under UI_V2). Declared HERE, headerless from the first frame
+            (FIX-A): it used to set its options from inside the screen, so it mounted as a card with
+            a native "compose" header in the system font and then re-presented itself as a modal
+            on every render, which re-triggered the sheet and dropped taps back onto the Log. */}
+        <Stack.Screen name="compose" options={{ headerShown: false, presentation: 'modal', contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="agora/import" options={{ headerShown: false, presentation: 'modal' }} />
         <Stack.Screen name="share-intake" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* The social layer (0272–0275): identity, forests, grind-alikes. */}

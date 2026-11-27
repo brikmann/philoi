@@ -54,14 +54,39 @@ import type { AgoraItem } from '@/types/database';
 
 const AVATAR = 38;
 
+/**
+ * Attachment routes a feed tap must NOT follow any more. The economy teardown retired the Flame
+ * Pass, the inventory/sell screens and rank tiers, so a reward post's tile used to drop people into
+ * a retired, animated screen. Those taps open the post (its comments) instead.
+ */
+const RETIRED_ATTACHMENT_ROUTES = new Set(['/forge-pass', '/inventory/[itemId]', '/(tabs)/leaderboards']);
+
+/**
+ * Where a feed tap on one attachment should go, or null to open the post itself. A lock-in's
+ * activity detail is owner-only (synced_activity_details is RLS'd to the owner, 0043), so on
+ * someone else's post it would open an empty screen. Their session opens the post.
+ */
+export function feedAttachmentRoute(view: AgoraAttachmentView, mine: boolean): AgoraAttachmentView['route'] {
+  const route = view.route;
+  if (!route) return null;
+  if (RETIRED_ATTACHMENT_ROUTES.has(route.pathname)) return null;
+  if (route.pathname === '/activity/[checkInId]' && !mine) return null;
+  return route;
+}
+
 type Props = {
   item: AgoraItem;
   loadout: PublicLoadout;
   onComment: (item: AgoraItem) => void;
   onMore: (item: AgoraItem) => void;
+  /**
+   * A bare tap on the post (its text or photo). Feeds pass "open /agora/[id]"; the permalink screen
+   * omits it, and the tap opens the comments there, which is what that screen already shows.
+   */
+  onOpen?: (item: AgoraItem) => void;
 };
 
-function AgoraCardInner({ item, loadout, onComment, onMore }: Props) {
+function AgoraCardInner({ item, loadout, onComment, onMore, onOpen }: Props) {
   const router = useRouter();
   const { session } = useAuth();
   const [photoFailed, setPhotoFailed] = useState(false);
@@ -84,15 +109,17 @@ function AgoraCardInner({ item, loadout, onComment, onMore }: Props) {
     else router.push({ pathname: '/friend-profile', params: { userId: item.user_id } });
   }
 
+  // Every bare tap on a post lands on the post and its comments (/agora/[id]), never a retired screen.
+  const openPost = () => (onOpen ? onOpen(item) : onComment(item));
+
   function openAttachment(view: AgoraAttachmentView) {
-    // Spec: "Feed item routes to the underlying thing (relic → inventory, challenge → board)."
-    // PER ATTACHMENT, not per card: on a post carrying a lock-in and a relic, tapping the relic
-    // must not open the session. One with nothing to route to falls through to the comments,
-    // which is the other thing someone tapping a card is plausibly reaching for. A shared link
-    // (0294) opens where it lives — the Reel in Instagram.
+    // PER ATTACHMENT, not per card: on a post carrying a lock-in and a milestone, tapping the
+    // milestone must not open the session. Anything with nowhere live to go opens the post. A
+    // shared link (0294) opens where it lives, e.g. the Reel in Instagram.
+    const route = feedAttachmentRoute(view, mine);
     if (view.href) openPostedLink(view.href);
-    else if (view.route) router.push(view.route as never);
-    else onComment(item);
+    else if (route) router.push(route as never);
+    else openPost();
   }
 
   return (
@@ -123,6 +150,16 @@ function AgoraCardInner({ item, loadout, onComment, onMore }: Props) {
             <IdentityLine userId={item.user_id} showSchool={false} style={styles.identity} />
             <Text style={styles.time}>{formatRelativeTime(item.created_at)}</Text>
           </View>
+          {/* The tagged campus spot (0308 post meta, e.g. "Athletic Complex"), when the post has one.
+              Absent on untagged posts and on a server without 0308, which leaves the identity line alone. */}
+          {item.place_label ? (
+            <View style={styles.venue} accessibilityLabel={`At ${item.place_label}`}>
+              <Ionicons name="location-sharp" size={10} color={Colors.amber} />
+              <Text style={styles.venueText} numberOfLines={1}>
+                {item.place_label}
+              </Text>
+            </View>
+          ) : null}
         </Pressable>
 
         {auto ? (
@@ -151,20 +188,28 @@ function AgoraCardInner({ item, loadout, onComment, onMore }: Props) {
         );
       })}
 
-      {item.body ? <Text style={styles.body}>{item.body}</Text> : null}
+      {item.body ? (
+        <Pressable onPress={openPost} accessibilityRole="button" accessibilityLabel="Open post">
+          <Text style={styles.body}>{item.body}</Text>
+        </Pressable>
+      ) : null}
 
       {extraPhotos.length > 0 ? (
-        <SessionPhotos paths={photo ? [item.photo_path as string, ...extraPhotos] : extraPhotos} />
+        <Pressable onPress={openPost} accessibilityRole="imagebutton" accessibilityLabel="Open post">
+          <SessionPhotos paths={photo ? [item.photo_path as string, ...extraPhotos] : extraPhotos} />
+        </Pressable>
       ) : photo ? (
-        <Image
-          source={{ uri: photo }}
-          style={styles.photo}
-          contentFit="cover"
-          transition={120}
-          // A dead path must not leave a grey slab where a photo was — the rest of the card is
-          // still a real post and should read as one.
-          onError={() => setPhotoFailed(true)}
-        />
+        <Pressable onPress={openPost} accessibilityRole="imagebutton" accessibilityLabel="Open post">
+          <Image
+            source={{ uri: photo }}
+            style={styles.photo}
+            contentFit="cover"
+            transition={120}
+            // A dead path must not leave a grey slab where a photo was — the rest of the card is
+            // still a real post and should read as one.
+            onError={() => setPhotoFailed(true)}
+          />
+        </Pressable>
       ) : null}
 
       {video ? (
@@ -445,6 +490,8 @@ export const AgoraCard = memo(
   (a, b) =>
     a.item.id === b.item.id &&
     a.item.comments === b.item.comments &&
+    a.item.place_label === b.item.place_label &&
+    a.onOpen === b.onOpen &&
     a.loadout.halo?.id === b.loadout.halo?.id &&
     a.loadout.card?.id === b.loadout.card?.id &&
     a.loadout.flare?.id === b.loadout.flare?.id &&
@@ -507,6 +554,24 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.body,
     fontSize: 10.5,
     color: Colors.textTertiary,
+  },
+  venue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 3,
+    marginTop: 3,
+    paddingVertical: 2,
+    paddingHorizontal: 7,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,176,90,0.12)',
+    maxWidth: '100%',
+  },
+  venueText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 10.5,
+    color: Colors.amber,
+    flexShrink: 1,
   },
   attach: {
     flexDirection: 'row',

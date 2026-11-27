@@ -95,6 +95,12 @@ const config: ExpoConfig = {
       // scheme not declared here, so without it "Share to Instagram Stories" always falls back to
       // the share sheet even with Instagram installed.
       LSApplicationQueriesSchemes: ['instagram-stories'],
+      // The v2 Map (FIX-E). Foreground "when in use" ONLY — no Always, no background location mode.
+      // The device fix is sent to set_presence, which snaps it to a campus venue and discards it;
+      // nothing ever stores or shows raw coordinates. Declared here rather than through
+      // expo-location's config plugin so this file stays the one place review-visible strings live.
+      NSLocationWhenInUseUsageDescription:
+        "Philoi shows who's live on campus near you and places you at the right spot. Your exact location is never shown to others - only the venue.",
     },
   },
   android: {
@@ -172,6 +178,12 @@ const config: ExpoConfig = {
       // started and can hear is the least contentious foreground service there is.
       //
       // Still deliberately NOT here: FOREGROUND_SERVICE_SPECIAL_USE and WAKE_LOCK.
+      //
+      // The v2 Map (FIX-E): foreground location to snap you to a campus venue. Fine + coarse so
+      // Android 12+ can offer "approximate" and the map still works on it. Never
+      // ACCESS_BACKGROUND_LOCATION.
+      'android.permission.ACCESS_FINE_LOCATION',
+      'android.permission.ACCESS_COARSE_LOCATION',
     ],
   },
   web: {

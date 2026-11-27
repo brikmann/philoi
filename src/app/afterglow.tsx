@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { LinearGradient as NativeGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -110,6 +111,7 @@ function RisingPhoto({ slot, index, uri, width, height }: { slot: (typeof SLOTS)
         styles.photo,
         { left, top, width: slot.w, height: slot.h, opacity: rise, transform: [{ translateY }, { rotate: `${slot.r}deg` }, { scale: rise.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }] },
       ]}>
+      <View style={styles.photoClip}>
       {uri ? (
         <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
       ) : (
@@ -123,6 +125,7 @@ function RisingPhoto({ slot, index, uri, width, height }: { slot: (typeof SLOTS)
           <Rect width={slot.w} height={slot.h} fill={`url(#agTile${index})`} opacity={0.85} />
         </Svg>
       )}
+      </View>
     </Animated.View>
   );
 }
@@ -310,18 +313,15 @@ export default function AfterglowScreen() {
           style={styles.cta}
           onPress={() => router.replace('/')}
           accessibilityRole="button"
-          accessibilityLabel={count > 0 ? 'Relive the weekend' : 'Back to the Log'}>
-          <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
-            <Defs>
-              <LinearGradient id="agCta" x1="0" y1="0" x2="1" y2="1">
-                <Stop offset="0" stopColor={AFTERGLOW.pink} />
-                <Stop offset="1" stopColor={AFTERGLOW.purple} />
-              </LinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill="url(#agCta)" />
-          </Svg>
-          <Ionicons name="play" size={17} color="#160826" />
-          <Text style={styles.ctaText}>{count > 0 ? 'Relive the weekend' : 'Back to the Log'}</Text>
+          accessibilityLabel="Back to the Log">
+          <NativeGradient
+            colors={[AFTERGLOW.pink, AFTERGLOW.purple]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[StyleSheet.absoluteFill, styles.ctaFill]}
+            pointerEvents="none"
+          />
+          <Text style={styles.ctaText}>Back to the Log</Text>
         </Pressable>
       </View>
     </View>
@@ -334,15 +334,19 @@ const styles = StyleSheet.create({
   photo: {
     position: 'absolute',
     borderRadius: 9,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,.5)',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.6,
     shadowRadius: 15,
     elevation: 8,
     backgroundColor: '#1b0e32',
+  },
+  photoClip: {
+    flex: 1,
+    borderRadius: 9,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,.5)',
   },
   header: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   kicker: {
@@ -397,12 +401,13 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 14,
     borderRadius: 15,
-    overflow: 'hidden',
+    backgroundColor: AFTERGLOW.purple,
     shadowColor: AFTERGLOW.purple,
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.75,
     shadowRadius: 17,
     elevation: 10,
   },
+  ctaFill: { borderRadius: 15 },
   ctaText: { fontFamily: Fonts.black, fontSize: 15, color: '#160826' },
 });

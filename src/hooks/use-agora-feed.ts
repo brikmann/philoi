@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { mergeAgoraMeta } from '@/lib/api/agora-meta';
 import { fetchFeedPage, type FeedKey } from '@/lib/api/feed-channels';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
@@ -62,7 +63,7 @@ export function useAgoraFeed(scope: FeedKey) {
     if (!userId) return;
     const run = (runId.current += 1);
     try {
-      const rows = await fetchFeedPage(scope, null, PAGE);
+      const rows = await mergeAgoraMeta(await fetchFeedPage(scope, null, PAGE));
       if (run !== runId.current) return;
       setPage({ scope, items: rows, exhausted: rows.length < PAGE, error: null });
     } catch (e) {
@@ -99,7 +100,7 @@ export function useAgoraFeed(scope: FeedKey) {
     setLoadingMore(true);
     try {
       const last = items[items.length - 1];
-      const rows = await fetchFeedPage(scope, { created_at: last.created_at, id: last.id }, PAGE);
+      const rows = await mergeAgoraMeta(await fetchFeedPage(scope, { created_at: last.created_at, id: last.id }, PAGE));
       if (run !== runId.current) return;
       setPage((prev) => {
         // The scope may have changed between the request and its answer; appending then would

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import { AFTERGLOW, useAfterglowStatus } from '@/components/log/afterglow-toggle';
 import { feedCardImage } from '@/components/home/home-feed';
@@ -36,16 +36,17 @@ export function AfterglowSection({ items }: { items: AgoraItem[] }) {
       onPress={() => router.push('/afterglow' as never)}
       accessibilityRole="button"
       accessibilityLabel={`Afterglow. ${line}. ${status.label}`}>
-      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
-        <Defs>
-          <LinearGradient id="agSection" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor="#160a34" />
-            <Stop offset="0.6" stopColor="#2a1150" />
-            <Stop offset="1" stopColor="#3a1a56" />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill="url(#agSection)" />
-      </Svg>
+      {/* A native gradient, not an absolutely-filled <Svg width="100%">: the SVG measured 0×0 on the
+          first layout pass inside the FlatList header and flashed the bare card (then a square,
+          unclipped fill on Android) before it settled, which was the Afterglow glitch. */}
+      <LinearGradient
+        colors={['#160a34', '#2a1150', '#3a1a56']}
+        locations={[0, 0.6, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
       <View style={styles.moon}>
         <Ionicons name="moon" size={17} color={AFTERGLOW.purple} />
       </View>
@@ -58,7 +59,8 @@ export function AfterglowSection({ items }: { items: AgoraItem[] }) {
       {thumbs.length > 0 ? (
         <View style={styles.thumbs}>
           {thumbs.map((uri, i) => (
-            <Image key={uri} source={{ uri }} style={[styles.thumb, { marginLeft: i === 0 ? 0 : -12, transform: [{ rotate: `${i % 2 ? 6 : -6}deg` }] }]} contentFit="cover" />
+            // Index-keyed: two moments can share a photo URL, and a duplicate key drops a thumb.
+            <Image key={`${i}:${uri}`} source={{ uri }} style={[styles.thumb, { marginLeft: i === 0 ? 0 : -12, transform: [{ rotate: `${i % 2 ? 6 : -6}deg` }] }]} contentFit="cover" />
           ))}
         </View>
       ) : (
@@ -84,6 +86,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     padding: 14,
+    backgroundColor: '#160a34',
   },
   moon: {
     width: 36,

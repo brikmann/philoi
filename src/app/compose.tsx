@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
-import { Stack, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { AfterglowToggle } from '@/components/log/afterglow-toggle';
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import { AudienceSelector, PlacePicker, useLivePlaces, V2Section } from '@/components/v2/composer-blocks';
 import { V2 } from '@/components/v2/tokens';
+import { Fonts } from '@/constants/theme';
 import { createAgoraPost } from '@/lib/api/agora';
 import { setAgoraPostMeta } from '@/lib/api/agora-meta';
 import {
@@ -54,8 +55,12 @@ export default function ComposeScreen() {
   const [video, setVideo] = useState<PreparedAgoraVideo | null>(null);
   const [preparing, setPreparing] = useState<number | null>(null);
   const [uploading, setUploading] = useState<number | null>(null);
-  const [placeId, setPlaceId] = useState<string | null>(null);
-  const [placeTouched, setPlaceTouched] = useState(false);
+  // "Post from here" on the Map's place sheet opens /compose?place=<placeId>&placeName=<name>: that
+  // spot is seeded once at mount and counts as an explicit pick, so it wins over your presence place.
+  const { place: placeParam } = useLocalSearchParams<{ place?: string; placeName?: string }>();
+  const seededPlace = typeof placeParam === 'string' && placeParam.length > 0 ? placeParam : null;
+  const [placeId, setPlaceId] = useState<string | null>(seededPlace);
+  const [placeTouched, setPlaceTouched] = useState(seededPlace !== null);
   const [audience, setAudience] = useState<AgoraVisibility>(hasCampus ? 'campus' : 'friends');
   const [afterglow, setAfterglow] = useState(false);
   const [friends, setFriends] = useState<Friend[]>([]);
@@ -144,6 +149,13 @@ export default function ComposeScreen() {
     ]);
   }
 
+  // Close the sheet back to wherever it opened over. A cold deep link has nothing beneath it, so it
+  // lands on the Log instead of a back() that goes nowhere.
+  function close() {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }
+
   async function post() {
     if (!userId || !canPost) return;
     setPosting(true);
@@ -162,7 +174,7 @@ export default function ComposeScreen() {
       } catch (e) {
         Alert.alert('Posted', `Your post is up, but the tag didn’t stick: ${getErrorMessage(e, 'unknown error')}`);
       }
-      router.back();
+      close();
     } catch (e) {
       Alert.alert('Could not post', getErrorMessage(e, 'Try again in a moment.'));
     } finally {
@@ -173,10 +185,10 @@ export default function ComposeScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      {/* Options set here, not in the root _layout, so this route stays self-contained. */}
-      <Stack.Screen options={{ headerShown: false, presentation: 'modal' }} />
+      {/* Header options live in the root _layout (FIX-A). Never set them from in here: an in-screen
+          <Stack.Screen> with an inline options object re-applies `presentation` on every render. */}
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Close">
+        <Pressable onPress={close} hitSlop={10} accessibilityLabel="Close">
           <Ionicons name="close" size={24} color={V2.ink} />
         </Pressable>
         <Text style={styles.title}>New post</Text>
@@ -316,9 +328,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: V2.line,
   },
-  title: { color: V2.ink, fontSize: 16, fontWeight: '800' },
+  title: { color: V2.ink, fontSize: 16, fontFamily: Fonts.black },
   postBtn: { backgroundColor: V2.ember, borderRadius: 999, paddingHorizontal: 18, paddingVertical: 8, minWidth: 68, alignItems: 'center' },
-  postText: { color: V2.ctaInk, fontWeight: '800', fontSize: 14 },
+  postText: { color: V2.ctaInk, fontFamily: Fonts.bodyExtraBold, fontSize: 14 },
   body: { padding: 16, paddingBottom: 48 },
   media: {
     height: 220,

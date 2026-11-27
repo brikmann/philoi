@@ -33,6 +33,9 @@ export type PhiloiIconName =
   | 'pass'
   | 'shop'
   | 'inventory'
+  | 'customize'
+  | 'medal'
+  | 'philoi-plus'
   | 'forge'
   | 'settings'
   // The control that OPENS the drawer, not a destination in it. Three plain bars (mock 157's
@@ -287,6 +290,37 @@ function glyph(name: PhiloiIconName, wash: string, washOpacity: number, tint: st
           <Rect x={13.4} y={4} width={6.6} height={6.6} rx={1.4} fill={wash} fillOpacity={washOpacity} />
           <Rect x={4} y={13.4} width={6.6} height={6.6} rx={1.4} fill={wash} fillOpacity={washOpacity} />
           <Rect x={13.4} y={13.4} width={6.6} height={6.6} rx={1.4} fill={wash} fillOpacity={washOpacity} />
+        </>
+      );
+
+    // FIX-G's Unlocks group: Customize (the Locker), Achievements, Philoi+.
+    case 'customize':
+      return (
+        <>
+          <Path d="M7 4.5 4 7.5l2.2 2.2L7.5 8.6V19.5h9V8.6l1.3 1.1L20 7.5l-3-3h-2.4a2.6 2.6 0 0 1-5.2 0z" fill={wash} fillOpacity={washOpacity} />
+        </>
+      );
+
+    case 'medal':
+      return (
+        <>
+          <Path d="M8.5 3.5 10.6 9" />
+          <Path d="M15.5 3.5 13.4 9" />
+          <Circle cx={12} cy={14.4} r={5.2} fill={wash} fillOpacity={washOpacity} />
+          <Path d="M12 12v4.8" />
+        </>
+      );
+
+    case 'philoi-plus':
+      return (
+        <>
+          <Path
+            d="M12 2.8c1.3 3.9 5.2 5.2 5.2 9.5a5.2 5.2 0 0 1-10.4 0c0-2.1 1-3.5 2.2-4.5 0 2 1 3 2 3 .8-2.2-1.3-4.4 1-8z"
+            fill={wash}
+            fillOpacity={washOpacity}
+          />
+          <Path d="M19 2.8v4.4" />
+          <Path d="M16.8 5h4.4" />
         </>
       );
 
