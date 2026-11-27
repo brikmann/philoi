@@ -150,6 +150,14 @@ Deno.serve(async (req) => {
   const eventType = String(event.type ?? '');
   const appUserId = String(event.app_user_id ?? '');
   const productId = String(event.product_id ?? '');
+  // "SANDBOX" | "PRODUCTION". StoreKit/Play sandbox purchases (TestFlight, internal testing, license
+  // testers) fire real webhooks before an IAP is ever approved for sale — and they cost nothing. If
+  // we grant on those, anyone on a test build gets the Flame Pass and every ember pack for free. We
+  // honour sandbox ONLY for sanctioned dev/test accounts (so IAP testing still works); for everyone
+  // else a sandbox event is acknowledged and dropped.
+  // (Ported into the launch integration branch from the main tree's uncommitted copy, so deploying
+  // this branch does not drop the ember/Pass gate. handlePlus applies the same rule to Philoi+.)
+  const environment = String(event.environment ?? '');
 
   if (PHILOI_PLUS_PRODUCTS.has(productId)) {
     return handlePlus(event, eventId, eventType, appUserId, productId);
@@ -200,6 +208,34 @@ Deno.serve(async (req) => {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
+  }
+
+  // Sandbox gate. A sandbox purchase is free and fires a real webhook before the IAP is ever
+  // approved for sale — so honouring it for ordinary users hands out the Flame Pass and every ember
+  // pack for nothing.
+  //
+  // THE REVIEW EXCEPTION: Apple/Google review testers exercise the IAP in the SAME store sandbox. If
+  // their purchase doesn't grant the product, the IAP is rejected as non-functional. So while the
+  // IAPs are under review, HONOR_SANDBOX_IAP=true keeps every sandbox grant working. Once the IAPs
+  // are approved and real purchases arrive as PRODUCTION, unset that env var: sandbox then grants
+  // ONLY for dev/test accounts, and ordinary test-build users can no longer mint a free Pass.
+  const honorSandbox = Deno.env.get('HONOR_SANDBOX_IAP') === 'true';
+  if (environment !== 'PRODUCTION' && !honorSandbox) {
+    const { data: prof } = await service
+      .from('profiles')
+      .select('is_dev, is_test')
+      .eq('id', userId)
+      .maybeSingle();
+    const sanctioned = Boolean(prof?.is_dev || prof?.is_test);
+    if (!sanctioned) {
+      console.warn(
+        `[revenuecat] dropping ${environment || 'NON-PROD'} ${eventType} ${productId} for non-tester ${userId} (${eventId}) — granted nothing`
+      );
+      return new Response(JSON.stringify({ ok: true, droppedSandbox: environment || 'non-production' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
   }
 
   const { data, error } = await service.rpc('grant_iap_purchase', {
@@ -258,7 +294,7 @@ async function handlePlus(
     return json({ ok: true, unmatchedUser: appUserId });
   }
 
-  // Same sandbox rule as the ember/Pass path (main tree, uncommitted at the time of writing): a
+  // Same sandbox rule as the ember/Pass path in the handler above: a
   // sandbox purchase is free, so it grants Philoi+ only to dev/test accounts unless
   // HONOR_SANDBOX_IAP=true (store review). Without this a TestFlight build is free Philoi+.
   const environment = String(event.environment ?? '');
