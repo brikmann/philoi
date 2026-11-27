@@ -8,11 +8,13 @@ import { GoalStreakRewardScreen } from '@/components/economy/goal-streak-reward-
 import { useRevealFloor } from '@/components/economy/reward-reveal';
 import { GoalStreakShareCard } from '@/components/economy/goal-streak-share-card';
 import { TargetEmberHero } from '@/components/empty-states/target-ember-hero';
+import { ChallengesV2Screen } from '@/components/identity-v2/challenges-v2';
 import { RewardBurst, type RewardBurstHandle } from '@/components/reward-burst';
 import { SocialChallengeCard } from '@/components/social-challenge-card';
 import { ScreenBackground } from '@/components/ui/screen-background';
 import { SpaceButton, SpaceEmpty, SpaceHeader, SpaceSection, SPACE_GUTTER } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useMyChallenges } from '@/hooks/use-my-challenges';
@@ -93,7 +95,13 @@ function SocialGroup({
   );
 }
 
-export default function ChallengesScreen() {
+// v2 (UI_V2, agents/12): Active / Discover / Done with solo, duel and campfire cards. Flag off is the
+// production screen below, unchanged.
+export default function ChallengesRoute() {
+  return UI_V2 ? <ChallengesV2Screen /> : <ChallengesScreen />;
+}
+
+function ChallengesScreen() {
   const router = useRouter();
   const { session, profile } = useAuth();
   const { challenges, loading, error, refetch } = useMyChallenges();

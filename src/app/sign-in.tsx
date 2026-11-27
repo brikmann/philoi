@@ -14,8 +14,10 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { FLAME_ASPECT_RATIO, FlameSvg } from '@/components/flame-icon';
+import { OnboardingWelcome } from '@/components/identity-v2/onboarding-welcome';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Screen } from '@/components/ui/screen';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { trackAnonymous } from '@/lib/analytics';
 import {
@@ -117,6 +119,27 @@ const SIGN_IN_FOR: Record<AccountHintProvider, () => Promise<void>> = {
 };
 
 export default function SignInScreen() {
+  return UI_V2 ? <SignInV2 /> : <SignInScreenV1 />;
+}
+
+// v2 (agents/17): the email-first welcome — except for a remembered account, which keeps v1's
+// one-tap "Welcome back" (the same hint rules v1 applies). "Not you?" there drops back to the v2
+// welcome rather than v1's plain screen.
+function SignInV2() {
+  const [remembered, setRemembered] = useState<boolean | undefined>(undefined);
+
+  useEffect(() => {
+    Promise.all([isAppleSignInAvailable(), getAccountHint()])
+      .then(([apple, stored]) => setRemembered(Boolean(stored && (stored.provider !== 'apple' || apple))))
+      .catch(() => setRemembered(false));
+  }, []);
+
+  if (remembered === undefined) return <Screen style={styles.container} />;
+  if (remembered) return <SignInScreenV1 onHintCleared={() => setRemembered(false)} />;
+  return <OnboardingWelcome />;
+}
+
+function SignInScreenV1({ onHintCleared }: { onHintCleared?: () => void } = {}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -155,6 +178,7 @@ export default function SignInScreen() {
         // The remembered account is deleted or barred — don't strand them greeting it.
         await clearAccountHint();
         setHint(null);
+        onHintCleared?.();
       }
       setError(getErrorMessage(e, 'Something went wrong — try again.'));
     } finally {
@@ -186,6 +210,7 @@ export default function SignInScreen() {
     setError(null);
     await clearAccountHint();
     setHint(null);
+    onHintCleared?.();
   }
 
   if (hint === undefined) return <Screen style={styles.container} />;

@@ -4,6 +4,7 @@ import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } 
 
 import { AutoPostSyncedToggle } from '@/components/auto-post-synced-toggle';
 import { DevTools } from '@/components/dev-tools';
+import { SettingsV2 } from '@/components/identity-v2/settings-v2';
 import { CONTACT_EMAIL, FeedbackSheet } from '@/components/feedback-sheet';
 import { RankVisibilityPicker } from '@/components/rank-visibility-picker';
 import { ReminderSettings } from '@/components/reminder-settings';
@@ -15,6 +16,7 @@ import { SpaceButton, SpaceCard, SpaceHeader, SpaceSection, SPACE_GUTTER } from 
 import { TextInput } from '@/components/ui/text-input';
 import { Toggle } from '@/components/ui/toggle';
 import { UiGlyph, type UiGlyphName } from '@/components/ui/ui-glyph';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useCindy } from '@/hooks/use-cindy';
 import { useCoachMark } from '@/hooks/use-coach-mark';
@@ -192,7 +194,13 @@ function SettingsRow({
   );
 }
 
-export default function SettingsScreen() {
+// v2 (UI_V2, agents/16_settings.md): presence & privacy first, then Your stuff, Account, log out.
+// Flag off = this production screen, unchanged.
+export default function SettingsRoute() {
+  return UI_V2 ? <SettingsV2 /> : <SettingsScreen />;
+}
+
+function SettingsScreen() {
   const settingsCoachRef = useCoachMark('settings');
   const router = useRouter();
   const { session, profile, signOut, refreshProfile } = useAuth();

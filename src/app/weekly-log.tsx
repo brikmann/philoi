@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
 
+import { parseIsoDay, weekendRangeLabel, weekRangeLabel } from '@/components/identity-v2/archive-weeks';
 import { FLAME_PATH, FLAME_VIEWBOX } from '@/components/ui/flame-logo';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Colors, EMBER_GRADIENT, Fonts } from '@/constants/theme';
@@ -64,14 +65,24 @@ function useCountUp(to: number, duration = 1300, delay = 300): number {
 
 export default function WeeklyLogScreen() {
   const router = useRouter();
-  const data = STUB;
+  // Optional replay from the Archive: ?week=<ISO Monday>[&afterglow=1] relabels the range only —
+  // the numbers stay the STUB's until the real aggregate lands. No param = unchanged behaviour.
+  const params = useLocalSearchParams<{ week?: string; afterglow?: string }>();
+  const replayMonday = parseIsoDay(params.week);
+  const isAfterglowReplay = replayMonday !== null && params.afterglow === '1';
+  const data: WeeklyLog = replayMonday
+    ? {
+        ...STUB,
+        weekRange: `${isAfterglowReplay ? weekendRangeLabel(replayMonday) : weekRangeLabel(replayMonday)}${STUB.weekRange.slice(STUB.weekRange.indexOf(' · '))}`,
+      }
+    : STUB;
 
   const photos = useCountUp(data.photos);
   const gym = useCountUp(data.gymHours);
   const study = useCountUp(data.studyHours);
   const other = useCountUp(data.otherHours);
 
-  const flick = useRef(new Animated.Value(0)).current;
+  const [flick] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
@@ -92,7 +103,7 @@ export default function WeeklyLogScreen() {
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <View style={styles.head}>
-          <Text style={styles.kicker}>Weekly Log</Text>
+          <Text style={styles.kicker}>{isAfterglowReplay ? 'Afterglow · Weekly Log' : 'Weekly Log'}</Text>
           <Text style={styles.title}>Your week on the Fire</Text>
           <Text style={styles.dateline}>{data.weekRange}</Text>
         </View>

@@ -10,7 +10,8 @@ import { NavGlyph } from '@/components/ui/nav-glyph';
 import { SpaceButton } from '@/components/ui/space-kit';
 import { TextInput } from '@/components/ui/text-input';
 import { UiGlyph } from '@/components/ui/ui-glyph';
-import { GYM_VIDEO_CLIPS_ENABLED } from '@/constants/feature-flags';
+import { SessionDoneV2 } from '@/components/identity-v2/session-done-v2';
+import { GYM_VIDEO_CLIPS_ENABLED, UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useMyGroups } from '@/hooks/use-my-groups';
 import { postSessionToAgora } from '@/lib/api/agora';
@@ -28,7 +29,7 @@ import { fireConfirm } from '@/lib/reward-feedback';
 import type { GoalType, MyRank, WorkoutRecap, WorkoutSet } from '@/types/database';
 import type { FeedChannel } from '@/types/social';
 
-type LockInDoneScreenProps = {
+export type LockInDoneScreenProps = {
   goalType: GoalType;
   goalDetail: string | null;
   durationSeconds: number;
@@ -96,7 +97,14 @@ type Audience =
 // (your week total, "ahead of last" only when true) and YOUR PEOPLE, THIS WEEK (0288's collective
 // hours + who's locked in today). Done is the primary answer and returns Home; sharing to your
 // people is the optional one.
-export function LockInDoneScreen({
+//
+// v2 (agents/11): behind UI_V2 the whole screen is SessionDoneV2 — no spear-plant, no prestige
+// reveal. Flag off renders LockInDoneScreenV1 exactly as before.
+export function LockInDoneScreen(props: LockInDoneScreenProps) {
+  return UI_V2 ? <SessionDoneV2 {...props} /> : <LockInDoneScreenV1 {...props} />;
+}
+
+function LockInDoneScreenV1({
   goalType,
   goalDetail,
   durationSeconds,
