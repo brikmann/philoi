@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -55,8 +55,12 @@ export default function ComposeScreen() {
   const [video, setVideo] = useState<PreparedAgoraVideo | null>(null);
   const [preparing, setPreparing] = useState<number | null>(null);
   const [uploading, setUploading] = useState<number | null>(null);
-  const [placeId, setPlaceId] = useState<string | null>(null);
-  const [placeTouched, setPlaceTouched] = useState(false);
+  // "Post from here" on the Map's place sheet opens /compose?place=<placeId>&placeName=<name>: that
+  // spot is seeded once at mount and counts as an explicit pick, so it wins over your presence place.
+  const { place: placeParam } = useLocalSearchParams<{ place?: string; placeName?: string }>();
+  const seededPlace = typeof placeParam === 'string' && placeParam.length > 0 ? placeParam : null;
+  const [placeId, setPlaceId] = useState<string | null>(seededPlace);
+  const [placeTouched, setPlaceTouched] = useState(seededPlace !== null);
   const [audience, setAudience] = useState<AgoraVisibility>(hasCampus ? 'campus' : 'friends');
   const [afterglow, setAfterglow] = useState(false);
   const [friends, setFriends] = useState<Friend[]>([]);
