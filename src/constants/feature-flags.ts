@@ -116,8 +116,24 @@ export const GOOGLE_CALENDAR_ENABLED = true;
 export const FOCUS_NUDGE_ANDROID_ENABLED: boolean =
   Constants.expoConfig?.extra?.focusNudgeAndroid === true;
 
+<<<<<<< HEAD
 // v2 campus-hub UI (philoi-v2-redesign/PHILOI_v2_DIRECTION.md): the Log · Map · (+) · Board · Chat
 // bar, the daily Log feed, Afterglow. Ships DARK — read from the bundle-time env so a dev build can
 // turn it on (`EXPO_PUBLIC_UI_V2=1` in .env.local) while every store build stays on the v1 bar.
 // Nothing v1 is removed under it: every old route still resolves, so flipping it back is free.
 export const UI_V2: boolean = process.env.EXPO_PUBLIC_UI_V2 === '1';
+=======
+// Economy v2 — the gacha is retired (philoi-v2-redesign/PHILOI_v2_DIRECTION.md §10, migration 0310).
+// On: no loot-box buying, no Forge, no salvage, no ember packs, no ember balance chips, no
+// direct-buy-with-embers. The Shop becomes "Unlocks" (earned flair + Philoi+); the paywall becomes
+// Philoi+. Owned cosmetics, unopened boxes and owned Flame Pass premium are untouched, and earned
+// crates (rank-ups, challenges, goals) still open — converting those is the follow-up.
+//
+// `__DEV__` for now: a Metro dev client sees v2, every release binary (preview / play-internal /
+// production) keeps the live economy. Turning it on for real is TWO switches, in this order:
+//   1. ship a build with this set to `true` (not an OTA — policy);
+//   2. update economy_config set value = 'true' where key = 'gacha_retired';  — the server guards,
+//      which also refuse the retired actions from every older binary still installed.
+// And pull the ember packs from the RevenueCat offering, or an old binary can still sell them.
+export const ECONOMY_V2_ENABLED: boolean = __DEV__;
+>>>>>>> feat/v2-economy

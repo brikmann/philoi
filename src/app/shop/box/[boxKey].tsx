@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { EmberIcon } from '@/components/economy/ember-icon';
 import { EmberAmount, EmberPill } from '@/components/economy/economy-bits';
 import { RewardGlyph } from '@/components/ui/glyphs-rewards';
 import { SPACE_GUTTER, SpaceEmpty, SpaceHeader, SpaceSection } from '@/components/ui/space-kit';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useBoxOdds } from '@/hooks/use-box-odds';
 import { useInventory } from '@/hooks/use-inventory';
@@ -22,7 +23,12 @@ import { RARITY_COLOR, RARITY_LABEL, SALVAGE_EMBERS, SALVAGE_PCT } from '@/lib/e
 // outright, and both app stores require published drop rates. So the odds table, the guarantee
 // floors in plain language, and the free earn path are the *content* here — not fine print.
 
+// Economy v2 (0310): this surface is retired — the route survives only for old deep links.
 export default function BoxDetailScreen() {
+  return ECONOMY_V2_ENABLED ? <Redirect href="/shop" /> : <BoxDetailScreenLive />;
+}
+
+function BoxDetailScreenLive() {
   const router = useRouter();
   const { boxKey } = useLocalSearchParams<{ boxKey: string }>();
   const { embers, refetch } = useInventory();

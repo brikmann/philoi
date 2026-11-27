@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { PhiloiIcon } from '@/components/ui/philoi-icon';
 import { SPACE_GUTTER, SpaceButton, SpaceEmpty, SpaceHeader, SpaceSection } from '@/components/ui/space-kit';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useCoachMark } from '@/hooks/use-coach-mark';
 import { useRevealPreview, useRevealSting } from '@/hooks/use-audio-preview';
@@ -54,7 +55,12 @@ import { getErrorMessage } from '@/lib/errors';
 // the mixed-rarity gamble mode. Both are ember-priced gambles with their own odds to settle, and
 // this build's confirmed mechanic is the deterministic tier-up. The seam is clean for either.
 
+// Economy v2 (0310): this surface is retired — the route survives only for old deep links.
 export default function ForgeScreen() {
+  return ECONOMY_V2_ENABLED ? <Redirect href="/shop" /> : <ForgeScreenLive />;
+}
+
+function ForgeScreenLive() {
   // The combine is BANKED before the reveal renders a frame. A crash in the reveal — a catalog key
   // this build doesn't know, an art kind with no case — must never read as "the Forge ate my
   // items": the boundary catches it and hands the user to the inventory the new item is already in.

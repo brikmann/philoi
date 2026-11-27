@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/ui/icon';
 import { PhiloiIcon, type PhiloiIconName } from '@/components/ui/philoi-icon';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { campfireUrl } from '@/lib/api/rooms';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -67,8 +68,17 @@ const GROUPS: NavGroup[] = [
   {
     title: 'Rewards',
     rows: [
-      { key: 'shop', label: 'Shop', icon: 'shop', route: '/shop' },
-      { key: 'pass', label: 'Flame Pass', icon: 'pass', route: '/forge-pass', lit: true },
+      ...(ECONOMY_V2_ENABLED
+        ? // Economy v2 (§10): no shop, no paid pass — earned flair, and one honest supporter tier.
+          ([
+            { key: 'shop', label: 'Unlocks', icon: 'inventory', route: '/shop' },
+            { key: 'pass', label: 'Season track', icon: 'pass', route: '/forge-pass' },
+            { key: 'plus', label: 'Philoi+', icon: 'shop', route: '/paywall', lit: true },
+          ] satisfies NavRow[])
+        : ([
+            { key: 'shop', label: 'Shop', icon: 'shop', route: '/shop' },
+            { key: 'pass', label: 'Flame Pass', icon: 'pass', route: '/forge-pass', lit: true },
+          ] satisfies NavRow[])),
     ],
   },
 ];

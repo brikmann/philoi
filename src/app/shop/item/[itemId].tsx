@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { ItemArt } from '@/components/economy/item-art';
 import { PreviewButton } from '@/components/economy/preview-button';
 import { PurchaseSheet } from '@/components/economy/purchase-sheet';
 import { SPACE_GUTTER, SpaceEmpty, SpaceHeader } from '@/components/ui/space-kit';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useStopPreviewOnLeave } from '@/hooks/use-audio-preview';
 import { useInventory } from '@/hooks/use-inventory';
@@ -25,7 +26,12 @@ import { DIRECT_BUY_PRICE, RARITY_COLOR, SALVAGE_EMBERS, rarityGlow } from '@/li
 // Direct-buy detail (§8.4). The deterministic path: pay more than the box costs and skip the RNG.
 // The price is always above the item's own salvage value, so buy→sell can never be an arbitrage.
 
+// Economy v2 (0310): this surface is retired — the route survives only for old deep links.
 export default function ShopItemScreen() {
+  return ECONOMY_V2_ENABLED ? <Redirect href="/shop" /> : <ShopItemScreenLive />;
+}
+
+function ShopItemScreenLive() {
   const router = useRouter();
   const { itemId } = useLocalSearchParams<{ itemId: string }>();
   const { embers, ownedKeys, refetch } = useInventory();

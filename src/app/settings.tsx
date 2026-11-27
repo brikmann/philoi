@@ -365,11 +365,13 @@ export default function SettingsScreen() {
   // balance the moment they were granted, so "restoring" one would mint the embers a second time.
   async function handleRestore() {
     try {
-      const { restoredPass } = await restorePurchases();
+      const { restoredPass, restoredPlus } = await restorePurchases();
       Alert.alert(
-        restoredPass ? 'Restored' : 'Nothing to restore',
-        restoredPass
-          ? 'Your Flame Pass is back on this device.'
+        restoredPass || restoredPlus ? 'Restored' : 'Nothing to restore',
+        restoredPass || restoredPlus
+          ? [restoredPlus ? 'Philoi+ is back on this device.' : null, restoredPass ? 'Your Flame Pass is back on this device.' : null]
+              .filter(Boolean)
+              .join(' ')
           : 'No previous Flame Pass purchase was found for this account. Ember packs are consumable and can’t be restored.'
       );
     } catch (e) {
