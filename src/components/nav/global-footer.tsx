@@ -75,6 +75,9 @@ const HIDDEN: string[] = [
   '/challenge-change',
   '/milestone/new',
   '/agora/compose',
+  // the v2 composer (FIX-A). A live bar under the sheet let a tap on its (+) push a second composer
+  // and a tap on Log drop you out of the one you were writing.
+  '/compose',
   '/forest/create',
   '/activity',
   '/edit-profile',
@@ -123,8 +126,10 @@ function GlobalFooterV2() {
         const slot = V2_SLOTS.find((s) => s.key === key);
         if (!slot) return;
         // The composer opens on top of wherever you are; tabs navigate() back to the one copy.
-        if (key === 'compose') router.push(slot.href as never);
-        else router.navigate(slot.href as never);
+        // Never stack a composer on a composer (a fast double-tap lands two presses).
+        if (key === 'compose') {
+          if (pathname !== slot.href) router.push(slot.href as never);
+        } else router.navigate(slot.href as never);
       }}
     />
   );

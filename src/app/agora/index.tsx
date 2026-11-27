@@ -22,8 +22,10 @@ import { ForestsBrowse } from '@/components/forests/forests-browse';
 import { ReportBlockSheet } from '@/components/report-block-sheet';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { IconText } from '@/components/ui/icon';
+import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { ScreenBackground } from '@/components/ui/screen-background';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useAgoraFeed } from '@/hooks/use-agora-feed';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
@@ -475,7 +477,11 @@ export function AgoraFeed({
                           ? { pathname: '/agora/compose', params: { campfireId: channel.id, campfireName: channel.name } }
                           : channel?.kind === 'forest'
                             ? { pathname: '/agora/compose', params: { forestId: channel.id, forestName: channel.name } }
-                            : '/agora/compose'
+                            : // FIX-A: the bare row opens the same composer as the center (+). Only a channel
+                              // lane still needs the v1 sheet, the one that can post into a campfire/forest.
+                              UI_V2
+                              ? (V2_COMPOSE_HREF as never)
+                              : '/agora/compose'
                       );
                     }}
                     accessibilityRole="button"
