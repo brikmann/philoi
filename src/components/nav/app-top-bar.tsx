@@ -1,10 +1,13 @@
+import { Image } from 'expo-image';
 import { useFocusEffect, usePathname, useRouter } from 'expo-router';
 import { useCallback, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useNavDrawer } from '@/components/nav/app-drawer';
 import { NavGlyph, type NavGlyphName } from '@/components/ui/nav-glyph';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { useAuth } from '@/lib/auth/auth-context';
 import { useDmUnread } from '@/hooks/use-dm-unread';
 import { useNotifications } from '@/hooks/use-notifications';
 
@@ -47,8 +50,30 @@ export function AppTopBar({ title, right }: { title?: string; right?: ReactNode 
         )}
         <GlobalButton glyph="bell" label="Notifications" badge={unread} onPress={() => router.push('/notifications')} />
         <GlobalButton glyph="menu" label="Menu" onPress={open} />
+        {/* v2: You/profile left the bottom bar (Log · Map · + · Board · Chat) — it's this avatar now. */}
+        {UI_V2 ? <ProfileAvatarButton /> : null}
       </View>
     </View>
+  );
+}
+
+function ProfileAvatarButton() {
+  const router = useRouter();
+  const { profile } = useAuth();
+  const initials = (profile?.display_name || profile?.handle || '?').slice(0, 2).toUpperCase();
+  return (
+    <Pressable
+      onPress={() => router.navigate('/profile')}
+      hitSlop={6}
+      style={[styles.btn, styles.avatarBtn]}
+      accessibilityRole="button"
+      accessibilityLabel="Your profile">
+      {profile?.avatar_url ? (
+        <Image source={{ uri: profile.avatar_url }} style={styles.avatarImg} contentFit="cover" />
+      ) : (
+        <Text style={styles.avatarText}>{initials}</Text>
+      )}
+    </Pressable>
   );
 }
 
@@ -121,6 +146,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  avatarBtn: { overflow: 'hidden', borderColor: Colors.navEmber2 },
+  avatarImg: { width: '100%', height: '100%' },
+  avatarText: { fontFamily: Fonts.bodyBold, fontSize: 12, color: Colors.ink },
   badge: {
     position: 'absolute',
     top: -4,

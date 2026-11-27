@@ -17,6 +17,11 @@ import { Tabs } from 'expo-router';
 // /(tabs)/challenges, and moving the files would break all of them. The board is reached from
 // You → Standings; Challenges from the drawer.
 
+// v2 (UI_V2, PHILOI_v2_DIRECTION §5): Log · Map · (+) · Board · Chat is drawn by the same footer
+// (components/nav/bottom-bar-v2.tsx). Log = `index`, Board = `leaderboards`, Chat = `chat`, Map = `map`;
+// `social`, `lockin` and `profile` stay registered so every old deep link still resolves — profile is
+// reached from the header avatar, the Agora and lock-in from inside the Log and the Board.
+
 export default function TabsLayout() {
   return (
     <Tabs
@@ -37,6 +42,8 @@ export default function TabsLayout() {
       <Tabs.Screen name="profile" options={{ title: 'You' }} />
       <Tabs.Screen name="leaderboards" options={{ title: 'Standings', href: null }} />
       <Tabs.Screen name="challenges" options={{ title: 'Challenges', href: null }} />
+      {/* v2 (UI_V2): the Map slot. The v1 bar never draws it, so it's inert until the flag is on. */}
+      <Tabs.Screen name="map" options={{ title: 'Map', href: null }} />
     </Tabs>
   );
 }

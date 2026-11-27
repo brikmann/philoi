@@ -1,0 +1,176 @@
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+
+import { AgoraCommentsSheet } from '@/components/agora/agora-comments-sheet';
+import { AfterglowSection } from '@/components/log/afterglow-section';
+import { LiveRail } from '@/components/log/live-rail';
+import { logKindOf, LogPostCard, StudyMoment } from '@/components/log/log-post-card';
+import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
+import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { fetchAgoraFeed } from '@/lib/api/agora';
+import { getErrorMessage } from '@/lib/errors';
+import { logItemKey, useLogSaves } from '@/lib/log-saves';
+import { withPostMeta } from '@/lib/log-meta';
+import type { AgoraItem, AgoraScope } from '@/types/database';
+
+// THE DAILY LOG (PHILOI_v2_DIRECTION §6, agent doc 02) — the v2 home feed, behind UI_V2.
+//
+// Same backend as the v1 Home feed: get_agora_feed, newest first, no algorithm and nothing injected
+// (0280). What changes is the shape:
+//   · one column, photo/video posts leading at full width with a campus-location chip;
+//   · comment-only (no likes, ever) + a save-to-Log bookmark;
+//   · a live-campus rail across the top (a taste of the Map) and the Afterglow section under it;
+//   · auto-logged study moments woven in as quiet one-liners, so the whole picture shows.
+//
+// Scope is 'all' (friends + your rooms); a brand-new account with nothing there falls back to
+// 'everyone' so the Log never opens on a void — the v1 feed's rule, kept.
+
+const PAGE = 30;
+
+/**
+ * Never open the Log on a study moment: if the newest items are a run of quiet moments, the newest
+ * photo/video post is lifted above that run. Display order only, within what's loaded — nothing is
+ * ranked, and every item still appears exactly once.
+ */
+function leadWithMedia(items: AgoraItem[]): AgoraItem[] {
+  if (items.length === 0 || logKindOf(items[0]) !== 'moment') return items;
+  const firstMedia = items.findIndex((i) => logKindOf(i) === 'media');
+  if (firstMedia <= 0) return items;
+  return [items[firstMedia], ...items.slice(0, firstMedia), ...items.slice(firstMedia + 1)];
+}
+
+export function DailyLog() {
+  const router = useRouter();
+  const [items, setItems] = useState<AgoraItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [usedScope, setUsedScope] = useState<AgoraScope>('all');
+  const [commenting, setCommenting] = useState<AgoraItem | null>(null);
+  const done = useRef(false);
+  const { isSaved, toggle } = useLogSaves();
+
+  const load = useCallback(async () => {
+    try {
+      setError(null);
+      done.current = false;
+      let next = await fetchAgoraFeed('all', null, PAGE);
+      let scope: AgoraScope = 'all';
+      if (next.length === 0) {
+        next = await fetchAgoraFeed('everyone', null, PAGE);
+        scope = 'everyone';
+      }
+      if (next.length < PAGE) done.current = true;
+      setUsedScope(scope);
+      setItems(await withPostMeta(next));
+    } catch (e) {
+      setError(getErrorMessage(e, 'Could not load the Log.'));
+      setItems((prev) => prev ?? []);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load])
+  );
+
+  const loadMore = useCallback(async () => {
+    if (!items?.length || done.current || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const last = items[items.length - 1];
+      const more = await withPostMeta(await fetchAgoraFeed(usedScope, { created_at: last.created_at, id: last.id }, PAGE));
+      if (more.length < PAGE) done.current = true;
+      setItems((prev) => {
+        const seen = new Set((prev ?? []).map(logItemKey));
+        return [...(prev ?? []), ...more.filter((m) => !seen.has(logItemKey(m)))];
+      });
+    } catch {
+      // A failed page is retried by the next end-reached.
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [items, usedScope, loadingMore]);
+
+  // The cursor pages off the server's order, so `items` stays chronological; only the view reorders.
+  const shown = useMemo(() => leadWithMedia(items ?? []), [items]);
+
+  const onToggleSave = useCallback((item: AgoraItem) => toggle(logItemKey(item)), [toggle]);
+  const onComment = useCallback((item: AgoraItem) => setCommenting(item), []);
+  const onCountChange = useCallback((itemId: string, count: number) => {
+    setItems((prev) => prev?.map((i) => (i.id === itemId ? { ...i, comments: count } : i)) ?? prev);
+  }, []);
+
+  return (
+    <>
+      <FlatList
+        data={shown}
+        keyExtractor={logItemKey}
+        contentContainerStyle={styles.list}
+        ItemSeparatorComponent={Separator}
+        ListHeaderComponent={
+          <View>
+            <LiveRail />
+            <AfterglowSection items={items ?? []} />
+          </View>
+        }
+        renderItem={({ item }) => {
+          const props = { item, saved: isSaved(logItemKey(item)), onComment, onToggleSave };
+          return logKindOf(item) === 'moment' ? <StudyMoment {...props} /> : <LogPostCard {...props} />;
+        }}
+        ListEmptyComponent={
+          items === null ? (
+            <ActivityIndicator color={Colors.navEmber} style={styles.loader} />
+          ) : (
+            <View style={styles.empty}>
+              <Text style={styles.emptyTitle}>{error ?? 'Your Log is waiting'}</Text>
+              <Text style={styles.emptyBody}>Post a photo from campus, or lock in — it all lands here.</Text>
+              <Pressable style={styles.emptyBtn} onPress={() => router.push(V2_COMPOSE_HREF as never)} accessibilityRole="button">
+                <Text style={styles.emptyBtnText}>Add to the Log</Text>
+              </Pressable>
+            </View>
+          )
+        }
+        ListFooterComponent={loadingMore ? <ActivityIndicator color={Colors.navEmber} style={styles.more} /> : null}
+        onEndReached={() => void loadMore()}
+        onEndReachedThreshold={0.6}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await load();
+              setRefreshing(false);
+            }}
+            tintColor={Colors.navEmber}
+          />
+        }
+      />
+      <AgoraCommentsSheet item={commenting} onClose={() => setCommenting(null)} onCountChange={onCountChange} />
+    </>
+  );
+}
+
+function Separator() {
+  return <View style={styles.sep} />;
+}
+
+const styles = StyleSheet.create({
+  list: { paddingBottom: 120 },
+  sep: { height: 12 },
+  loader: { marginTop: Spacing.five },
+  more: { marginVertical: Spacing.three },
+  empty: { marginTop: Spacing.five, alignItems: 'center', gap: 6, paddingHorizontal: Spacing.four },
+  emptyTitle: { fontFamily: Fonts.bodyBold, fontSize: 15, color: Colors.ink, textAlign: 'center' },
+  emptyBody: { fontFamily: Fonts.body, fontSize: 13, color: Colors.spaceDim, textAlign: 'center' },
+  emptyBtn: {
+    marginTop: Spacing.two,
+    paddingVertical: 10,
+    paddingHorizontal: 22,
+    borderRadius: 999,
+    backgroundColor: Colors.navEmber,
+  },
+  emptyBtnText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: '#2a1206' },
+});

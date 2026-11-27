@@ -115,3 +115,9 @@ export const GOOGLE_CALENDAR_ENABLED = true;
 // iOS is unaffected — Family Controls is gated by the entitlement and the picker, not by this.
 export const FOCUS_NUDGE_ANDROID_ENABLED: boolean =
   Constants.expoConfig?.extra?.focusNudgeAndroid === true;
+
+// v2 campus-hub UI (philoi-v2-redesign/PHILOI_v2_DIRECTION.md): the Log · Map · (+) · Board · Chat
+// bar, the daily Log feed, Afterglow. Ships DARK — read from the bundle-time env so a dev build can
+// turn it on (`EXPO_PUBLIC_UI_V2=1` in .env.local) while every store build stays on the v1 bar.
+// Nothing v1 is removed under it: every old route still resolves, so flipping it back is free.
+export const UI_V2: boolean = process.env.EXPO_PUBLIC_UI_V2 === '1';

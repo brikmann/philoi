@@ -38,7 +38,11 @@ export type NavGlyphName =
   | 'anthem'
   | 'ticket'
   // ── ShareSpot (ss0 §1): the Lock In slot — a pencil, the study/project signal. Never swords. ──
-  | 'pencil';
+  | 'pencil'
+  // ── v2 (PHILOI_v2_design_system.html "Card & nav"): Log · Map · (+) · Board · Chat ──
+  | 'map'
+  | 'board'
+  | 'add';
 
 const S = { fill: 'none', stroke: 'currentColor', strokeWidth: 2.6, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
@@ -203,6 +207,17 @@ const GLYPHS: Record<NavGlyphName, ReactNode> = {
       <Ellipse cx="29" cy="30" rx="4.4" ry="3.7" fill="currentColor" />
     </G>
   ),
+  // v2 Map: a folded map (the mock's 24-unit path, doubled onto this 48 grid).
+  map: (
+    <G>
+      <Path d="M18 6 L6 12 V42 L18 36 L30 42 L42 36 V6 L30 12 Z" {...S} />
+      <Path d="M18 6 V36 M30 12 V42" {...S} />
+    </G>
+  ),
+  // v2 Board: three bars on a baseline — a leaderboard, not a trophy.
+  board: <Path d="M9 40 V21 M21 40 V9 M33 40 V27 M45 40 H3" {...S} />,
+  // v2 composer tile: the bare plus (the circled `plus` is the v1 Post slot).
+  add: <Path d="M24 10 V38 M10 24 H38" {...S} strokeWidth={3.4} />,
   ticket: (
     <G>
       <Path d="M9 15 H39 V22 A2.6 2.6 0 0 0 39 29 V35 H9 V29 A2.6 2.6 0 0 0 9 22 Z" {...S} />

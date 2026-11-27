@@ -4,8 +4,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { HomeFeed } from '@/components/home/home-feed';
+import { DailyLog } from '@/components/log/daily-log';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { RoomsTab } from '@/components/rooms/rooms-tab';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts } from '@/constants/theme';
 
 // HOME = THE FEED (ShareSpot mock 344). You open the app and land in the social feed.
@@ -40,6 +42,16 @@ export default function HomeScreen() {
   if (params.pane !== seenPane) {
     setSeenPane(params.pane);
     if (params.pane === 'rooms' || params.pane === 'friends' || params.pane === 'home') setPane(params.pane);
+  }
+
+  // v2 (UI_V2): this tab is the Log — one feed, no Home/Friends/Rooms panes (rooms live in Chat).
+  if (UI_V2) {
+    return (
+      <SafeAreaView edges={['top']} style={styles.safe}>
+        <AppTopBar />
+        <DailyLog />
+      </SafeAreaView>
+    );
   }
 
   return (

@@ -4570,6 +4570,12 @@ export type AgoraItem = {
   audience_ref_id?: string | null;
   audience_name?: string | null;
   audience_emoji?: string | null;
+  /**
+   * v2 Log · the campus spot a post was tagged at ("Library", "Wilf's") and whether it went into
+   * Afterglow. Absent until 0308's agora post meta lands; the Log falls back to the campus name.
+   */
+  place_label?: string | null;
+  afterglow?: boolean;
 };
 
 /** The keyset cursor. Both halves, because two posts can share a millisecond. */

@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomBar, TAB_SLOTS, type TabKey } from '@/components/nav/bottom-bar';
+import { BottomBarV2, V2_SLOTS, type V2TabKey } from '@/components/nav/bottom-bar-v2';
+import { UI_V2 } from '@/constants/feature-flags';
 import { useActiveSession } from '@/lib/active-session-context';
 import { useAuth } from '@/lib/auth/auth-context';
 
@@ -29,6 +31,19 @@ const TAB_PATHS: Record<string, TabKey> = {
   '/profile': 'profile',
   // Mock 331: the board has no slot of its own any more — Standings is reached from You, so You lights.
   '/leaderboards': 'profile',
+};
+
+// v2 (UI_V2): Log · Map · (+) · Board · Chat. Old routes keep resolving and light the slot that now
+// owns them — the Agora (/social) is part of the Log, the lock-in tab and Challenges sit under Board.
+// /profile lights nothing of its own (it's the header avatar now), so it keeps the last slot.
+const V2_TAB_PATHS: Record<string, V2TabKey> = {
+  '/': 'log',
+  '/social': 'log',
+  '/map': 'map',
+  '/leaderboards': 'board',
+  '/lockin': 'board',
+  '/challenges': 'board',
+  '/chat': 'chat',
 };
 
 /** Path prefixes with no footer. Matched as `path === p || path.startsWith(p + '/')`. */
@@ -64,6 +79,8 @@ const HIDDEN: string[] = [
   '/activity',
   '/edit-profile',
   '/report',
+  // v2 reveals — full-bleed night scenes
+  '/afterglow',
 ];
 
 const MODAL_SUFFIXES = ['/edit', '/invite'];
@@ -77,6 +94,43 @@ function isHidden(path: string): boolean {
 }
 
 export function GlobalFooter() {
+  return UI_V2 ? <GlobalFooterV2 /> : <GlobalFooterV1 />;
+}
+
+function GlobalFooterV2() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const insets = useSafeAreaInsets();
+  const { session, needsHandle, needsConsent, needsAccountDisabled } = useAuth();
+  const { session: activeSession } = useActiveSession();
+  const onTab = V2_TAB_PATHS[pathname] ?? null;
+  const [lastTab, setLastTab] = useState<V2TabKey>('log');
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- remembers the last tab across a route change; the pathname is the external system here
+    if (onTab) setLastTab(onTab);
+  }, [onTab]);
+
+  const usable = Boolean(session) && !needsHandle && !needsConsent && !needsAccountDisabled;
+  if (!usable || isHidden(pathname)) return null;
+
+  return (
+    <BottomBarV2
+      active={onTab ?? lastTab}
+      sessionLive={Boolean(activeSession)}
+      bottomInset={insets.bottom}
+      onSelect={(key) => {
+        const slot = V2_SLOTS.find((s) => s.key === key);
+        if (!slot) return;
+        // The composer opens on top of wherever you are; tabs navigate() back to the one copy.
+        if (key === 'compose') router.push(slot.href as never);
+        else router.navigate(slot.href as never);
+      }}
+    />
+  );
+}
+
+function GlobalFooterV1() {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
