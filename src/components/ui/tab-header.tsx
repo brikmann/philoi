@@ -28,7 +28,8 @@ type TabHeaderProps = {
    */
   cindy?: boolean;
   /**
-   * The one nav's hamburger, on by default. These three screens ARE top-level destinations — with
+   * The one nav's hamburger, on by default, drawn at the RIGHT edge (the drawer opens from the
+   * right). These three screens ARE top-level destinations — with
    * the bottom bar retired (mock 157) there is no other way off them, so the drawer control has to
    * live in their own chrome. Off for a header pushed onto a stack, where the back button already
    * owns that corner.
@@ -65,9 +66,6 @@ export function TabHeader({ title, icon, right, cindy = true, menu = true, back 
             <Ionicons name="chevron-back" size={22} color={Colors.ink} />
           </Pressable>
         )}
-        {/* Back owns the corner when there is one: a pushed screen showing both read as two ways
-            out, and the hamburger is only right on a drawer-root destination. */}
-        {menu && !canGoBack && <DrawerButton size={21} />}
         {icon && (
           <View style={styles.iconChip}>
             <Ionicons name={icon} size={13} color={Colors.amber} />
@@ -78,6 +76,12 @@ export function TabHeader({ title, icon, right, cindy = true, menu = true, back 
       <View style={styles.right}>
         {right}
         {cindy && <CindyHeaderFlame />}
+        {/* FIX-G follow-up (launch integration): the drawer opens from the RIGHT, so its control
+            sits on the right edge too — the outermost item, nearest where the panel slides in, and
+            in the same corner AppTopBar's Menu already uses. Still hidden when Back is showing: a
+            pushed screen offering both read as two ways out, and the hamburger is only right on a
+            drawer-root destination. */}
+        {menu && !canGoBack && <DrawerButton size={21} />}
       </View>
     </View>
   );

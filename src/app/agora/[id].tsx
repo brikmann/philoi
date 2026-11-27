@@ -6,8 +6,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AgoraCard } from '@/components/agora/agora-card';
 import { AgoraCommentsSheet } from '@/components/agora/agora-comments-sheet';
+import { ReelChallengeSheet } from '@/components/agora/reel-challenge-sheet';
 import { ReportBlockSheet } from '@/components/report-block-sheet';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Icon } from '@/components/ui/icon';
 import { ScreenBackground } from '@/components/ui/screen-background';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { usePublicLoadout } from '@/hooks/use-public-loadouts';
@@ -19,6 +21,7 @@ import {
   setMilestoneInAgora,
 } from '@/lib/api/agora';
 import { mergeAgoraMeta } from '@/lib/api/agora-meta';
+import { forgetVerifiedLift, formatLiftWeight, getVerifiedLift, type VerifiedLift } from '@/lib/api/reel-challenge';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
 import type { AgoraItem } from '@/types/database';
@@ -47,6 +50,13 @@ export default function AgoraPostScreen() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
+  // ⚔ ON A FRIEND'S VERIFIED LIFT (0282, mock 319). This used to live on the immersive feed's rail;
+  // FIX-F deleted that feed and routed every post tap here, which left ReelChallengeSheet with no
+  // way in. The permalink is now where a clip is looked at, so it is where the challenge starts.
+  // `liftVersion` bumps after a send so the button re-reads to "sent".
+  const [lift, setLift] = useState<VerifiedLift | null>(null);
+  const [liftVersion, setLiftVersion] = useState(0);
+  const [challengeOpen, setChallengeOpen] = useState(false);
   const { profile } = useAuth();
 
   const loadout = usePublicLoadout(item?.user_id);
@@ -67,6 +77,23 @@ export default function AgoraPostScreen() {
       live = false;
     };
   }, [id, type]);
+
+  // Asked of every post (the RPC is batched + cached, and answers null for anything that is not a
+  // verified set). A shared "Post with ⚔" carries its set with no attachment saying so, so
+  // mayCarryLift() alone would miss it.
+  const liftPostId = item?.item_type === 'post' ? item.id : null;
+  useEffect(() => {
+    if (!liftPostId) return;
+    let live = true;
+    getVerifiedLift(liftPostId)
+      .then((l) => {
+        if (live) setLift(l);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [liftPostId, liftVersion]);
 
   // Report and block end by leaving: there is no list here to take the card off, so the screen
   // itself goes — the same "you won't see this again" the feed gives by removing the card.
@@ -115,6 +142,7 @@ export default function AgoraPostScreen() {
   }
 
   const isMine = item != null && item.user_id === profile?.id;
+  const canChallenge = !isMine && lift != null && lift.can_challenge;
 
   return (
     <ScreenBackground>
@@ -138,6 +166,24 @@ export default function AgoraPostScreen() {
               // report/block (Apple 1.2 — every surface that shows UGC needs both).
               onMore={() => (isMine ? setRemoveOpen(true) : setMoreOpen(true))}
             />
+            {canChallenge && lift ? (
+              <Pressable
+                onPress={() => {
+                  // One sheet at a time: the comments sheet opens by default on this screen.
+                  setSheetOpen(false);
+                  setChallengeOpen(true);
+                }}
+                style={[styles.challenge, lift.my_challenge_id ? styles.challengeSent : null]}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  lift.my_challenge_id ? 'Challenge sent' : `Challenge ${item.display_name} to beat ${formatLiftWeight(lift.weight)}`
+                }>
+                <Icon name="challenge" size={18} color={Colors.onEmber} />
+                <Text style={styles.challengeText}>
+                  {lift.my_challenge_id ? 'Challenge sent' : `Challenge · beat ${formatLiftWeight(lift.weight)}`}
+                </Text>
+              </Pressable>
+            ) : null}
           </ScrollView>
         ) : (
           <Text style={styles.empty}>This isn&rsquo;t available.</Text>
@@ -148,6 +194,15 @@ export default function AgoraPostScreen() {
         item={sheetOpen ? item : null}
         onClose={() => setSheetOpen(false)}
         onCountChange={(_, count) => setItem((prev) => (prev ? { ...prev, comments: count } : prev))}
+      />
+
+      <ReelChallengeSheet
+        target={challengeOpen && item && lift ? { item, lift } : null}
+        onClose={() => setChallengeOpen(false)}
+        onSent={(postId) => {
+          forgetVerifiedLift(postId);
+          setLiftVersion((v) => v + 1);
+        }}
       />
 
       <ReportBlockSheet
@@ -189,6 +244,24 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.bodyBold,
     fontSize: 15,
     color: Colors.ink,
+  },
+  challenge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+    marginTop: Spacing.three,
+    paddingVertical: Spacing.three,
+    borderRadius: 999,
+    backgroundColor: Colors.navEmber,
+  },
+  challengeSent: {
+    opacity: 0.6,
+  },
+  challengeText: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 14,
+    color: Colors.onEmber,
   },
   loader: {
     marginTop: Spacing.six,

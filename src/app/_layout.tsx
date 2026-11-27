@@ -757,8 +757,12 @@ function RootLayout() {
 
                 AFTER RankUpWatcher and BEFORE the challenge one, which is where its reveal-floor
                 priority (70) puts it: a lock-in that crosses a relic threshold and a division at
-                once plays the relic, then the forge. */}
-            <RelicUnlockWatcher />
+                once plays the relic, then the forge.
+                Economy v2 (launch integration): off with the other payout reveals. Relic grants
+                still fire from lock-in triggers (0310/0313 leave relics alone) and the reveal's
+                rung variant reads "RELIC RANKED UP" — a rank-up popup after a lock-in, which the
+                launch rules out. Relics stay counted on Profile v2; only the gacha reveal goes. */}
+            {ECONOMY_V2_ENABLED ? null : <RelicUnlockWatcher />}
             {/* The same argument, for challenge payouts. Settlement is a pg_cron job, so a duel or
                 a placement race closes and pays while the app is shut — and until this was mounted
                 the only surface that could announce it was that one challenge's info screen, which
