@@ -40,8 +40,6 @@ import { PeopleLockedInNudge } from '@/components/lockin-hub/people-locked-in-nu
 import { LockInPresencePill } from '@/components/lockin-presence-pill';
 import { CheerTally, LockedInWithYouCluster, LockInCheerBannerView } from '@/components/lockin-cheers/locked-in-with-you-cluster';
 import { LockInCheersSheet } from '@/components/lockin-cheers/lockin-cheers-sheet';
-import { RankUpCelebration } from '@/components/rank-up-celebration';
-import { RankUpShareCard } from '@/components/rank-up-share-card';
 import { StoryShareSheet } from '@/components/story-sticker/story-share-sheet';
 import { SessionFlame } from '@/components/session-flame';
 import { SessionPhotoGallery } from '@/components/session-photo-gallery';
@@ -50,9 +48,7 @@ import { SessionGlyph } from '@/components/ui/glyphs-session';
 import { Screen } from '@/components/ui/screen';
 import { SpaceButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
-import { ImmersiveLockIn } from '@/components/v2/lockin/immersive-lockin';
 import { WorkoutLog } from '@/components/workout-log';
-import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useActiveWorkout } from '@/hooks/use-active-workout';
 import { useCindy } from '@/hooks/use-cindy';
@@ -77,13 +73,10 @@ import { getErrorMessage } from '@/lib/errors';
 import { formatDurationClock } from '@/lib/format';
 import { shareFireCompleteStory } from '@/lib/fire-share-card';
 import { GOAL_TYPE_META } from '@/lib/goal-types';
-import { deriveRankUpLevel } from '@/lib/rank-watch';
-import { isRankUp } from '@/lib/rank-tiers';
 import { SessionAudioSheet } from '@/components/economy/session-audio-sheet';
 import { clearSessionAudioChoice, playEquippedSfx, stopEquippedAmbient } from '@/lib/economy/equipped-audio';
 import { fireIgnite } from '@/lib/reward-feedback';
 
-import { shareCardImage } from '@/lib/share-card';
 import { isFirstLockInTutorialDone, markFirstLockInTutorialDone } from '@/lib/tutorial';
 import type {
   CheckIn,
@@ -91,7 +84,6 @@ import type {
   GoalType,
   LockInCategory,
   MyRank,
-  RankTierName,
   WorkoutEnergy,
   WorkoutRecap,
 } from '@/types/database';
@@ -195,6 +187,15 @@ export default function LockInScreenWithBoundary() {
 
 function LockInScreen() {
   const router = useRouter();
+  // Every way off this screen (Done, Share, minimize, bail-outs). It is a fullScreenModal over
+  // (tabs), so leaving means DISMISSING back to the tabs already beneath it. It used to be
+  // router.replace('/'), which swapped the modal for a second, fresh (tabs) navigator stacked on the
+  // first (frozen) one: a white frame, a glitchy re-mount of Home, then the old stack behind it
+  // (FIX-B). replace() only remains for a cold deep link with nothing beneath to dismiss to.
+  const exitToHome = () => {
+    if (router.canDismiss()) router.dismissTo('/');
+    else router.replace('/');
+  };
   const {
     type: typeParam,
     detail: detailParam,
@@ -263,24 +264,15 @@ function LockInScreen() {
   const [rankAfter, setRankAfter] = useState<MyRank | undefined>(undefined);
   const [streakBefore, setStreakBefore] = useState(0);
   const [streakAfter, setStreakAfter] = useState(0);
-  const [rankUpInfo, setRankUpInfo] = useState<{
-    tier: RankTierName;
-    division: number;
-    fromTier: RankTierName;
-    fromDivision: number;
-    streakDays: number;
-  } | null>(null);
   // Set only when this exact stop is the one that crosses the daily flame meter to 100%
   // (PHILOI_UI_SPEC.md §13) — never on later same-day lock-ins, which still earn normal XP but
-  // don't re-trigger the celebration. Rendered after rankUpInfo resolves (§11's "rank-up wins"
-  // rule — see the render branches below and handleRankUpContinue).
+  // don't re-trigger the celebration. (The rank-up forge that used to show first is retired, FIX-B.)
   const [fireCompleteInfo, setFireCompleteInfo] = useState<{
     bonusXp: number;
     bonusEmbers: number;
     embersBefore: number;
     day: string;
   } | null>(null);
-  const [sharing, setSharing] = useState(false);
   const [fireSharing, setFireSharing] = useState(false);
   // Snapshot of activeSession's circle at the moment Stop succeeds — clear() (called right
   // after a successful stop, so the mini-map/home update immediately) wipes activeSession
@@ -292,7 +284,6 @@ function LockInScreen() {
   // is set, so they're already laid out and ready to capture by the time the user actually
   // taps Share.
   const fireCardRef = useRef<View>(null);
-  const rankCardRef = useRef<View>(null);
   // The story sticker (CODE_PROMPT story-share sticker) — the done screen's own share. Its sheet
   // owns the preview, the capture and the Instagram hand-off.
   const [stickerOpen, setStickerOpen] = useState(false);
@@ -789,22 +780,8 @@ function LockInScreen() {
 
       const universalBefore = findUniversal(ranksBefore);
       const universalAfter = findUniversal(ranksAfter);
-      const rankedUp = universalBefore && universalAfter && isRankUp(universalBefore, universalAfter);
-      // The full-screen forge runs on EVERY rank-up now (PHILOI_UI_SPEC.md §21/§22) — both tier
-      // crossings AND within-tier division bumps. RankUpCelebration derives the lighter flare
-      // payoff (soft tier-tinted flash + scaled-down cue) for a bump from before/after itself, so
-      // there's a single path here. universalAfter already IS the final resulting rank (a single
-      // before/after comparison, not a per-step walk), so a multi-rank jump shows only the final
-      // tier — no extra handling needed.
-      if (rankedUp && universalBefore && universalAfter) {
-        setRankUpInfo({
-          tier: universalAfter.tier,
-          division: universalAfter.division,
-          fromTier: universalBefore.tier,
-          fromDivision: universalBefore.division,
-          streakDays: streakAfter.current_streak,
-        });
-      }
+      // No rank-up forge any more (FIX-B; ranks are retired in FIX-H). A stop goes straight to the
+      // flame-meter payout or the done screen.
 
       // Did THIS stop cross the daily flame meter? just_completed is only true on the exact
       // call that transitions completed false->true, so later same-day lock-ins never
@@ -857,25 +834,6 @@ function LockInScreen() {
     }
   }
 
-  async function handleShareRankUp() {
-    if (!rankUpInfo) return;
-    setSharing(true);
-    try {
-      await shareCardImage(rankCardRef, 'Share to your story');
-    } finally {
-      setSharing(false);
-    }
-  }
-
-  // Rank-up wins (PHILOI_UI_SPEC.md §11) — RankUpCelebration shows first, as its own moment.
-  // Continue just drops rankUpInfo, and the render falls through to whatever comes next: the
-  // fireCompleteInfo payout if this stop also crossed the flame meter, otherwise the done screen,
-  // whose rank line now reads the climb (mock 316). It used to go straight home, which skipped the
-  // done screen — and its "Post to the Agora" — on exactly the sessions most worth posting.
-  function handleRankUpContinue() {
-    setRankUpInfo(null);
-  }
-
   async function handleShareFireComplete() {
     if (!fireCompleteInfo) return;
     setFireSharing(true);
@@ -884,43 +842,6 @@ function LockInScreen() {
     } finally {
       setFireSharing(false);
     }
-  }
-
-  if (posted && postedCheckIn && rankUpInfo) {
-    return (
-      // Immersive forge backdrop (Colors.forgeBg), not the plum `dark` Screen — the celebration
-      // paints its own radial glow over this, and the safe-area insets stay dark too.
-      <LockInScreenFrame backgroundColor={Colors.forgeBg} padded={false}>
-        <RankUpCelebration
-          tier={rankUpInfo.tier}
-          division={rankUpInfo.division}
-          fromTier={rankUpInfo.fromTier}
-          fromDivision={rankUpInfo.fromDivision}
-          streakDays={rankUpInfo.streakDays}
-          handle={profile?.handle ?? null}
-          // Same derivation the global watcher uses (RANKUP_SPEC §6) — a stop that crosses into
-          // the Realm of Legend or the apex gets the cinematic here too, not just via the watcher.
-          isBandCrossing={
-            deriveRankUpLevel(
-              { tier: rankUpInfo.fromTier, division: rankUpInfo.fromDivision },
-              { tier: rankUpInfo.tier, division: rankUpInfo.division }
-            ).isBandCrossing
-          }
-          onContinue={handleRankUpContinue}
-          onShare={handleShareRankUp}
-          sharing={sharing}
-        />
-        <View style={styles.offscreenCard} pointerEvents="none">
-          <RankUpShareCard
-            ref={rankCardRef}
-            handle={profile?.handle ?? null}
-            tier={rankUpInfo.tier}
-            division={rankUpInfo.division}
-            isDivisionBump={rankUpInfo.fromTier === rankUpInfo.tier}
-          />
-        </View>
-      </LockInScreenFrame>
-    );
   }
 
   if (posted && postedCheckIn && fireCompleteInfo) {
@@ -943,7 +864,7 @@ function LockInScreen() {
           circleName={doneCircleName}
           onShare={handleShareFireComplete}
           sharing={fireSharing}
-          onDone={() => router.replace('/')}
+          onDone={exitToHome}
         />
         <View style={styles.offscreenCard} pointerEvents="none">
           <FireShareCard
@@ -975,7 +896,7 @@ function LockInScreen() {
           workoutRecap={workoutRecap}
           circleId={doneCircleId}
           circleName={doneCircleName}
-          onDone={() => router.replace('/')}
+          onDone={exitToHome}
           onShare={() => setStickerOpen(true)}
         />
         {/* "I did a session" — distinct from the daily-fire card, which is "I kept the fire". */}
@@ -1005,7 +926,7 @@ function LockInScreen() {
           This session ended while you were away — it was paused for over 3 hours, or stopped on another
           device. Your time was saved.
         </Text>
-        <SpaceButton label="Back to Philoi" variant="secondary" onPress={() => router.replace('/')} style={styles.bailOut} />
+        <SpaceButton label="Back to Philoi" variant="secondary" onPress={exitToHome} style={styles.bailOut} />
       </LockInScreenFrame>
     );
   }
@@ -1019,7 +940,7 @@ function LockInScreen() {
             modal with no header — i.e. no back button. Never leave the only way out as a
             force-quit. */}
         {startStalled && (
-          <SpaceButton label="Back to Philoi" variant="secondary" onPress={() => router.replace('/')} style={styles.bailOut} />
+          <SpaceButton label="Back to Philoi" variant="secondary" onPress={exitToHome} style={styles.bailOut} />
         )}
       </LockInScreenFrame>
     );
@@ -1100,7 +1021,7 @@ function LockInScreen() {
               swipe-down did the job; the route is a fullScreenModal now (so the flare can reach the
               status bar), which has no swipe, and Stop would have been the only way out. */}
           <Pressable
-            onPress={() => router.replace('/')}
+            onPress={exitToHome}
             hitSlop={12}
             style={styles.minimizeBtn}
             accessibilityLabel="Minimize lock-in"
@@ -1224,57 +1145,11 @@ function LockInScreen() {
     );
   }
 
-  // v2 · IMMERSIVE (agent 09), behind UI_V2. Same session, same handlers, same clock: the timer
-  // is `elapsedSeconds` from useElapsedSeconds(activeSession) above — ImmersiveLockIn has no clock
-  // of its own. Every sheet the base screen mounts is mounted here too, so camera/gallery/audio/
-  // cheers/Cindy all keep working. Gym keeps its own screen above (the workout log needs it).
-  if (UI_V2) {
-    return (
-      <LockInScreenFrame
-        backgroundColor={IMMERSIVE_BG}
-        style={styles.container}
-        padded={false}
-        overlay={<EquippedFlarePerimeter tier={flareTier} dampen={paused ? PAUSED_FLARE_DAMPEN : 1} />}>
-        <LockInCheerBannerView banner={cheerBanners[0]} onDone={dismissCheerBanner} />
-        <ImmersiveLockIn
-          elapsedSeconds={elapsedSeconds}
-          paused={paused}
-          busy={pauseBusy}
-          stopping={stopping}
-          sessionLabel={GOAL_TYPE_META[activeSession.goalType].label}
-          sessionDetail={activeSession.goalDetail}
-          circleName={activeSession.circleName}
-          keepAwake={Boolean(keepScreenAwake && lockInFocused && !paused)}
-          focusNudgeOn={focusNudgeOn}
-          userId={session?.user.id ?? null}
-          photoCount={photos.length}
-          onPauseToggle={handlePauseToggle}
-          onStop={handleStop}
-          onMinimize={() => router.replace('/')}
-          onCamera={() => {
-            if (photos.length < MAX_PHOTOS) takePhoto();
-            else setGalleryOpen(true);
-          }}
-          error={error}
-          cheers={
-            <>
-              <CheerTally cheers={cheersReceived} />
-              <LockedInWithYouCluster friends={cheerFriends} unread={cheerUnread} onPress={() => setCheersOpen(true)} />
-            </>
-          }
-        />
-        <CindyQuickSheet visible={cindySheetOpen} onClose={() => setCindySheetOpen(false)} onSelect={handleCindyQuickAction} />
-        <SessionPhotoGallery visible={galleryOpen} photos={photos} onRemove={removePhoto} onClose={() => setGalleryOpen(false)} />
-        {audioSheetOpen && <SessionAudioSheet visible onClose={() => setAudioSheetOpen(false)} />}
-        {cheersSheet}
-      </LockInScreenFrame>
-    );
-  }
-
-  // BASE — every non-gym goal type uses this exact screen (PHILOI_UI_SPEC.md §13 redesign,
-  // design-mocks/51 + 53); only the header text swaps between Study / Run / Read / Job apps /
-  // Custom. The fire and the timer own it: no goal-tool symbol in the flame, no filler copy, no
-  // in-session caption field.
+  // BASE — every non-gym goal type uses this exact screen, v1 and v2 alike (FIX-B: the v2
+  // "immersive" variant, with its +25 focus block and venue chip, is gone — LAUNCH_REDESIGN §4 is
+  // this layout). Order, top to bottom: SessionFlame (240) → activity line → campfire name →
+  // "Locked in" eyebrow → 64px timer → presence line → camera / music / pause / End. One clock:
+  // `elapsedSeconds` from useElapsedSeconds(activeSession) above.
   return (
     <LockInScreenFrame
       backgroundColor={IMMERSIVE_BG}
@@ -1287,17 +1162,13 @@ function LockInScreen() {
       <DriftingEmbers />
       <LockInCheerBannerView banner={cheerBanners[0]} onDone={dismissCheerBanner} />
 
-      {/* TOP — centered activity over the campfire name, with minimize parked top-right. */}
-      <View style={styles.top}>
-        <Text style={styles.activityLine} numberOfLines={1}>
-          {GOAL_TYPE_META[activeSession.goalType].label}
-          {activeSession.goalDetail ? ` · ${activeSession.goalDetail}` : ''}
-        </Text>
-        {activeSession.circleName && <Text style={styles.campfireName}>{activeSession.circleName}</Text>}
+      {/* TOP — just minimize, parked top-right. The activity + campfire name moved under the
+          flame (LAUNCH_REDESIGN §4). */}
+      <View style={[styles.top, styles.topBare]}>
         {/* Minimize, NOT stop — the session lives in ActiveSessionContext, so it keeps running
             and home swaps its CTA to "Return to your lock-in". */}
         <Pressable
-          onPress={() => router.replace('/')}
+          onPress={exitToHome}
           hitSlop={12}
           style={[styles.minimizeBtn, styles.minimize]}
           accessibilityLabel="Minimize lock-in"
@@ -1347,7 +1218,14 @@ function LockInScreen() {
           text="This is your flame — it burns for as long as you stay locked in."
           onDismiss={() => setTutorialStep(2)}
         />
-        <Text style={[styles.lockedLabel, paused && styles.pausedLabel]}>{paused ? 'Paused' : 'Locked in'}</Text>
+        <Text style={[styles.activityLine, styles.activityLineStage]} numberOfLines={1}>
+          {GOAL_TYPE_META[activeSession.goalType].label}
+          {activeSession.goalDetail ? ` · ${activeSession.goalDetail}` : ''}
+        </Text>
+        {activeSession.circleName ? <Text style={styles.campfireName}>{activeSession.circleName}</Text> : null}
+        <Text style={[styles.lockedLabel, styles.lockedLabelUnderName, paused && styles.pausedLabel]}>
+          {paused ? 'Paused' : 'Locked in'}
+        </Text>
         <Animated.Text style={[styles.timer, paused ? styles.timerPaused : timerPulseStyle]}>
           {formatDurationClock(elapsedSeconds)}
         </Animated.Text>
@@ -1544,10 +1422,24 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
     paddingHorizontal: Spacing.five,
   },
+  // The base screen's top row holds only the absolutely-placed minimize, so it needs its own height.
+  topBare: {
+    minHeight: 36,
+  },
   activityLine: {
     fontFamily: Fonts.bodyBold,
     fontSize: 16,
     color: Colors.ink,
+  },
+  // The base screen's activity line sits under the flame now (LAUNCH_REDESIGN §4); gym keeps it up top.
+  activityLineStage: {
+    marginTop: Spacing.two,
+    paddingHorizontal: Spacing.four,
+    textAlign: 'center',
+  },
+  // After the campfire name (mock `.eyebrow{margin-top:8px}`), not tucked under the flame's base.
+  lockedLabelUnderName: {
+    marginTop: Spacing.two,
   },
   minimize: {
     position: 'absolute',
