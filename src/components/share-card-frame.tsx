@@ -2,7 +2,10 @@ import { forwardRef, useId, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts } from '@/constants/theme';
+import { useEquippedCosmetics } from '@/components/identity-v2/equipped';
+import { useLoadout } from '@/lib/economy/loadout';
 import { FlameLogo } from '@/components/ui/flame-logo';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { RankBadge, RANK_BADGE_ASPECT } from '@/components/rank-badge';
@@ -219,15 +222,24 @@ export const ShareCardFrame = forwardRef<View, ShareCardFrameProps>(function Sha
   const uid = useId();
   const bg = `shareBg-${uid}`;
   const g = GROUND_STOPS[ground];
+  // Card theme (launch FIX-J): a share card is always the sharer's own, so the purple ground takes
+  // the equipped card's colours at the top and falls to the same dark floor — the text sits on the
+  // floor, so legibility doesn't move. The stock card (or the season floor) keeps the mock ground.
+  const { cardTheme } = useEquippedCosmetics();
+  const cardId = useLoadout().card?.id;
+  const themed = ECONOMY_V2_ENABLED && ground === 'purple' && !!cardId && cardId !== 'card-base-hearth';
+  const stops: [string, string, string] = themed ? [cardTheme.to, cardTheme.from, g.stops[2]] : g.stops;
+  // Ranks are retired under economy v2: no rank hex in the footer.
+  const footTier = ECONOMY_V2_ENABLED ? undefined : tier;
 
   return (
     <View ref={ref} collapsable={false} style={styles.card}>
       <Svg width={SHARE_CARD_WIDTH} height={SHARE_CARD_HEIGHT} style={StyleSheet.absoluteFill}>
         <Defs>
           <RadialGradient id={bg} cx="50%" cy={g.cy} rx="120%" ry="58%">
-            <Stop offset="0" stopColor={g.stops[0]} />
-            <Stop offset="0.58" stopColor={g.stops[1]} />
-            <Stop offset="1" stopColor={g.stops[2]} />
+            <Stop offset="0" stopColor={stops[0]} />
+            <Stop offset="0.58" stopColor={stops[1]} />
+            <Stop offset="1" stopColor={stops[2]} />
           </RadialGradient>
         </Defs>
         <Rect x={0} y={0} width={SHARE_CARD_WIDTH} height={SHARE_CARD_HEIGHT} fill={`url(#${bg})`} />
@@ -262,7 +274,7 @@ export const ShareCardFrame = forwardRef<View, ShareCardFrameProps>(function Sha
         </Text>
       )}
       <View style={styles.hero}>{children}</View>
-      <ShareCardFooter handle={handle} tier={tier} division={division} />
+      <ShareCardFooter handle={handle} tier={footTier} division={division} />
     </View>
   );
 });

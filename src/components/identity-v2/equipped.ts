@@ -9,6 +9,10 @@
 //   • flameColor   — the three-stop ramp (useFlameRamp's rule: an equipped flare tints the flame)
 //   • flareBehavior + flareColor — the aura (None / Glow / Pulse / Aurora / Sparkle)
 //   • cardTheme    — the profile-card background gradient
+//   • appIcon      — the home-screen icon on THIS device (lib/app-icon; device-scoped, own only)
+//
+// The four Philoi+ cosmetics (launch FIX-J). Flare intensity is the CALLER's choice per surface:
+// <IdentityAvatar intensity="reduced"> on board rows and feed posts, 'full' everywhere it's yours.
 //
 // Owned items and their data are untouched: this only READS the loadout. Nothing here can buy,
 // spend, or grant — the v2 economy shows earned identity, it doesn't rebuild the economy (P3/18).
@@ -16,6 +20,7 @@
 import { BASE_FLAME_RAMP, rampFor, type FlameRamp } from '@/lib/economy/flame-ramp';
 import type { CatalogItem, FlareEffect } from '@/lib/economy/catalog';
 import { useLoadout, type Loadout } from '@/lib/economy/loadout';
+import { currentAppIcon, type AppIconKey } from '@/lib/app-icon';
 import { Colors } from '@/constants/theme';
 
 export type FlareBehavior = 'none' | 'glow' | 'pulse' | 'aurora' | 'sparkle';
@@ -35,6 +40,8 @@ export type EquippedCosmetics = {
   flareBehavior: FlareBehavior;
   flareColor: string;
   cardTheme: CardTheme;
+  /** Set only for the signed-in user's own cosmetics (an icon is per device, never public). */
+  appIcon?: AppIconKey;
 };
 
 /** The stock v2 card — twilight to plum — for an empty card slot. */
@@ -84,5 +91,6 @@ export function resolveCosmetics(loadout: Loadout): EquippedCosmetics {
 /** The signed-in user's equipped cosmetics, live. Pass a loadout to resolve someone else's. */
 export function useEquippedCosmetics(override?: Loadout): EquippedCosmetics {
   const mine = useLoadout();
-  return resolveCosmetics(override ?? mine);
+  const resolved = resolveCosmetics(override ?? mine);
+  return override ? resolved : { ...resolved, appIcon: currentAppIcon() };
 }

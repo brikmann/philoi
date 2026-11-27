@@ -32,7 +32,7 @@ import { useLoadout } from '@/lib/economy/loadout';
 import { RARITY_COLOR, RARITY_ORDER } from '@/lib/economy/rarity';
 import { getErrorMessage } from '@/lib/errors';
 import { LockerV2Screen } from '@/components/identity-v2/locker-v2';
-import { UI_V2 } from '@/constants/feature-flags';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // LOADOUT — browse & equip (mock 250). The hub the inventory links into.
@@ -98,7 +98,8 @@ function howToGet(item: CatalogItem): string {
 // v2 (UI_V2, agents/14_locker_customizer.md): the left-rail customizer with a live card. Flag off =
 // this production screen, unchanged.
 export default function LoadoutRoute() {
-  return UI_V2 ? <LockerV2Screen /> : <LoadoutScreen />;
+  // ECONOMY_V2_ENABLED is on wherever UI_V2 is, and also alone: the Locker is the post-gacha one.
+  return ECONOMY_V2_ENABLED ? <LockerV2Screen /> : <LoadoutScreen />;
 }
 
 function LoadoutScreen() {

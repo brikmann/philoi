@@ -1,5 +1,16 @@
 import type { ExpoConfig } from 'expo/config';
 
+/** Philoi+ alternate icons (FIX-J): is the native package installed in this tree? See plugins. */
+const HAS_ALTERNATE_ICONS = (() => {
+  try {
+    // Cast: React Native's ambient `require` type drops Node's `resolve`; config runs in Node.
+    (require as unknown as { resolve(id: string): string }).resolve('expo-alternate-app-icons/app.plugin.js');
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
 /**
  * Focus Nudge on Android — a BUILD-TIME flag, and it has to be one.
  *
@@ -403,6 +414,26 @@ const config: ExpoConfig = {
     ],
     'expo-video',
     'react-native-compressor',
+    // Philoi+ custom app icons (launch FIX-J). Native: rides a build, never an OTA. Names are the
+    // keys src/lib/app-icon.ts passes to setAlternateAppIcon. Art is the brand flame recoloured
+    // (assets/images/app-icons/, generated from icon.png + android-icon-foreground.png).
+    // Included only when the package resolves, so a tree that hasn't `npm install`ed it yet still
+    // starts Metro; EAS installs from package.json, so every real build carries it.
+    ...(HAS_ALTERNATE_ICONS
+      ? [
+          [
+            'expo-alternate-app-icons',
+            (['cosmic', 'volt', 'toxic', 'moonlight'] as const).map((name) => ({
+              name,
+              ios: `./assets/images/app-icons/${name}.png`,
+              android: {
+                foregroundImage: `./assets/images/app-icons/${name}-foreground.png`,
+                backgroundColor: '#2B2244', // the stock icon's twilight, mid-gradient
+              },
+            })),
+          ] as [string, unknown],
+        ]
+      : []),
     // NO ENTRY FOR react-native-purchases, deliberately. It is a plain autolinked React Native
     // module — as of 10.9.1 it ships no app.plugin.js and declares no `expo` plugin entry, so
     // adding 'react-native-purchases' to this array fails prebuild outright with "Failed to resolve

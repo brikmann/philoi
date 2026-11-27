@@ -29,7 +29,9 @@ import { Fonts } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import type { FlameRamp } from '@/lib/economy/flame-ramp';
 
-import type { CardTheme, EquippedCosmetics, FlareBehavior } from './equipped';
+import type { Loadout } from '@/lib/economy/loadout';
+
+import { useEquippedCosmetics, type CardTheme, type EquippedCosmetics, type FlareBehavior } from './equipped';
 import { V2 } from './tokens';
 
 // ───────────────────────────── flame colour ─────────────────────────────
@@ -75,17 +77,65 @@ export function FlameBadge({ ramp, size = 24, disc = true }: { ramp: FlameRamp; 
  *   sparkle — a spinning ring of sparks
  *
  * Reduce Motion freezes every behaviour on its first frame; the aura still shows, it just stops.
+ *
+ * INTENSITY BY SURFACE (launch FIX-J): 'full' animates — the user's OWN surfaces (own avatar,
+ * lock-in, profile, Locker). 'reduced' is a static tinted ring + faint glow with no animation, for
+ * REPEATED surfaces (board rows, feed posts) so a scrolling list never reads like a casino floor.
  */
+export type FlareIntensity = 'full' | 'reduced';
+
 export function FlareAura({
   behavior,
   color,
   size,
   reach = Math.round(size * 0.22),
+  intensity = 'full',
 }: {
   behavior: FlareBehavior;
   color: string;
   size: number;
   reach?: number;
+  intensity?: FlareIntensity;
+}) {
+  if (intensity === 'reduced') {
+    return behavior === 'none' ? null : <ReducedFlare color={color} size={size} reach={Math.max(2, Math.round(reach * 0.6))} />;
+  }
+  return <AnimatedFlare behavior={behavior} color={color} size={size} reach={reach} />;
+}
+
+/** Static: one tinted ring hugging the avatar and a faint halo. Same for every behaviour on purpose —
+ *  a row only needs to say "this person wears a flare", not perform it. */
+function ReducedFlare({ color, size, reach }: { color: string; size: number; reach: number }) {
+  const uid = useId();
+  const box = size + reach * 2;
+  const c = box / 2;
+  const r = size / 2;
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', width: box, height: box, left: -reach, top: -reach }}>
+      <Svg width={box} height={box}>
+        <Defs>
+          <RadialGradient id={`rglow-${uid}`} cx="50%" cy="50%" r="50%">
+            <Stop offset={String(r / c)} stopColor={color} stopOpacity="0.32" />
+            <Stop offset="1" stopColor={color} stopOpacity="0" />
+          </RadialGradient>
+        </Defs>
+        <Circle cx={c} cy={c} r={c} fill={`url(#rglow-${uid})`} />
+        <Circle cx={c} cy={c} r={r + 1} stroke={color} strokeOpacity={0.85} strokeWidth={1.5} fill="none" />
+      </Svg>
+    </View>
+  );
+}
+
+function AnimatedFlare({
+  behavior,
+  color,
+  size,
+  reach,
+}: {
+  behavior: FlareBehavior;
+  color: string;
+  size: number;
+  reach: number;
 }) {
   const uid = useId();
   const reduceMotion = useReduceMotion();
@@ -208,6 +258,13 @@ export function CardThemeBackdrop({ theme, radius = 18 }: { theme: CardTheme; ra
   );
 }
 
+/** The card theme for a LOADOUT (yours by default, or a poster's public loadout) — the one call a
+ *  feed post or share card makes to sit on its author's card. */
+export function EquippedCardBackdrop({ loadout, radius = 18 }: { loadout?: Loadout; radius?: number }) {
+  const { cardTheme } = useEquippedCosmetics(loadout);
+  return <CardThemeBackdrop theme={cardTheme} radius={radius} />;
+}
+
 // ───────────────────────────── the stacked avatar ─────────────────────────────
 
 /** Photo (or initial) + flare aura behind + flame badge pinned bottom-right. */
@@ -217,6 +274,7 @@ export function IdentityAvatar({
   size,
   cosmetics,
   badge = true,
+  intensity = 'full',
   style,
 }: {
   name: string;
@@ -224,12 +282,14 @@ export function IdentityAvatar({
   size: number;
   cosmetics: EquippedCosmetics;
   badge?: boolean;
+  /** 'reduced' on repeated surfaces (board rows, feed posts) — see FlareAura. */
+  intensity?: FlareIntensity;
   style?: StyleProp<ViewStyle>;
 }) {
   const badgeSize = Math.max(18, Math.round(size * 0.34));
   return (
     <View style={[{ width: size, height: size }, style]}>
-      <FlareAura behavior={cosmetics.flareBehavior} color={cosmetics.flareColor} size={size} />
+      <FlareAura behavior={cosmetics.flareBehavior} color={cosmetics.flareColor} size={size} intensity={intensity} />
       <View
         style={[
           styles.face,
