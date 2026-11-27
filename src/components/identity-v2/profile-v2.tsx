@@ -1,0 +1,253 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { IdentityLine } from '@/components/house/identity-line';
+import { AppTopBar } from '@/components/nav/app-top-bar';
+import { ProfileClubs } from '@/components/profile/profile-clubs';
+import { Fonts } from '@/constants/theme';
+import { useMyRanks } from '@/hooks/use-my-ranks';
+import { useTrophyHall } from '@/hooks/use-trophy-hall';
+import { fetchMyProgram } from '@/lib/api/house';
+import { fetchMyLogPosts, type MyLogPost } from '@/lib/api/my-log';
+import { useAuth } from '@/lib/auth/auth-context';
+import { formatRankTier } from '@/lib/rank-tiers';
+import type { MyProgramRow } from '@/types/house';
+
+import { useEquippedCosmetics } from './equipped';
+import { CardThemeBackdrop, IdentityAvatar } from './renderers';
+import { V2, V2_RADIUS } from './tokens';
+
+// PROFILE / YOU v2 (agents/13_profile.md, PHILOI_v2_DIRECTION §6) — identity, not leaderboard.
+//
+//   hero card    — the equipped card theme behind, the avatar wearing its flare aura (spinning for
+//                  Aurora/Sparkle) + the equipped flame badge, name, @handle, patron · program
+//   chips        — streak · program rank (a personal belt, not a comparison) · lifetime XP
+//   bio · stats  — hours locked in, longest streak, relics, posts
+//   Your Log     — a 3-up grid of your posts; the first tile is the door into the Archive
+//   clubs        — the existing ProfileClubs block
+//
+// Own profile only. A visitor's profile (?userId=) keeps the production screen until v2 has a
+// visitor read for posts (agora_posts is own-rows RLS). Behind UI_V2.
+
+const AVATAR = 84;
+const GRID_PREVIEW = 8; // + the Archive tile = a 3×3
+
+export function ProfileV2Screen() {
+  const router = useRouter();
+  const { profile } = useAuth();
+  const cosmetics = useEquippedCosmetics();
+  const { ranks } = useMyRanks();
+  const hall = useTrophyHall(profile?.id);
+  const [program, setProgram] = useState<MyProgramRow | null>(null);
+  const [posts, setPosts] = useState<MyLogPost[] | null>(null);
+  const userId = profile?.id;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return;
+      let live = true;
+      fetchMyProgram()
+        .then((p) => live && setProgram(p))
+        .catch(() => {});
+      fetchMyLogPosts(userId, { limit: GRID_PREVIEW })
+        .then((p) => live && setPosts(p))
+        .catch(() => live && setPosts([]));
+      return () => {
+        live = false;
+      };
+    }, [userId])
+  );
+
+  if (!profile) return null;
+
+  const universal = ranks.find((r) => r.scope === 'universal');
+  const xp = universal?.score ?? 0;
+  const belt = universal?.tier ? formatRankTier(universal.tier, universal.division) : null;
+  const programLabel = program ? program.program_abbrev || program.name : null;
+  const hours = hall ? Math.floor(hall.stats.total_seconds / 3600) : null;
+
+  return (
+    <View style={styles.root}>
+      <SafeAreaView edges={['top']} style={styles.flex}>
+        <AppTopBar />
+        <ScrollView contentContainerStyle={styles.scroll}>
+          {/* ① identity hero, on the equipped card theme */}
+          <View style={styles.hero}>
+            <CardThemeBackdrop theme={cosmetics.cardTheme} radius={V2_RADIUS.card} />
+            <View style={styles.heroTop}>
+              <IdentityAvatar name={profile.display_name} url={profile.avatar_url} size={AVATAR} cosmetics={cosmetics} />
+              <View style={styles.heroText}>
+                <Text style={styles.name} numberOfLines={1}>
+                  {profile.display_name}
+                </Text>
+                {profile.handle ? <Text style={styles.handle}>@{profile.handle}</Text> : null}
+                <IdentityLine userId={profile.id} university={profile.university} style={styles.patron} numberOfLines={2} />
+              </View>
+            </View>
+
+            {/* ② identity chips — streak, program rank, XP (a lifetime stat, never spent) */}
+            <View style={styles.chips}>
+              <Chip icon="flame" tone={V2.ember} label={`${profile.current_streak}-day streak`} />
+              {belt ? <Chip icon="ribbon" tone={V2.legend} label={programLabel ? `${programLabel} · ${belt}` : belt} /> : null}
+              <Chip icon="sparkles" tone={V2.gold} label={`${xp.toLocaleString()} XP`} />
+            </View>
+
+            <View style={styles.heroActions}>
+              <Pressable style={styles.ghostBtn} onPress={() => router.push('/edit-profile')} accessibilityRole="button">
+                <Text style={styles.ghostText}>Edit profile</Text>
+              </Pressable>
+              <Pressable style={styles.ghostBtn} onPress={() => router.push('/loadout')} accessibilityRole="button">
+                <Ionicons name="color-wand-outline" size={13} color={V2.ink} />
+                <Text style={styles.ghostText}>Customize</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* ③ bio */}
+          {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
+
+          {/* ④ stats row */}
+          <View style={styles.stats}>
+            <Stat value={hours === null ? '–' : `${hours.toLocaleString()}h`} label="Locked in" />
+            <Stat value={String(profile.longest_streak ?? 0)} label="Best streak" />
+            <Stat value={hall ? String(hall.relics.filter((r) => !r.in_progress).length) : '–'} label="Relics" />
+            <Stat value={posts ? String(posts.length >= GRID_PREVIEW ? `${GRID_PREVIEW}+` : posts.length) : '–'} label="Posts" />
+          </View>
+
+          {/* ⑤ Your Log grid, Archive tile first */}
+          <SectionLabel>Your Log</SectionLabel>
+          <View style={styles.grid}>
+            <Pressable
+              style={[styles.tile, styles.archiveTile]}
+              onPress={() => router.push('/archive' as never)}
+              accessibilityRole="button"
+              accessibilityLabel="Open your Archive">
+              <Ionicons name="albums-outline" size={22} color={V2.gold} />
+              <Text style={styles.archiveText}>Archive</Text>
+              <Text style={styles.archiveSub}>Posts · Weekly Logs</Text>
+            </Pressable>
+            {(posts ?? []).map((p) => (
+              <View key={p.id} style={styles.tile}>
+                {p.photoUrl ? (
+                  <Image source={{ uri: p.photoUrl }} style={StyleSheet.absoluteFill} />
+                ) : (
+                  <Text style={styles.tileBody} numberOfLines={4}>
+                    {p.body ?? ''}
+                  </Text>
+                )}
+              </View>
+            ))}
+          </View>
+          {posts && posts.length === 0 ? (
+            <Text style={styles.empty}>Nothing on your Log yet. Post a moment with the + and it lands here.</Text>
+          ) : null}
+
+          {/* ⑥ clubs */}
+          <ProfileClubs />
+        </ScrollView>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+function Chip({ icon, tone, label }: { icon: React.ComponentProps<typeof Ionicons>['name']; tone: string; label: string }) {
+  return (
+    <View style={[styles.chip, { borderColor: tone + '55' }]}>
+      <Ionicons name={icon} size={12} color={tone} />
+      <Text style={styles.chipText} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+export function SectionLabel({ children }: { children: string }) {
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionText}>{children.toUpperCase()}</Text>
+      <View style={styles.hairline} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: V2.bg },
+  flex: { flex: 1 },
+  scroll: { paddingHorizontal: 16, paddingBottom: 120, gap: 14 },
+  hero: { borderRadius: V2_RADIUS.card, borderWidth: 1, borderColor: V2.line, padding: 18, overflow: 'hidden', gap: 14 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  heroText: { flex: 1, gap: 2 },
+  name: { color: V2.ink, fontFamily: Fonts.black, fontSize: 22 },
+  handle: { color: V2.dim, fontFamily: Fonts.bodySemiBold, fontSize: 13 },
+  patron: { color: V2.ink, opacity: 0.85, fontSize: 12.5, marginTop: 2 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: V2_RADIUS.pill,
+    borderWidth: 1,
+    backgroundColor: 'rgba(11,7,24,0.55)',
+  },
+  chipText: { color: V2.ink, fontFamily: Fonts.bodyBold, fontSize: 12, fontVariant: ['tabular-nums'] },
+  heroActions: { flexDirection: 'row', gap: 8 },
+  ghostBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    borderRadius: V2_RADIUS.tile,
+    backgroundColor: 'rgba(11,7,24,0.5)',
+    borderWidth: 1,
+    borderColor: V2.line,
+  },
+  ghostText: { color: V2.ink, fontFamily: Fonts.bodyBold, fontSize: 13 },
+  bio: { color: V2.ink, fontFamily: Fonts.body, fontSize: 14, lineHeight: 20 },
+  stats: {
+    flexDirection: 'row',
+    backgroundColor: V2.card,
+    borderColor: V2.line,
+    borderWidth: 1,
+    borderRadius: V2_RADIUS.card,
+    paddingVertical: 12,
+  },
+  stat: { flex: 1, alignItems: 'center', gap: 2 },
+  statValue: { color: V2.ink, fontFamily: Fonts.black, fontSize: 18, fontVariant: ['tabular-nums'] },
+  statLabel: { color: V2.dim, fontFamily: Fonts.bodySemiBold, fontSize: 11 },
+  section: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  sectionText: { color: V2.dim, fontFamily: Fonts.black, fontSize: 10.5, letterSpacing: 1 },
+  hairline: { flex: 1, height: 1, backgroundColor: V2.line },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  tile: {
+    width: '32.6%',
+    aspectRatio: 1,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: V2.cardSolid,
+    padding: 8,
+    justifyContent: 'center',
+  },
+  tileBody: { color: V2.dim, fontFamily: Fonts.body, fontSize: 11, lineHeight: 15 },
+  archiveTile: { alignItems: 'center', gap: 3, borderWidth: 1, borderColor: V2.gold + '55', backgroundColor: 'rgba(255,209,102,0.07)' },
+  archiveText: { color: V2.gold, fontFamily: Fonts.black, fontSize: 13 },
+  archiveSub: { color: V2.dim, fontFamily: Fonts.bodySemiBold, fontSize: 9.5, textAlign: 'center' },
+  empty: { color: V2.dim, fontFamily: Fonts.body, fontSize: 13 },
+});

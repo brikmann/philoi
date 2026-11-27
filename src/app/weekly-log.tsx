@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
 
+import { parseIsoDay, weekendRangeLabel, weekRangeLabel } from '@/components/identity-v2/archive-weeks';
 import { FLAME_PATH, FLAME_VIEWBOX } from '@/components/ui/flame-logo';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Colors, EMBER_GRADIENT, Fonts } from '@/constants/theme';
@@ -55,20 +56,43 @@ function useCountUp(to: number, duration = 1300, delay = 300): number {
   return value;
 }
 
+/** Whole weeks between a past Monday and this week's Monday, clamped to the RPC's 0–12 window. */
+function weeksBack(monday: Date): number {
+  const now = new Date();
+  const thisMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const n = Math.round((thisMonday.getTime() - monday.getTime()) / (7 * 86400000));
+  return Math.min(12, Math.max(0, n));
+}
+
 export default function WeeklyLogScreen() {
   const router = useRouter();
+  // Optional replay from the Archive: ?week=<ISO Monday>[&afterglow=1] asks the server for that
+  // week (get_campus_week_log takes 0–12 weeks back) and relabels the range. No param = this week.
+  const params = useLocalSearchParams<{ week?: string; afterglow?: string }>();
+  const replayMonday = parseIsoDay(params.week);
+  const isAfterglowReplay = replayMonday !== null && params.afterglow === '1';
+  const weekOffset = replayMonday ? weeksBack(replayMonday) : 0;
   const [data, setData] = useState<WeeklyLog>(EMPTY);
   useEffect(() => {
     let cancelled = false;
-    getWeeklyLog()
+    getWeeklyLog(weekOffset)
       .then((log) => {
-        if (!cancelled && log) setData(log);
+        if (cancelled || !log) return;
+        if (!replayMonday) {
+          setData(log);
+          return;
+        }
+        const tail = log.weekRange.indexOf(' · ');
+        const label = isAfterglowReplay ? weekendRangeLabel(replayMonday) : weekRangeLabel(replayMonday);
+        setData({ ...log, weekRange: label + (tail >= 0 ? log.weekRange.slice(tail) : '') });
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, []);
+    // replayMonday is derived from params.week; keying on the string keeps the effect stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weekOffset, params.week, isAfterglowReplay]);
 
   const photos = useCountUp(data.photos ?? 0);
   const gym = useCountUp(data.gymHours ?? 0);
@@ -97,7 +121,7 @@ export default function WeeklyLogScreen() {
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <View style={styles.head}>
-          <Text style={styles.kicker}>Weekly Log</Text>
+          <Text style={styles.kicker}>{isAfterglowReplay ? 'Afterglow · Weekly Log' : 'Weekly Log'}</Text>
           <Text style={styles.title}>Your week on the Fire</Text>
           <Text style={styles.dateline}>{data.weekRange}</Text>
         </View>

@@ -31,6 +31,8 @@ import { passUnlockLevel } from '@/lib/economy/forge-pass';
 import { useLoadout } from '@/lib/economy/loadout';
 import { RARITY_COLOR, RARITY_ORDER } from '@/lib/economy/rarity';
 import { getErrorMessage } from '@/lib/errors';
+import { LockerV2Screen } from '@/components/identity-v2/locker-v2';
+import { UI_V2 } from '@/constants/feature-flags';
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // LOADOUT — browse & equip (mock 250). The hub the inventory links into.
@@ -93,7 +95,13 @@ function howToGet(item: CatalogItem): string {
   }
 }
 
-export default function LoadoutScreen() {
+// v2 (UI_V2, agents/14_locker_customizer.md): the left-rail customizer with a live card. Flag off =
+// this production screen, unchanged.
+export default function LoadoutRoute() {
+  return UI_V2 ? <LockerV2Screen /> : <LoadoutScreen />;
+}
+
+function LoadoutScreen() {
   const router = useRouter();
   const { profile } = useAuth();
   const { owned, embers, loading, refetch } = useInventory();

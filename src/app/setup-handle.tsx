@@ -5,11 +5,13 @@ import { useEffect, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ProgramPicker } from '@/components/house/program-picker';
+import { OnboardingSetup } from '@/components/identity-v2/onboarding-setup';
 import { PatronPicker } from '@/components/patron/patron-picker';
 import { FirstRunSpine, SPINE_ROW_HEIGHT } from '@/components/tutorial/first-run-spine';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Screen } from '@/components/ui/screen';
 import { TextInput } from '@/components/ui/text-input';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth/auth-context';
 import { fetchUniversities } from '@/lib/api/groups';
@@ -97,7 +99,13 @@ const PROGRAM_CONFIRM_NOTE = 'Next, pick your patron — the persona you rep.';
 const MAX_TAG = 24;
 const MAX_TAGS = 8;
 
+// v2 (agents/17): the seven-step reflow — basics, patron, interests, integrations, contacts, finding
+// your people — behind the same gate, with the same writes. Flag off = the v1 screen, untouched.
 export default function SetupHandleScreen() {
+  return UI_V2 ? <OnboardingSetup /> : <SetupHandleScreenV1 />;
+}
+
+function SetupHandleScreenV1() {
   const { session, profile, refreshProfile } = useAuth();
   // Always step 1, even for a profile that already has a handle: the only account that reaches
   // this screen with one is a half-finished setup, and step 1 is where its consent is asked now.

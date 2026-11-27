@@ -28,6 +28,8 @@ import { useAuth } from '@/lib/auth/auth-context';
 import { competitionOptedIn } from '@/lib/competition';
 import { fetchMyProgram } from '@/lib/api/house';
 import { RankMuted } from '@/components/rank-muted';
+import { ProfileV2Screen } from '@/components/identity-v2/profile-v2';
+import { UI_V2 } from '@/constants/feature-flags';
 import { fetchProfileById, fetchUserRank, type UserRank } from '@/lib/api/profile';
 import type { MyRank, Profile } from '@/types/database';
 import type { MyProgramRow } from '@/types/house';
@@ -36,6 +38,15 @@ import type { MyProgramRow } from '@/types/house';
 // the ring's reach on top itself, so passing a padded box here makes the halo hug a phantom face
 // and bleed past the identity block. 66 is mock 248's face disc inside its 92px halo.
 const AVATAR_SIZE = 66;
+
+// v2 (UI_V2, agents/13_profile.md): your OWN profile renders the identity-first v2 screen; a
+// visitor's profile (?userId=someone-else) keeps this production screen. Flag off = unchanged.
+export default function ProfileRoute() {
+  const { userId } = useLocalSearchParams<{ userId?: string }>();
+  const { profile } = useAuth();
+  const own = !userId || userId === profile?.id;
+  return UI_V2 && own ? <ProfileV2Screen /> : <ProfileScreen />;
+}
 
 // THE STREAMLINED PROFILE (mock 325, CODE_PROMPT_ui_streamline.md §E) — one scroll that shows the
 // flex the moment it opens: identity card → Working toward → About → Your clubs → inline stats →
@@ -50,7 +61,7 @@ const AVATAR_SIZE = 66;
 // Doubles as the "Profile" tab (own profile, no params) and a pushed view of someone else's
 // profile (?userId=...). friend-profile.tsx is the visitor screen everything else links to; it
 // stacks the same blocks under its action row.
-export default function ProfileScreen() {
+function ProfileScreen() {
   const router = useRouter();
   const { userId: userIdParam } = useLocalSearchParams<{ userId?: string }>();
   const { profile: myProfile } = useAuth();
