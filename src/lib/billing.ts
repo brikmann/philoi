@@ -21,6 +21,8 @@ import { track } from '@/lib/analytics';
 import {
   ALL_PRODUCT_IDS,
   FORGE_PASS_ENTITLEMENT,
+  PHILOI_PLUS_ENTITLEMENT,
+  isPhiloiPlusProduct,
   emberPackForProduct,
   isForgePassProduct,
 } from '@/lib/economy/iap';
@@ -337,6 +339,9 @@ export async function purchaseProduct(productId: string): Promise<PurchaseOutcom
     const { customerInfo } = await rc.default.purchasePackage(pkg);
     track('iap_purchase_completed', { product: productId });
 
+    if (isPhiloiPlusProduct(productId) && !hasPhiloiPlus(customerInfo)) {
+      return { status: 'pending' };
+    }
     if (isForgePassProduct(productId) && !hasForgePass(customerInfo)) {
       // Charged, but the entitlement hasn't propagated yet. Not an error — the webhook is the
       // source of truth and may simply be a beat behind.
@@ -364,6 +369,26 @@ export async function purchaseProduct(productId: string): Promise<PurchaseOutcom
   }
 }
 
+export function hasPhiloiPlus(info: CustomerInfo): boolean {
+  return info.entitlements.active[PHILOI_PLUS_ENTITLEMENT] !== undefined;
+}
+
+/**
+ * Does the store say this account holds Philoi+? Read straight from RevenueCat: Philoi+ has no
+ * server-side record yet (the webhook ignores its product ids), so nothing server-side may gate on
+ * it until that lands. Safe to use for display and for self-facing extras.
+ */
+export async function storeSaysPlusActive(): Promise<boolean> {
+  const rc = sdk();
+  if (!isBillingConfigured() || !rc) return false;
+  if (!(await ensureIdentified())) return false;
+  try {
+    return hasPhiloiPlus(await rc.default.getCustomerInfo());
+  } catch {
+    return false;
+  }
+}
+
 export function hasForgePass(info: CustomerInfo): boolean {
   return info.entitlements.active[FORGE_PASS_ENTITLEMENT] !== undefined;
 }
@@ -376,7 +401,7 @@ export function hasForgePass(info: CustomerInfo): boolean {
  * the moment they were granted, and "restoring" them would mint the embers a second time. Only the
  * Pass entitlement comes back.
  */
-export async function restorePurchases(): Promise<{ restoredPass: boolean }> {
+export async function restorePurchases(): Promise<{ restoredPass: boolean; restoredPlus: boolean }> {
   const rc = sdk();
   if (!isBillingConfigured() || !rc) {
     throw new Error('Purchases aren’t available in this build yet.');
@@ -388,8 +413,9 @@ export async function restorePurchases(): Promise<{ restoredPass: boolean }> {
   }
   const info = await rc.default.restorePurchases();
   const restoredPass = hasForgePass(info);
-  track('iap_restore', { restored_pass: restoredPass });
-  return { restoredPass };
+  const restoredPlus = hasPhiloiPlus(info);
+  track('iap_restore', { restored_pass: restoredPass, restored_plus: restoredPlus });
+  return { restoredPass, restoredPlus };
 }
 
 /**

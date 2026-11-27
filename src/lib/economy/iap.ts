@@ -6,6 +6,7 @@
 
 import { Platform } from 'react-native';
 
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { EMBER_PACKS, EMBER_PACK_BY_PRODUCT, type EmberPack } from '@/lib/economy/forge-pass';
 
 /**
@@ -51,9 +52,56 @@ export function storeProductId(pack: EmberPack): string {
   return Platform.OS === 'android' && pack.productIdAndroid ? pack.productIdAndroid : pack.productId;
 }
 
+// ─────────────────────────────── Philoi+ (direction §10) ───────────────────────────────
+//
+// One honest supporter tier. Sells expression, your own data and convenience — never rank, reach
+// or effort metrics. These ids are PROPOSED: none exist in App Store Connect, Play Console or the
+// RevenueCat dashboard yet. Create all three under the `philoi_plus` entitlement, in the Current
+// offering, before a build with ECONOMY_V2_ENABLED ships — until then the tiles show no price and
+// refuse to buy (billing.ts diagnoses exactly which id is missing).
+//
+// ⚠️ Semester: neither store has a 4-month auto-renew period (Apple: 1w/1m/2m/3m/6m/1y; Play:
+// 1w/1m/3m/6m/1y). Either sell it as a NON-RENEWING 4-month pass (iOS non-renewing subscription +
+// Play one-time product, with the expiry tracked server-side), or make it a 6-month auto-renew
+// labelled "Semester". Decide before creating the product — the id below fits either.
+
+export const PHILOI_PLUS_ENTITLEMENT = 'philoi_plus';
+
+export type PhiloiPlusPlan = {
+  key: 'monthly' | 'semester' | 'annual';
+  productId: string;
+  label: string;
+  /** The direction's list price, for COPY ONLY ("less than lunch"). Never shown as the charge —
+   *  the store's localized priceString is the only price the tiles render. */
+  listPrice: string;
+  period: string;
+  tag?: string;
+};
+
+export const PHILOI_PLUS_PLANS: PhiloiPlusPlan[] = [
+  { key: 'monthly', productId: 'app.philoi.plus.monthly', label: 'Monthly', listPrice: '$3.99', period: 'a month' },
+  {
+    key: 'semester',
+    productId: 'app.philoi.plus.semester',
+    label: 'Semester',
+    listPrice: '$14.99',
+    period: 'a semester',
+    tag: 'Best for students',
+  },
+  { key: 'annual', productId: 'app.philoi.plus.annual', label: 'Annual', listPrice: '$24.99', period: 'a year' },
+];
+
+export function isPhiloiPlusProduct(productId: string): boolean {
+  return PHILOI_PLUS_PLANS.some((p) => p.productId === productId);
+}
+
 /** Every product this app can sell ON THIS PLATFORM. Used to sanity-check an offering against what
- *  we expect — so it must carry the same ids the store will actually list (see storeProductId). */
-export const ALL_PRODUCT_IDS: string[] = [FORGE_PASS_PRODUCT_ID, ...EMBER_PACKS.map(storeProductId)];
+ *  we expect — so it must carry the same ids the store will actually list (see storeProductId).
+ *  Declared after PHILOI_PLUS_PLANS on purpose: it reads it at module load. */
+export const ALL_PRODUCT_IDS: string[] = ECONOMY_V2_ENABLED
+  ? // Economy v2: ember packs are retired; the Pass id stays so an owned Pass still diagnoses cleanly.
+    [FORGE_PASS_PRODUCT_ID, ...PHILOI_PLUS_PLANS.map((p) => p.productId)]
+  : [FORGE_PASS_PRODUCT_ID, ...EMBER_PACKS.map(storeProductId)];
 
 export function emberPackForProduct(productId: string): EmberPack | undefined {
   return EMBER_PACK_BY_PRODUCT[productId];

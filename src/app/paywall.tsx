@@ -9,7 +9,9 @@ import { CosmeticDetailSheet } from '@/components/pass/cosmetic-detail-sheet';
 import { EmberfallGallery, trackHighlights } from '@/components/pass/emberfall-gallery';
 import { ShineSweep } from '@/components/pass/pass-motion';
 import { IconText } from '@/components/ui/icon';
+import { PhiloiPlusScreen } from '@/components/plus/philoi-plus-screen';
 import { PrimaryButton } from '@/components/ui/primary-button';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Screen } from '@/components/ui/screen';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
@@ -54,7 +56,13 @@ import { getErrorMessage } from '@/lib/errors';
 // which is honest about the timing, rather than this screen congratulating anyone itself.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
+// Economy v2 (§10, agent file 19): the paywall is Philoi+. The Flame Pass paywall below stays for
+// release binaries until ECONOMY_V2_ENABLED ships.
 export default function PaywallScreen() {
+  return ECONOMY_V2_ENABLED ? <PhiloiPlusScreen /> : <FlamePassPaywall />;
+}
+
+function FlamePassPaywall() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
