@@ -17,6 +17,7 @@ import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useAudioPreview, useStopPreviewOnLeave } from '@/hooks/use-audio-preview';
 import { useInventory } from '@/hooks/use-inventory';
 import { equipCosmetic, salvageCosmetic, unequipCosmetic, type Inventory } from '@/lib/api/inventory';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { forgeStepFor, isForgeFuel } from '@/lib/economy/forge';
 import { SFX_SLOTS, SLOT_LABEL, isCampfireFinisherKey, isDefaultItem, titleLabel, type SfxSlot } from '@/lib/economy/catalog';
 import { requestInventoryRefresh } from '@/lib/economy/wallet-refresh';
@@ -277,6 +278,9 @@ export default function ItemDetailScreen() {
               regardless, and a button that always errors is worse than no button. */}
           {isDefaultItem(item.id) ? (
             <Text style={styles.sellNote}>Part of your starter set · permanent, can&apos;t be sold</Text>
+          ) : ECONOMY_V2_ENABLED ? (
+            // Economy v2: no salvage, no Forge. What you own stays yours.
+            <Text style={styles.sellNote}>Yours to keep · the Forge and selling are retired</Text>
           ) : item.source === 'earned' ? (
             // 0213 — earned prestige (season titles, relics, medals, campfire finisher titles) is
             // never liquidatable. salvage_cosmetic refuses it, so there is no button to fail.

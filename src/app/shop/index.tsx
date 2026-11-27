@@ -11,6 +11,8 @@ import { MemeDropCard } from '@/components/economy/meme-drop-card';
 import { FlamePassTile } from '@/components/pass/flame-pass-tile';
 import { PreviewBadgeCorner } from '@/components/economy/preview-button';
 import { SPACE_GUTTER, SpaceHeader, SpaceSection } from '@/components/ui/space-kit';
+import { UnlocksScreen } from '@/components/economy/unlocks-screen';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useCoachMark } from '@/hooks/use-coach-mark';
 import { useGatedInterval } from '@/hooks/use-motion-active';
@@ -75,7 +77,12 @@ function rotatesInLabel(now: number): string {
 // Four sections, top → bottom: the Pass hero, the Featured direct-buy row, the six loot boxes, and
 // ember packs. Everything except the ember packs works today on EARNED embers.
 
+// Economy v2 (§10, 0310): the shop is retired; /shop is the Unlocks surface instead.
 export default function ShopScreen() {
+  return ECONOMY_V2_ENABLED ? <UnlocksScreen /> : <ShopScreenLive />;
+}
+
+function ShopScreenLive() {
   const shopCoachRef = useCoachMark('shop');
   const router = useRouter();
   const { embers, pass, ownedKeys, loading } = useInventory();

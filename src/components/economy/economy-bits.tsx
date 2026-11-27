@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 
 import { EmberIcon } from '@/components/economy/ember-icon';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { RARITY_COLOR, RARITY_LABEL, type Rarity } from '@/lib/economy/rarity';
 
@@ -16,6 +17,8 @@ export function formatEmbers(n: number | null | undefined): string {
 
 /** The always-visible balance (mock 56/57/67 top-right). */
 export function EmberPill({ embers }: { embers: number | null | undefined }) {
+  // Economy v2: embers are no longer a currency you hold, so there is no balance to pin.
+  if (ECONOMY_V2_ENABLED) return null;
   return (
     <View style={styles.pill} accessibilityLabel={`${formatEmbers(embers)} embers`}>
       <EmberIcon size={14} />

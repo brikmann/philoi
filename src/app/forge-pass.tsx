@@ -19,6 +19,7 @@ import { useBreath } from '@/components/pass/pass-motion';
 import { Icon, IconText } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Fonts, Spacing } from '@/constants/theme';
 import { useInventory } from '@/hooks/use-inventory';
 import { useProductPrices } from '@/hooks/use-purchase';
@@ -491,7 +492,8 @@ export default function ForgePassScreen() {
       )}
 
       {/* ── the free path: the Flame Pass lane is locked behind one bar ── */}
-      {!ownsPremium ? (
+      {/* Economy v2 (§10): no paid pass. The track is earned flair; owned premium stays owned. */}
+      {!ownsPremium && !ECONOMY_V2_ENABLED ? (
         <View style={[styles.unlockWrap, { paddingBottom: Spacing.two }]}>
           <Pressable style={styles.unlock} onPress={onUnlock} accessibilityRole="button">
             <EmberBands />

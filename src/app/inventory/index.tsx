@@ -26,6 +26,7 @@ import { useInventory, type BoxStack, type OwnedItem } from '@/hooks/use-invento
 import { BOXES, type BoxKey } from '@/lib/economy/boxes';
 import { TYPE_FILTERS, itemsOfType, titleLabel, type ItemType } from '@/lib/economy/catalog';
 import { badgeLabel } from '@/lib/economy/badges';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { FORGE_LADDER, isForgeFuel } from '@/lib/economy/forge';
 import { useLoadout } from '@/lib/economy/loadout';
 import {
@@ -268,7 +269,7 @@ export default function InventoryScreen() {
             title={pinnedRarity ? `No ${rarityFilterLabel(pinnedRarity)} yet.` : 'Nothing here yet.'}
             body={
               pinnedRarity
-                ? `Nothing you own sits at this tier${filter === 'ALL' ? '' : ` under ${filter.toLowerCase()}s`} — pick another tier above, or forge your spares upward.`
+                ? `Nothing you own sits at this tier${filter === 'ALL' ? '' : ` under ${filter.toLowerCase()}s`} — pick another tier above${ECONOMY_V2_ENABLED ? '' : ', or forge your spares upward'}.`
                 : 'Win challenges, climb the Flame Pass, or open a box — everything you own lands here.'
             }
             action={<SpaceButton label="Open the Shop" onPress={() => router.push('/shop')} style={styles.emptyCta} />}
@@ -303,7 +304,7 @@ export default function InventoryScreen() {
 
             Counted rather than always shown, because "3 rares ready" is the whole pitch and an
             empty Forge has nothing to say. */}
-        {forgeReady.total > 0 ? (
+        {!ECONOMY_V2_ENABLED && forgeReady.total > 0 ? (
           <Pressable
             style={styles.forgeRow}
             onPress={() => router.push(forgeReady.best ? { pathname: '/forge', params: { rarity: forgeReady.best } } : '/forge')}

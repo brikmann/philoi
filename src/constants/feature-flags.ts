@@ -115,3 +115,17 @@ export const GOOGLE_CALENDAR_ENABLED = true;
 // iOS is unaffected — Family Controls is gated by the entitlement and the picker, not by this.
 export const FOCUS_NUDGE_ANDROID_ENABLED: boolean =
   Constants.expoConfig?.extra?.focusNudgeAndroid === true;
+
+// Economy v2 — the gacha is retired (philoi-v2-redesign/PHILOI_v2_DIRECTION.md §10, migration 0310).
+// On: no loot-box buying, no Forge, no salvage, no ember packs, no ember balance chips, no
+// direct-buy-with-embers. The Shop becomes "Unlocks" (earned flair + Philoi+); the paywall becomes
+// Philoi+. Owned cosmetics, unopened boxes and owned Flame Pass premium are untouched, and earned
+// crates (rank-ups, challenges, goals) still open — converting those is the follow-up.
+//
+// `__DEV__` for now: a Metro dev client sees v2, every release binary (preview / play-internal /
+// production) keeps the live economy. Turning it on for real is TWO switches, in this order:
+//   1. ship a build with this set to `true` (not an OTA — policy);
+//   2. update economy_config set value = 'true' where key = 'gacha_retired';  — the server guards,
+//      which also refuse the retired actions from every older binary still installed.
+// And pull the ember packs from the RevenueCat offering, or an old binary can still sell them.
+export const ECONOMY_V2_ENABLED: boolean = __DEV__;
