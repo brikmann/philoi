@@ -31,7 +31,7 @@ import type { FlameRamp } from '@/lib/economy/flame-ramp';
 
 import type { Loadout } from '@/lib/economy/loadout';
 
-import { useEquippedCosmetics, type CardTheme, type EquippedCosmetics, type FlareBehavior } from './equipped';
+import { resolveCosmetics, useEquippedCosmetics, type CardTheme, type EquippedCosmetics, type FlareBehavior } from './equipped';
 import { V2 } from './tokens';
 
 // ───────────────────────────── flame colour ─────────────────────────────
@@ -263,6 +263,39 @@ export function CardThemeBackdrop({ theme, radius = 18 }: { theme: CardTheme; ra
 export function EquippedCardBackdrop({ loadout, radius = 18 }: { loadout?: Loadout; radius?: number }) {
   const { cardTheme } = useEquippedCosmetics(loadout);
   return <CardThemeBackdrop theme={cardTheme} radius={radius} />;
+}
+
+/**
+ * Wear someone's cosmetics around an EXISTING avatar on a repeated surface (board rows, feed posts):
+ * the REDUCED flare (static ring + faint glow) behind it and a small flame pin in their flame colour.
+ * Resolves ONLY from the loadout it's handed — an author whose loadout hasn't loaded yet wears
+ * nothing, never the viewer's own cosmetics. The child keeps its own size, shape and tap target.
+ */
+export function WornRing({
+  loadout,
+  size,
+  badge = true,
+  children,
+}: {
+  loadout: Loadout | undefined;
+  size: number;
+  badge?: boolean;
+  children: ReactNode;
+}) {
+  if (!loadout) return <>{children}</>;
+  const c = resolveCosmetics(loadout);
+  const pin = Math.max(14, Math.round(size * 0.38));
+  return (
+    <View style={{ width: size, height: size }}>
+      <FlareAura behavior={c.flareBehavior} color={c.flareColor} size={size} intensity="reduced" />
+      {children}
+      {badge && loadout.flame ? (
+        <View pointerEvents="none" style={[styles.badgePin, { right: -pin * 0.18, bottom: -pin * 0.18 }]}>
+          <FlameBadge ramp={c.flameColor} size={pin} />
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 // ───────────────────────────── the stacked avatar ─────────────────────────────

@@ -11,6 +11,7 @@ import { FlameLogo } from '@/components/ui/flame-logo';
 import { V2, V2_EMBER_GRADIENT } from '@/components/v2/tokens';
 import { Fonts } from '@/constants/theme';
 import { useMetricCatalog, useMetricLeaderboard } from '@/hooks/use-metric-leaderboard';
+import { usePublicLoadouts } from '@/hooks/use-public-loadouts';
 import { usePresence } from '@/hooks/use-presence';
 import { fetchMyProgram } from '@/lib/api/house';
 import { rankVisibilityOf } from '@/lib/api/privacy';
@@ -167,6 +168,8 @@ export function BoardV2() {
     includeUnranked: true,
   });
   const presence = usePresence(rows.map((r) => r.user_id));
+  // Everyone's worn cosmetics, one batched read (FIX-J; your own row reads the live store).
+  const loadouts = usePublicLoadouts(rows.map((r) => r.user_id));
   const me = useMemo(() => rows.find((r) => r.is_me) ?? null, [rows]);
   const meIndex = rows.findIndex((r) => r.is_me);
   const scopeLabel = isPrivate ? 'Just you' : (SCOPES.find((s) => s.key === scope)?.label ?? '');
@@ -330,6 +333,7 @@ export function BoardV2() {
                 value={bigValue(item)}
                 unitLabel={caption}
                 presence={presence[item.user_id]}
+                loadout={loadouts[item.user_id]}
                 onPress={(r) => openProfile(r.user_id, r.is_me)}
               />
             )}

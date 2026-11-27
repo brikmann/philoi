@@ -6,12 +6,15 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AgoraVideoTile } from '@/components/agora/agora-video-tile';
 import { feedCardImage } from '@/components/home/home-feed';
+import { CardThemeBackdrop, WornRing } from '@/components/identity-v2/renderers';
+import { resolveCosmetics } from '@/components/identity-v2/equipped';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { Colors, Fonts } from '@/constants/theme';
 import { useAuth } from '@/lib/auth/auth-context';
 import { itemVideo } from '@/lib/api/agora-video';
 import { formatRelativeTime, formatSessionDuration } from '@/lib/format';
 import { shortSchoolName } from '@/lib/universities';
+import type { Loadout } from '@/lib/economy/loadout';
 import type { AgoraItem } from '@/types/database';
 
 // THE LOG'S CARDS (PHILOI_v2_DIRECTION §6 "Log"). Clean cards — NOT the polaroid/scrapbook texture,
@@ -45,9 +48,12 @@ type CardProps = {
   saved: boolean;
   onComment: (item: AgoraItem) => void;
   onToggleSave: (item: AgoraItem) => void;
+  /** The author's public loadout (usePublicLoadouts, batched by the list). Feed = a repeated
+   *  surface: reduced flare, flame pin, and their card theme behind the author row. */
+  loadout?: Loadout;
 };
 
-function Author({ item }: { item: AgoraItem }) {
+function Author({ item, loadout }: { item: AgoraItem; loadout?: Loadout }) {
   const router = useRouter();
   const { session } = useAuth();
   const place = placeChip(item);
@@ -59,19 +65,28 @@ function Author({ item }: { item: AgoraItem }) {
       : router.push({ pathname: '/friend-profile', params: { userId: item.user_id } });
   return (
     <View style={styles.author}>
+      {/* EquippedCardBackdrop for a post: the author's card theme, faint, behind their row. The
+          starter card stays the plain card surface. */}
+      {loadout?.card && loadout.card.id !== 'card-base-hearth' ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.authorCard]}>
+          <CardThemeBackdrop theme={resolveCosmetics(loadout).cardTheme} radius={0} />
+        </View>
+      ) : null}
       <Pressable
         style={styles.authorTap}
         onPress={openAuthor}
         hitSlop={4}
         accessibilityRole="link"
         accessibilityLabel={`${item.display_name}'s profile`}>
-        {item.avatar_url ? (
-          <Image source={{ uri: item.avatar_url }} style={styles.avatar} contentFit="cover" />
-        ) : (
-          <View style={[styles.avatar, styles.avatarEmpty]}>
-            <Text style={styles.avatarText}>{(item.display_name || '?').slice(0, 1).toUpperCase()}</Text>
-          </View>
-        )}
+        <WornRing loadout={loadout} size={32}>
+          {item.avatar_url ? (
+            <Image source={{ uri: item.avatar_url }} style={styles.avatar} contentFit="cover" />
+          ) : (
+            <View style={[styles.avatar, styles.avatarEmpty]}>
+              <Text style={styles.avatarText}>{(item.display_name || '?').slice(0, 1).toUpperCase()}</Text>
+            </View>
+          )}
+        </WornRing>
         <View style={styles.authorText}>
           <Text style={styles.name} numberOfLines={1}>
             {item.display_name}
@@ -125,7 +140,7 @@ export const LogPostCard = memo(function LogPostCard(props: CardProps) {
 
   return (
     <View style={styles.card}>
-      <Author item={item} />
+      <Author item={item} loadout={props.loadout} />
       {video ? (
         <AgoraVideoTile postId={item.id} video={video} />
       ) : img ? (
@@ -199,6 +214,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.spaceLine,
   },
   author: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
+  authorCard: { opacity: 0.45 },
   authorTap: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1 },
   avatar: { width: 32, height: 32, borderRadius: 16 },
   avatarEmpty: { backgroundColor: Colors.spacePanel2, alignItems: 'center', justifyContent: 'center' },

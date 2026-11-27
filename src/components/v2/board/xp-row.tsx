@@ -1,7 +1,9 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { WornRing } from '@/components/identity-v2/renderers';
 import { V2 } from '@/components/v2/tokens';
 import { Fonts } from '@/constants/theme';
+import type { Loadout } from '@/lib/economy/loadout';
 import type { PresenceRow } from '@/types/database';
 import type { MetricLeaderboardRow } from '@/types/house';
 
@@ -19,6 +21,7 @@ export function XpRow({
   value,
   unitLabel,
   presence,
+  loadout,
   onPress,
 }: {
   row: MetricLeaderboardRow;
@@ -27,6 +30,8 @@ export function XpRow({
   /** Small caption under the number ("XP", "LAST 30 DAYS"). */
   unitLabel?: string | null;
   presence?: PresenceRow;
+  /** Their public loadout — board rows are a repeated surface, so the flare is REDUCED (FIX-J). */
+  loadout?: Loadout;
   onPress: (row: MetricLeaderboardRow) => void;
 }) {
   const podium = row.rank != null && row.rank <= 3 ? PODIUM[row.rank - 1] : null;
@@ -40,7 +45,9 @@ export function XpRow({
       accessibilityLabel={`${row.rank != null ? `Number ${row.rank}, ` : ''}${row.display_name}, ${value}${unitLabel ? ` ${unitLabel}` : ''}. Open profile`}
       style={({ pressed }) => [styles.row, row.is_me && styles.me, pressed && styles.pressed]}>
       <Text style={[styles.rank, podium ? { color: podium } : null]}>{row.rank ?? '–'}</Text>
-      <PersonAvatar uri={row.avatar_url} name={row.display_name} size={40} ring={live ? V2.ember : podium} />
+      <WornRing loadout={loadout} size={40}>
+        <PersonAvatar uri={row.avatar_url} name={row.display_name} size={40} ring={live ? V2.ember : podium} />
+      </WornRing>
       <View style={styles.who}>
         <Text style={styles.name} numberOfLines={1}>
           {row.is_me ? 'You' : row.display_name}

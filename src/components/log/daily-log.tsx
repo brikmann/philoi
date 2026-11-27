@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { AgoraCommentsSheet } from '@/components/agora/agora-comments-sheet';
+import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
 import { AfterglowSection } from '@/components/log/afterglow-section';
 import { LiveRail } from '@/components/log/live-rail';
 import { logKindOf, LogPostCard, StudyMoment } from '@/components/log/log-post-card';
@@ -96,6 +97,10 @@ export function DailyLog() {
 
   // The cursor pages off the server's order, so `items` stays chronological; only the view reorders.
   const shown = useMemo(() => leadWithMedia(items ?? []), [items]);
+  // One batched read of every author's public loadout (FIX-J: flare/flame/card on feed posts).
+  const authorIds = useMemo(() => (items ?? []).map((i) => i.user_id), [items]);
+  const loadouts = usePublicLoadouts(authorIds);
+  useRefreshPublicLoadoutsOnFocus(authorIds);
 
   const onToggleSave = useCallback((item: AgoraItem) => toggle(logItemKey(item)), [toggle]);
   const onComment = useCallback((item: AgoraItem) => setCommenting(item), []);
@@ -117,7 +122,7 @@ export function DailyLog() {
           </View>
         }
         renderItem={({ item }) => {
-          const props = { item, saved: isSaved(logItemKey(item)), onComment, onToggleSave };
+          const props = { item, saved: isSaved(logItemKey(item)), onComment, onToggleSave, loadout: loadouts[item.user_id] };
           return logKindOf(item) === 'moment' ? <StudyMoment {...props} /> : <LogPostCard {...props} />;
         }}
         ListEmptyComponent={
