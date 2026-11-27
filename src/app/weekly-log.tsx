@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
@@ -8,6 +8,7 @@ import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Stop } from 'r
 import { FLAME_PATH, FLAME_VIEWBOX } from '@/components/ui/flame-logo';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Colors, EMBER_GRADIENT, Fonts } from '@/constants/theme';
+import { getWeeklyLog, type WeeklyLog } from '@/lib/api/weekly-log';
 
 // ── WEEKLY LOG REVEAL (PHILOI_v2_DIRECTION §6) ──
 //
@@ -16,29 +17,21 @@ import { Colors, EMBER_GRADIENT, Fonts } from '@/constants/theme';
 // teaser (weekend nights only). Net-new, additive; the aggregate numbers are stubbed here with a
 // TODO for the real query so the screen ships without a backend or migration.
 
-type WeeklyLog = {
-  weekRange: string;
-  moments: number;
-  photos: number;
-  gymHours: number;
-  studyHours: number;
-  otherHours: number;
-  topClub: { name: string; hours: number };
-  afterglowMoments: number;
+// Real numbers since 0311: get_campus_week_log, counts only and k-anonymity thresholded. A null
+// is "too few people to show", never zero, so it renders as "quiet" rather than a fake 0.
+const EMPTY: WeeklyLog = {
+  weekRange: '',
+  quiet: true,
+  moments: null,
+  photos: null,
+  gymHours: null,
+  studyHours: null,
+  otherHours: null,
+  topClub: null,
+  afterglowMoments: null,
 };
 
-// TODO (production): replace with an aggregate query over the campus's week (counts only — never
-// individual rows), thresholded so small cohorts never expose anyone. Keep this shape.
-const STUB: WeeklyLog = {
-  weekRange: 'Nov 17 – 23 · Wilfrid Laurier',
-  moments: 126,
-  photos: 1240,
-  gymHours: 918,
-  studyHours: 2106,
-  otherHours: 540,
-  topClub: { name: 'Laurier Run Club', hours: 214 },
-  afterglowMoments: 48,
-};
+const shown = (v: number | null, n: number, suffix = ''): string => (v === null ? 'quiet' : `${n.toLocaleString()}${suffix}`);
 
 function useCountUp(to: number, duration = 1300, delay = 300): number {
   const [value, setValue] = useState(0);
@@ -64,14 +57,26 @@ function useCountUp(to: number, duration = 1300, delay = 300): number {
 
 export default function WeeklyLogScreen() {
   const router = useRouter();
-  const data = STUB;
+  const [data, setData] = useState<WeeklyLog>(EMPTY);
+  useEffect(() => {
+    let cancelled = false;
+    getWeeklyLog()
+      .then((log) => {
+        if (!cancelled && log) setData(log);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const photos = useCountUp(data.photos);
-  const gym = useCountUp(data.gymHours);
-  const study = useCountUp(data.studyHours);
-  const other = useCountUp(data.otherHours);
+  const photos = useCountUp(data.photos ?? 0);
+  const gym = useCountUp(data.gymHours ?? 0);
+  const study = useCountUp(data.studyHours ?? 0);
+  const other = useCountUp(data.otherHours ?? 0);
 
-  const flick = useRef(new Animated.Value(0)).current;
+  // useState, not useRef(...).current: a ref read during render trips the React Compiler lint.
+  const [flick] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
@@ -120,26 +125,37 @@ export default function WeeklyLogScreen() {
               <Path d={FLAME_PATH} fill="url(#wlFlame)" />
             </Svg>
           </Animated.View>
-          <Text style={styles.sceneCap}>126 moments, tossed on the fire this week</Text>
+          <Text style={styles.sceneCap}>
+            {data.quiet || data.moments === null
+              ? 'A quiet week on the fire so far'
+              : `${data.moments.toLocaleString()} moments, tossed on the fire this week`}
+          </Text>
         </View>
 
         {/* stat grid */}
         <View style={styles.grid}>
-          <Stat icon="camera" value={photos.toLocaleString()} label="photos shared" />
-          <Stat icon="barbell" value={`${gym.toLocaleString()} h`} label="hours at the gym" />
-          <Stat icon="book" value={`${study.toLocaleString()} h`} label="hours studying" />
-          <Stat icon="sparkles" value={`${other.toLocaleString()} h`} label="everything else" />
+          <Stat icon="camera" value={shown(data.photos, photos)} label="photos shared" />
+          <Stat icon="barbell" value={shown(data.gymHours, gym, ' h')} label="hours at the gym" />
+          <Stat icon="book" value={shown(data.studyHours, study, ' h')} label="hours studying" />
+          <Stat icon="sparkles" value={shown(data.otherHours, other, ' h')} label="everything else" />
         </View>
 
         {/* most active club */}
         <View style={styles.clubRow}>
           <View style={styles.crest}>
-            <Text style={styles.crestText}>RC</Text>
+            <Text style={styles.crestText}>
+              {(data.topClub?.name ?? '')
+                .split(' ')
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((w) => w[0]?.toUpperCase())
+                .join('') || '·'}
+            </Text>
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.clubKicker}>Most active club this week</Text>
             <Text style={styles.clubName}>
-              {data.topClub.name} · {data.topClub.hours} hrs logged
+              {data.topClub ? `${data.topClub.name} · ${data.topClub.hours} hrs logged` : 'Not enough club activity to call it yet'}
             </Text>
           </View>
         </View>
@@ -151,7 +167,7 @@ export default function WeeklyLogScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.agKicker}>Afterglow</Text>
-            <Text style={styles.agValue}>{data.afterglowMoments} nightlife moments</Text>
+            <Text style={styles.agValue}>{data.afterglowMoments === null ? 'Quiet so far' : `${data.afterglowMoments} nightlife moments`}</Text>
           </View>
           <Text style={styles.agLock}>Fri–Sun{'\n'}8pm – 4am</Text>
         </View>

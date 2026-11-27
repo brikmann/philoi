@@ -2,9 +2,15 @@
 //
 // "This is who you are, and the community you're part of." On university select we show a lore
 // screen themed in the school's own brand colours, with its mascot, heritage and the student-voice
-// "known for". In production this is generated per school by the Anthropic API and CACHED (one
-// canonical object per campus, editable by students over time) — see TODO below. For now this
-// module returns a small built-in table so the screen works offline with no backend or migration.
+// "known for". Since 0311 this is generated per school by the Anthropic API (the campus-lore edge
+// function) and CACHED: one canonical campus_lore row per school, which every student at that
+// school sees. Students suggest edits through campus_lore_suggestions; a human applies them.
+//
+// Read path: the cached row straight off campus_lore (RLS: any signed-in user can read) → on a miss,
+// the edge function (generates, validates, caches) → on any failure, generic lore themed in
+// Philoi's own colours, so the screen never breaks. The function's shape is unchanged.
+
+import { supabase } from '@/lib/supabase';
 
 export type CampusLore = {
   school: string;
@@ -20,27 +26,6 @@ export type CampusLore = {
   heritage: string;
   /** Student-voice culture lines — what the place is actually known for. */
   knownFor: string[];
-};
-
-// Built-in lore. Keyed by a normalized school name. Facts for Laurier verified Nov 2026.
-const BUILT_IN: Record<string, CampusLore> = {
-  'wilfrid laurier university': {
-    school: 'Wilfrid Laurier University',
-    mascot: 'Golden Hawk',
-    colors: { primary: '#6a2fa0', secondary: '#ffd166' },
-    founded: 1911,
-    location: 'Waterloo, Ontario',
-    namesake: "Sir Wilfrid Laurier, Canada's 7th prime minister",
-    heritage:
-      'Laurier began in 1911 as the Evangelical Lutheran Seminary of Canada, grew through Waterloo College and Waterloo Lutheran University, and in 1973 took the name of Sir Wilfrid Laurier. A century on it is one of the country’s most spirited mid-size universities — home to the Lazaridis School of Business and a nationally respected Faculty of Music.',
-    knownFor: [
-      'Laurier Love — maybe the loudest school spirit in the country.',
-      'Purple-and-gold game days and a Homecoming that takes over the city.',
-      'Ezra Ave — the street that becomes a sea of purple on the big weekends.',
-      'Business & finance energy pouring out of Lazaridis.',
-      'Tight-knit campus — nights at the Turret, pints at Wilf’s, everyone knows everyone.',
-    ],
-  },
 };
 
 // A safe, generic default for any school we do not yet have lore for — themed in Philoi's own
@@ -62,19 +47,48 @@ function normalize(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+function isLore(v: unknown): v is CampusLore {
+  if (!v || typeof v !== 'object') return false;
+  const l = v as Partial<CampusLore>;
+  return (
+    typeof l.school === 'string' &&
+    typeof l.mascot === 'string' &&
+    typeof l.heritage === 'string' &&
+    typeof l.colors?.primary === 'string' &&
+    typeof l.colors?.secondary === 'string' &&
+    Array.isArray(l.knownFor)
+  );
+}
+
 /**
- * Get the lore object for a school.
- *
- * TODO (production): replace the built-in lookup with a cached API call —
- *   1. On first request for a school, call the Anthropic API with the school name to generate a
- *      CampusLore object (mascot, brand colours, heritage grounded in the official site, knownFor).
- *   2. Cache it server-side (one canonical row per campus) so every student sees the same lore.
- *   3. Allow student-suggested edits so it stays true to the culture.
- * Keep this function's shape (async, returns CampusLore) so the screen does not change.
+ * Get the lore object for a school: cached → generated → generic. Never throws.
  */
 export async function getCampusLore(school: string | null | undefined): Promise<CampusLore> {
   const name = (school ?? '').trim();
   if (!name) return genericLore('Your campus');
-  const hit = BUILT_IN[normalize(name)];
-  return hit ?? genericLore(name);
+  try {
+    // campus_lore (0311) isn't in the generated Database types until they're regenerated.
+    const { data: row } = await supabase
+      .from('campus_lore' as never)
+      .select('lore')
+      .eq('school_key', normalize(name))
+      .maybeSingle();
+    const cached = (row as { lore?: unknown } | null)?.lore;
+    if (isLore(cached)) return cached;
+
+    const { data, error } = await supabase.functions.invoke('campus-lore', { body: { school: name } });
+    const generated = (data as { lore?: unknown } | null)?.lore;
+    if (!error && isLore(generated)) return generated;
+  } catch {
+    // fall through to the generic lore
+  }
+  return genericLore(name);
+}
+
+/** A student's suggested correction to their school's lore. Reviewed by a human before it lands. */
+export async function suggestLoreEdit(school: string, field: keyof CampusLore, suggestion: string): Promise<void> {
+  const { error } = await supabase
+    .from('campus_lore_suggestions' as never)
+    .insert({ school_key: normalize(school), field, suggestion: suggestion.trim() } as never);
+  if (error) throw error;
 }
