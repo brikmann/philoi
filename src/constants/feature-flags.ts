@@ -115,3 +115,9 @@ export const GOOGLE_CALENDAR_ENABLED = true;
 // iOS is unaffected — Family Controls is gated by the entitlement and the picker, not by this.
 export const FOCUS_NUDGE_ANDROID_ENABLED: boolean =
   Constants.expoConfig?.extra?.focusNudgeAndroid === true;
+
+// PHILOI v2 (philoi-v2-redesign/PHILOI_v2_DIRECTION.md) — the campus-hub redesign, shipped dark.
+// Every v2 screen sits behind this; off, each route renders its existing production screen
+// unchanged. Set EXPO_PUBLIC_UI_V2=1 in .env (or the EAS profile) to see v2. Same definition as
+// P0's in the main tree — keep them identical so the merge is a no-op.
+export const UI_V2: boolean = process.env.EXPO_PUBLIC_UI_V2 === '1';
