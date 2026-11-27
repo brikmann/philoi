@@ -5,6 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { ActiveChallengeStrip } from '@/components/campfire/active-challenge-strip';
+import { ChatAttachSheet } from '@/components/v2/chat/attach-sheet';
+import { ChallengeProgressBanner } from '@/components/v2/chat/challenge-progress-banner';
+import { parseSharedLocation, sharedLocationBody, SharedLocationCard } from '@/components/v2/chat/shared-location';
+import type { AttachOption } from '@/components/v2/composer-blocks';
 import { CampfireFab, type CampfireFabAction } from '@/components/campfire/campfire-fab';
 import { ChallengeAcceptRow } from '@/components/campfire/challenge-accept-row';
 import { TeamMatchChatCard } from '@/components/campfire/team-match-chat-card';
@@ -127,9 +131,14 @@ type CircleTimelineProps = {
   members: CampfireMember[];
   /** Room under the composer for the OS home indicator. */
   bottomInset: number;
+  /**
+   * v2 (UI_V2 · agent 10): the pinned strip becomes the group-challenge progress banner, the ＋
+   * opens the full (+) attachment picker, and a shared live spot renders as a card. Absent = v1.
+   */
+  v2?: boolean;
 };
 
-export function CircleTimeline({ groupId, myUserId, members, bottomInset }: CircleTimelineProps) {
+export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = false }: CircleTimelineProps) {
   const router = useRouter();
   const { profile } = useAuth();
   const timeline = useCircleTimeline(groupId);
@@ -147,6 +156,7 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset }: Circ
   const [challenges, setChallenges] = useState<SocialChallenge[]>([]);
   const [busyChallengeId, setBusyChallengeId] = useState<string | null>(null);
   const [fabOpen, setFabOpen] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
   const [pingOpen, setPingOpen] = useState(false);
   const [lockInPickerOpen, setLockInPickerOpen] = useState(false);
   /** D3 · which post's photos are open full-screen and on which one, or null. A whole set rather
@@ -423,6 +433,45 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset }: Circ
     });
     if (result.canceled || result.assets.length === 0) return;
     setPendingPhotos((current) => [...current, ...result.assets.map((a) => a.uri)].slice(0, MAX_PHOTOS_PER_MESSAGE));
+  }
+
+  /** v2 · Camera — stages into the same roll as the library pick, so Send still owns the upload. */
+  async function takePhoto() {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Camera access needed', 'Philoi needs camera access to take a photo.');
+      return;
+    }
+    if (pendingPhotos.length >= MAX_PHOTOS_PER_MESSAGE) {
+      Alert.alert(`That's ${MAX_PHOTOS_PER_MESSAGE} photos`, 'Send these first, then start another post.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 });
+    if (result.canceled || !result.assets[0]) return;
+    const uri = result.assets[0].uri;
+    setPendingPhotos((current) => [...current, uri].slice(0, MAX_PHOTOS_PER_MESSAGE));
+  }
+
+  /** v2 · Location — a real text send of the venue's name (see shared-location.tsx). */
+  async function shareSpot(placeName: string) {
+    try {
+      await sendMessage(groupId, myUserId, sharedLocationBody(placeName));
+      timeline.chat.refetch();
+    } catch (e) {
+      Alert.alert('Could not share that spot', getErrorMessage(e, 'Try again.'));
+      throw e;
+    }
+  }
+
+  // The campfire's messages table carries photos, a lock-in and a challenge card, nothing else:
+  // video and files are 0284's DM/forest kinds, and no chat has cheer/poll/gif/voice/afterglow yet.
+  const v2Disabled: AttachOption[] = ['video', 'file', 'cheer', 'poll', 'gif', 'voice', 'afterglow'];
+
+  function pickV2(key: Exclude<AttachOption, 'location'>) {
+    if (key === 'camera') void takePhoto();
+    else if (key === 'photos') void pickPhotos();
+    else if (key === 'from_log') setLockInPickerOpen(true);
+    else if (key === 'challenge') handleFabAction('challenge');
   }
 
   /** D2 · remove one staged photo before it is ever uploaded. */
@@ -711,7 +760,9 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset }: Circ
               />
             )}
 
-            {message.attach_kind !== 'challenge' && body.length > 0 && (
+            {v2 && !message.attach_kind && parseSharedLocation(body) ? (
+              <SharedLocationCard placeName={parseSharedLocation(body) ?? ''} own={isOwn} />
+            ) : message.attach_kind !== 'challenge' && body.length > 0 && (
               <Text style={[styles.body, isOwn && styles.bodyOwn]}>
                 {pieces.map((piece, i) =>
                   piece.mention ? (
@@ -800,7 +851,11 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset }: Circ
           by roster (get_circle_active_challenges, 0163), which is the only reason a late joiner
           sees anything here at all: they are deliberately not on the roster yet, and the Join on
           this row is how they get on it. */}
-      <ActiveChallengeStrip groupId={groupId} onJoined={loadChallenges} />
+      {v2 ? (
+        <ChallengeProgressBanner groupId={groupId} onJoined={loadChallenges} />
+      ) : (
+        <ActiveChallengeStrip groupId={groupId} onJoined={loadChallenges} />
+      )}
 
       <FlatList
         ref={listRef}
@@ -849,12 +904,33 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset }: Circ
       {/* First visit to a campfire — the tour's own line for this screen was "See the ＋ in the
           corner? Tap it", and this is that line on the real ＋. */}
       <CampfireFab
-        open={fabOpen}
-        onToggle={() => setFabOpen((v) => !v)}
+        open={v2 ? false : fabOpen}
+        onToggle={v2 ? () => setAttachOpen(true) : () => setFabOpen((v) => !v)}
         onAction={handleFabAction}
         bottom={composerHeight}
         anchorRef={fabCoachRef}
       />
+      {v2 ? (
+        <ChatAttachSheet
+          visible={attachOpen}
+          onClose={() => setAttachOpen(false)}
+          onPick={pickV2}
+          onShareLocation={(place) => shareSpot(place.name)}
+          disabled={v2Disabled}
+          extras={
+            <Pressable
+              onPress={() => {
+                setAttachOpen(false);
+                setPingOpen(true);
+              }}
+              style={styles.v2Extra}
+              accessibilityRole="button"
+              accessibilityLabel="Ping a member">
+              <Text style={styles.v2ExtraText}>Ping a member</Text>
+            </Pressable>
+          }
+        />
+      ) : null}
 
       {CHAT_ENABLED && (
         <View style={[styles.composer, { paddingBottom: Spacing.two + bottomInset }]}>
@@ -1191,6 +1267,17 @@ function SharedLockIn({ checkInId, onReactionChanged }: { checkInId: string; onR
 }
 
 const styles = StyleSheet.create({
+  // v2 · the "Ping a member" extra under the (+) grid.
+  v2Extra: {
+    paddingHorizontal: 14,
+    height: 36,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#2E2348',
+    backgroundColor: 'rgba(26,18,48,0.5)',
+    justifyContent: 'center',
+  },
+  v2ExtraText: { color: '#f4f0ff', fontSize: 13, fontWeight: '700' },
   // Transparent throughout — group/[groupId]/index.tsx paints the animated banner as an
   // absolutely-filled sibling BEHIND this, so an opaque fill here is a lid over it. That is what
   // made the banner stop at the header before: the feed was painting the ground the banner was

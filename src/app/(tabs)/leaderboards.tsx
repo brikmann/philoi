@@ -17,9 +17,11 @@ import { LeaderboardList } from '@/components/leaderboard-list';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { PrivateClimb } from '@/components/private-climb';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { BoardV2 } from '@/components/v2/board/board-v2';
 import { usePresence } from '@/hooks/use-presence';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import { UI_V2 } from '@/constants/feature-flags';
 import { useMetricCatalog, useMetricLeaderboard } from '@/hooks/use-metric-leaderboard';
 import { fetchMyProgram } from '@/lib/api/house';
 import { rankVisibilityOf } from '@/lib/api/privacy';
@@ -76,7 +78,12 @@ const LINKED_SCOPE: Record<string, MetricScope> = {
   friends: 'friends',
 };
 
+// v2 (08 · Board): XP-first Board behind UI_V2. The v1 Standings body below is unchanged.
 export default function LeaderboardTab() {
+  return UI_V2 ? <BoardV2 /> : <LeaderboardTabV1 />;
+}
+
+function LeaderboardTabV1() {
   const router = useRouter();
   const { profile } = useAuth();
   // The viewer's own visibility dial, honoured exactly as the old board did: private sees only their

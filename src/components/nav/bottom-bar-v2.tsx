@@ -16,8 +16,8 @@ import { Colors, Fonts } from '@/constants/theme';
 export type V2TabKey = 'log' | 'map' | 'board' | 'chat';
 export type V2SlotKey = V2TabKey | 'compose';
 
-/** The composer the center + opens. `/agora/compose` until 07's `/compose` lands. */
-export const V2_COMPOSE_HREF = '/agora/compose';
+/** The composer the center + opens: the v2 composer (07). */
+export const V2_COMPOSE_HREF = '/compose';
 
 export const V2_SLOTS: { key: V2SlotKey; href: string; label: string; glyph: NavGlyphName; center?: boolean }[] = [
   { key: 'log', href: '/', label: 'Log', glyph: 'flame' },

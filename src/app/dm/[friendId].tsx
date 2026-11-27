@@ -23,6 +23,10 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Screen } from '@/components/ui/screen';
 import { SpaceIconButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { PresenceDot, PresenceText } from '@/components/v2/chat/presence-dot';
+import { parseSharedLocation, SharedLocationCard } from '@/components/v2/chat/shared-location';
+import { presenceLine, useChatPresence } from '@/components/v2/chat/use-chat-presence';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useChatSupport, useRoomMute } from '@/hooks/use-chat-support';
 import { useDmThread } from '@/hooks/use-dm-thread';
@@ -201,6 +205,13 @@ export default function DmThreadScreen() {
   useRefreshPublicLoadoutsOnFocus(participants);
   const friendLoadout = friendId ? (loadouts[friendId] ?? {}) : {};
 
+  // v2 (agent 10) · the presence header: locked in / on campus at <venue> / online / active ago.
+  // get_presence (0245) + friends_on_map (0308), one batched read, refreshed while focused. Off
+  // under v1: an empty id list makes the hook a no-op.
+  const presenceMap = useChatPresence(UI_V2 && friendId ? [friendId] : []);
+  const friendPresence = friendId ? presenceMap.get(friendId) : undefined;
+  const friendPresenceLine = presenceLine(friendPresence, formatRelativeTime);
+
   return (
     // 🐛 THE COMPOSER SAT HALFWAY UP THE SCREEN. This screen used to roll its own SafeAreaView +
     // KeyboardAvoidingView, with a hardcoded iOS keyboardVerticalOffset of 90 — for a native
@@ -222,18 +233,24 @@ export default function DmThreadScreen() {
           style={styles.who}
           onPress={() => friendId && router.push({ pathname: '/friend-profile', params: { userId: friendId } })}
           accessibilityLabel={`Open ${name}'s profile`}>
-          <CosmeticAvatar
-            userId={friendId}
-            name={name}
-            avatarUrl={friend?.avatar_url}
-            loadout={friendLoadout}
-            size={32}
-            motion="reduced"
-          />
+          <View>
+            <CosmeticAvatar
+              userId={friendId}
+              name={name}
+              avatarUrl={friend?.avatar_url}
+              loadout={friendLoadout}
+              size={32}
+              motion="reduced"
+            />
+            {UI_V2 ? <PresenceDot presence={friendPresence} size={11} style={styles.v2Dot} /> : null}
+          </View>
           <View style={styles.whoText}>
             <Text style={styles.name} numberOfLines={1}>
               {name}
             </Text>
+            {UI_V2 && friendPresenceLine ? (
+              <PresenceText line={friendPresenceLine} presence={friendPresence} />
+            ) : null}
             {/* Their Title sits where the campfire's member/heat line sits — the one line under the
                 name that says who you are looking at. It falls back to the handle when nothing is
                 equipped, rather than leaving the row a name and a gap. */}
@@ -293,7 +310,8 @@ export default function DmThreadScreen() {
                   const kind = item.kind as string;
                   const attachments = Array.isArray(item.attachments) ? item.attachments : [];
                   if (kind !== 'text' && !(kind === 'media' && attachments.length > 0)) return null;
-                  const hasText = Boolean(item.body?.trim());
+                  const sharedPlace = UI_V2 && attachments.length === 0 ? parseSharedLocation(item.body) : null;
+                  const hasText = Boolean(item.body?.trim()) && !sharedPlace;
                   const isOwn = item.sender_id === myUserId;
                   // The joined author, with the header profile as the fallback: a row fetched
                   // before `friend` landed still has its own `profiles`, and `friend` still covers
@@ -324,6 +342,12 @@ export default function DmThreadScreen() {
                           <View style={styles.senderLine}>
                             <PublicTitle loadout={loadouts[item.sender_id] ?? {}} compact />
                           </View>
+                        ) : null}
+                        {sharedPlace ? (
+                          <Pressable onLongPress={() => handleMore(item)} style={isOwn && styles.attachmentsOwn}>
+                            <SharedLocationCard placeName={sharedPlace} own={isOwn} />
+                            <Text style={styles.time}>{formatRelativeTime(item.created_at)}</Text>
+                          </Pressable>
                         ) : null}
                         {hasText ? (
                         <Pressable
@@ -384,7 +408,11 @@ export default function DmThreadScreen() {
               // refetch here means the bubble lands even if the socket is asleep — which on a cold
               // Android resume it often is.
               onSent={thread.refetch}
+              // v2 · the (+) is the full attachment picker, and Challenge is one of its tiles, so
+              // the separate challenge "+" beside the field stands down.
+              v2={UI_V2 ? { onChallenge: friendId ? handleChallenge : undefined } : undefined}
               leading={
+                UI_V2 ? undefined : (
                 // The campfire's "+" next to the composer, here a straight line to a 1:1 duel with
                 // this friend — the same params friend-profile's Challenge button sends, so it is
                 // the one challenge flow, not a fork of it.
@@ -397,6 +425,7 @@ export default function DmThreadScreen() {
                   style={[styles.send, styles.plus]}>
                   <UiGlyph name="add" size={18} color={Colors.ink} />
                 </Pressable>
+                )
               }
             />
           </>
@@ -458,6 +487,7 @@ const styles = StyleSheet.create({
   whoText: {
     flex: 1,
   },
+  v2Dot: { position: 'absolute', right: -2, bottom: -2 },
   name: {
     fontFamily: Fonts.black,
     fontSize: 17,

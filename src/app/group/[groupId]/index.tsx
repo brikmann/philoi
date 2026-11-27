@@ -13,6 +13,8 @@ import { Icon } from '@/components/ui/icon';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { Screen } from '@/components/ui/screen';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { CampfireIdentityV2 } from '@/components/v2/chat/campfire-identity-v2';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useCampfireStats } from '@/hooks/use-campfire-stats';
 import { useChatSupport, useMarkRoomReadWhileFocused } from '@/hooks/use-chat-support';
@@ -248,6 +250,19 @@ export default function GroupScreen() {
           onPress={() => router.back()}
           accessibilityRole="button"
           accessibilityLabel="Back to your campfires">
+          {UI_V2 ? (
+            // v2 (agent 10) · the fire-crest header: crest in the fire's flame colour, member
+            // avatars, and who is locked in / on campus right now.
+            <CampfireIdentityV2
+              name={group?.name ?? '…'}
+              emoji={group?.emoji}
+              flame={ramp.mid}
+              members={members}
+              memberCount={memberCount}
+              isOwner={isOwner}
+            />
+          ) : (
+          <>
           <View style={styles.fireTile}>
             <TileHalo colour={ramp.mid} />
             <View style={[styles.fireEmoji, { borderColor: ramp.mid }]}>
@@ -273,6 +288,8 @@ export default function GroupScreen() {
               </Text>
             </View>
           </View>
+          </>
+          )}
         </Pressable>
 
         <View style={styles.topActions}>
@@ -313,6 +330,7 @@ export default function GroupScreen() {
           myUserId={session.user.id}
           members={members}
           bottomInset={insets.bottom}
+          v2={UI_V2}
         />
       )}
 

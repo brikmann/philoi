@@ -1,0 +1,380 @@
+import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import { Image } from 'expo-image';
+import { Stack, useRouter } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { AfterglowToggle } from '@/components/log/afterglow-toggle';
+import { MatchAvatar } from '@/components/matchmaking/match-avatar';
+import { AudienceSelector, PlacePicker, useLivePlaces, V2Section } from '@/components/v2/composer-blocks';
+import { V2 } from '@/components/v2/tokens';
+import { createAgoraPost } from '@/lib/api/agora';
+import { setAgoraPostMeta } from '@/lib/api/agora-meta';
+import {
+  AGORA_VIDEO_MAX_SECONDS,
+  AgoraVideoLimitError,
+  prepareAgoraVideo,
+  uploadAgoraVideo,
+  type PreparedAgoraVideo,
+} from '@/lib/api/agora-video';
+import { fetchMyFriends, type Friend } from '@/lib/api/friends';
+import { fetchMyPresence } from '@/lib/api/presence';
+import { useAuth } from '@/lib/auth/auth-context';
+import { getErrorMessage } from '@/lib/errors';
+import type { AgoraAttachInput, AgoraVisibility } from '@/types/database';
+
+// THE v2 COMPOSER (P1 · 07): the center (+). Photo/video + caption, a campus-spot tag (live place
+// picker), tag friends, an audience dial (Friends / Close friends / Campus) and the time-gated
+// Afterglow switch. The building blocks (PlacePicker, AudienceSelector, useLivePlaces) live in
+// components/v2/composer-blocks.tsx and are shared with the chat (+) picker. Do not fork them here.
+//
+// Posting is the same create_agora_post every composer uses (photo upload, R2 video upload, the
+// attachment list), then set_agora_post_meta (0308) stamps the spot + Afterglow. That second call
+// re-checks the Afterglow window server-side; if it refuses, the post still stands, untagged, and
+// we say so rather than pretend.
+//
+// Tagging friends: agora_posts has no tag table yet, so a tag is written into the caption as
+// "— with Sam, Priya". That is visible text, never a hidden claim. Per-photo tag approval (direction
+// §7) arrives with a real tag table.
+//
+// The v1 composer (agora/compose.tsx, with lock-ins, achievements, anthems, links) is untouched.
+
+const MAX_BODY = 1000;
+
+export default function ComposeScreen() {
+  const router = useRouter();
+  const { session, profile } = useAuth();
+  const userId = session?.user.id ?? null;
+  const hasCampus = Boolean(profile?.university);
+
+  const [body, setBody] = useState('');
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [video, setVideo] = useState<PreparedAgoraVideo | null>(null);
+  const [preparing, setPreparing] = useState<number | null>(null);
+  const [uploading, setUploading] = useState<number | null>(null);
+  const [placeId, setPlaceId] = useState<string | null>(null);
+  const [placeTouched, setPlaceTouched] = useState(false);
+  const [audience, setAudience] = useState<AgoraVisibility>(hasCampus ? 'campus' : 'friends');
+  const [afterglow, setAfterglow] = useState(false);
+  const [friends, setFriends] = useState<Friend[]>([]);
+  const [tagged, setTagged] = useState<string[]>([]);
+  const [showTag, setShowTag] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [myPlaceId, setMyPlaceId] = useState<string | null>(null);
+
+  const { places, loading: placesLoading } = useLivePlaces(true);
+
+  // Pre-select where you're checked in (once, and only until you touch the picker yourself).
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    fetchMyPresence(userId)
+      .then((m) => {
+        if (alive) setMyPlaceId(m?.place_id ?? null);
+      })
+      .catch(() => {});
+    fetchMyFriends()
+      .then((f) => {
+        if (alive) setFriends(f);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+
+  const effectivePlace = placeTouched ? placeId : (placeId ?? myPlaceId);
+  const taggedNames = useMemo(
+    () => friends.filter((f) => tagged.includes(f.friend_id)).map((f) => f.display_name),
+    [friends, tagged]
+  );
+
+  const canPost = Boolean(body.trim() || photoUri || video) && !posting && preparing === null;
+
+  async function pickPhoto(from: 'camera' | 'library') {
+    const perm =
+      from === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert(from === 'camera' ? 'Camera access needed' : 'Photo access needed', 'Turn it on in Settings to add a photo.');
+      return;
+    }
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.85, allowsEditing: true };
+    const r = from === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    const a = r.canceled ? null : r.assets[0];
+    if (!a) return;
+    setVideo(null);
+    setPhotoUri(a.uri);
+  }
+
+  async function pickVideo(from: 'camera' | 'library') {
+    const perm =
+      from === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Access needed', 'Turn it on in Settings to add a video.');
+      return;
+    }
+    const opts: ImagePicker.ImagePickerOptions = {
+      mediaTypes: ['videos'],
+      videoMaxDuration: AGORA_VIDEO_MAX_SECONDS,
+      allowsEditing: Platform.OS === 'ios',
+    };
+    const r = from === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    const a = r.canceled ? null : r.assets[0];
+    if (!a) return;
+    setPhotoUri(null);
+    setVideo(null);
+    setPreparing(0);
+    try {
+      setVideo(await prepareAgoraVideo({ uri: a.uri, durationMs: a.duration }, setPreparing));
+    } catch (e) {
+      Alert.alert(e instanceof AgoraVideoLimitError ? 'Too long' : 'Could not add video', getErrorMessage(e, 'Try again in a moment.'));
+    } finally {
+      setPreparing(null);
+    }
+  }
+
+  function chooseMedia() {
+    Alert.alert('Add to your post', undefined, [
+      { text: 'Take photo', onPress: () => void pickPhoto('camera') },
+      { text: 'Photo library', onPress: () => void pickPhoto('library') },
+      { text: 'Record video', onPress: () => void pickVideo('camera') },
+      { text: 'Video library', onPress: () => void pickVideo('library') },
+    ]);
+  }
+
+  async function post() {
+    if (!userId || !canPost) return;
+    setPosting(true);
+    try {
+      const attachments: AgoraAttachInput[] = [];
+      if (video) {
+        setUploading(0);
+        const key = await uploadAgoraVideo(video, setUploading);
+        attachments.push({ kind: 'video', ref_id: null, key });
+      }
+      const withLine = taggedNames.length ? `\n— with ${taggedNames.join(', ')}` : '';
+      const text = `${body.trim()}${withLine}`.trim().slice(0, MAX_BODY);
+      const id = await createAgoraPost({ userId, body: text || null, photoUri, visibility: audience, attachments });
+      try {
+        await setAgoraPostMeta(id, { placeId: effectivePlace, afterglow });
+      } catch (e) {
+        Alert.alert('Posted', `Your post is up, but the tag didn’t stick: ${getErrorMessage(e, 'unknown error')}`);
+      }
+      router.back();
+    } catch (e) {
+      Alert.alert('Could not post', getErrorMessage(e, 'Try again in a moment.'));
+    } finally {
+      setPosting(false);
+      setUploading(null);
+    }
+  }
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      {/* Options set here, not in the root _layout, so this route stays self-contained. */}
+      <Stack.Screen options={{ headerShown: false, presentation: 'modal' }} />
+      <View style={styles.header}>
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Close">
+          <Ionicons name="close" size={24} color={V2.ink} />
+        </Pressable>
+        <Text style={styles.title}>New post</Text>
+        <Pressable
+          onPress={post}
+          disabled={!canPost}
+          accessibilityRole="button"
+          style={[styles.postBtn, !canPost && { opacity: 0.45 }]}>
+          {posting ? (
+            <ActivityIndicator color={V2.ctaInk} size="small" />
+          ) : (
+            <Text style={styles.postText}>Post</Text>
+          )}
+        </Pressable>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {/* media */}
+        <Pressable onPress={chooseMedia} style={styles.media} accessibilityRole="button" accessibilityLabel="Add photo or video">
+          {photoUri ? (
+            <Image source={{ uri: photoUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+          ) : video ? (
+            <Image source={{ uri: video.posterUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+          ) : null}
+          {preparing !== null ? (
+            <View style={styles.mediaOverlay}>
+              <ActivityIndicator color={V2.ink} />
+              <Text style={styles.mediaHint}>Preparing clip… {Math.round(preparing * 100)}%</Text>
+            </View>
+          ) : uploading !== null ? (
+            <View style={styles.mediaOverlay}>
+              <Text style={styles.mediaHint}>Uploading… {Math.round(uploading * 100)}%</Text>
+            </View>
+          ) : !photoUri && !video ? (
+            <View style={styles.mediaEmpty}>
+              <View style={styles.mediaIcons}>
+                <Ionicons name="camera" size={22} color={V2.ember2} />
+                <Ionicons name="videocam" size={22} color="#ff5fa2" />
+              </View>
+              <Text style={styles.mediaHint}>Photo or video · up to {AGORA_VIDEO_MAX_SECONDS}s</Text>
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => {
+                setPhotoUri(null);
+                setVideo(null);
+              }}
+              style={styles.removeMedia}
+              accessibilityLabel="Remove media">
+              <Ionicons name="close" size={16} color={V2.ink} />
+            </Pressable>
+          )}
+          {video && preparing === null && uploading === null ? (
+            <View style={styles.videoTag}>
+              <Ionicons name="play" size={11} color={V2.ink} />
+              <Text style={styles.videoTagText}>{Math.round(video.durationS)}s</Text>
+            </View>
+          ) : null}
+        </Pressable>
+
+        <TextInput
+          value={body}
+          onChangeText={setBody}
+          placeholder="What’s happening on campus?"
+          placeholderTextColor={V2.dim}
+          multiline
+          maxLength={MAX_BODY - 80}
+          style={styles.caption}
+        />
+
+        <V2Section>Campus spot</V2Section>
+        <PlacePicker
+          value={effectivePlace}
+          places={places}
+          loading={placesLoading}
+          onChange={(id) => {
+            setPlaceTouched(true);
+            setPlaceId(id);
+          }}
+        />
+
+        <V2Section right={<Text style={styles.sectionAction}>{tagged.length ? `${tagged.length} tagged` : ''}</Text>}>
+          Tag friends
+        </V2Section>
+        <Pressable onPress={() => setShowTag((s) => !s)} style={styles.tagRow} accessibilityRole="button">
+          <Ionicons name="pricetag" size={15} color={V2.legend} />
+          <Text style={styles.tagText} numberOfLines={1}>
+            {taggedNames.length ? `with ${taggedNames.join(', ')}` : 'Who’s in this?'}
+          </Text>
+          <Ionicons name={showTag ? 'chevron-up' : 'chevron-down'} size={16} color={V2.dim} />
+        </Pressable>
+        {showTag ? (
+          friends.length === 0 ? (
+            <Text style={styles.fine}>Add friends to tag them.</Text>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 8 }}>
+              {friends.map((f) => {
+                const on = tagged.includes(f.friend_id);
+                return (
+                  <Pressable
+                    key={f.friend_id}
+                    onPress={() => setTagged((t) => (on ? t.filter((x) => x !== f.friend_id) : [...t, f.friend_id]))}
+                    style={[styles.friend, on && { opacity: 1 }]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}>
+                    <View style={[styles.friendRing, on && { borderColor: V2.legend }]}>
+                      <MatchAvatar name={f.display_name} avatarUrl={f.avatar_url} size={40} />
+                    </View>
+                    <Text style={styles.friendName} numberOfLines={1}>
+                      {f.display_name.split(' ')[0]}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )
+        ) : null}
+
+        <V2Section>Audience</V2Section>
+        <AudienceSelector value={audience} onChange={setAudience} campusAvailable={hasCampus} />
+
+        <V2Section>Afterglow</V2Section>
+        <AfterglowToggle value={afterglow} onChange={setAfterglow} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: V2.bg },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: V2.line,
+  },
+  title: { color: V2.ink, fontSize: 16, fontWeight: '800' },
+  postBtn: { backgroundColor: V2.ember, borderRadius: 999, paddingHorizontal: 18, paddingVertical: 8, minWidth: 68, alignItems: 'center' },
+  postText: { color: V2.ctaInk, fontWeight: '800', fontSize: 14 },
+  body: { padding: 16, paddingBottom: 48 },
+  media: {
+    height: 220,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: V2.line,
+    borderStyle: 'dashed',
+    backgroundColor: V2.card,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mediaEmpty: { alignItems: 'center', gap: 8 },
+  mediaIcons: { flexDirection: 'row', gap: 14 },
+  mediaOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(5,3,12,0.55)', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  mediaHint: { color: V2.dim, fontSize: 12.5, fontWeight: '600' },
+  removeMedia: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(5,3,12,0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoTag: {
+    position: 'absolute',
+    left: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(5,3,12,0.7)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  videoTagText: { color: V2.ink, fontSize: 11, fontWeight: '700' },
+  caption: { color: V2.ink, fontSize: 16, minHeight: 72, marginTop: 14, textAlignVertical: 'top' },
+  sectionAction: { color: V2.legend, fontSize: 11.5, fontWeight: '700' },
+  tagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: V2.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: V2.line,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  tagText: { color: V2.ink, fontSize: 13.5, flex: 1 },
+  fine: { color: V2.dim, fontSize: 12, marginTop: 6 },
+  friend: { alignItems: 'center', width: 54, opacity: 0.75 },
+  friendRing: { borderWidth: 2, borderColor: 'transparent', borderRadius: 24, padding: 1 },
+  friendName: { color: V2.ink, fontSize: 11, marginTop: 4 },
+});

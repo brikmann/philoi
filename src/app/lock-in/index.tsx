@@ -50,7 +50,9 @@ import { SessionGlyph } from '@/components/ui/glyphs-session';
 import { Screen } from '@/components/ui/screen';
 import { SpaceButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { ImmersiveLockIn } from '@/components/v2/lockin/immersive-lockin';
 import { WorkoutLog } from '@/components/workout-log';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useActiveWorkout } from '@/hooks/use-active-workout';
 import { useCindy } from '@/hooks/use-cindy';
@@ -1216,6 +1218,53 @@ function LockInScreen() {
           onClose={() => setGalleryOpen(false)}
         />
 
+        {audioSheetOpen && <SessionAudioSheet visible onClose={() => setAudioSheetOpen(false)} />}
+        {cheersSheet}
+      </LockInScreenFrame>
+    );
+  }
+
+  // v2 · IMMERSIVE (agent 09), behind UI_V2. Same session, same handlers, same clock: the timer
+  // is `elapsedSeconds` from useElapsedSeconds(activeSession) above — ImmersiveLockIn has no clock
+  // of its own. Every sheet the base screen mounts is mounted here too, so camera/gallery/audio/
+  // cheers/Cindy all keep working. Gym keeps its own screen above (the workout log needs it).
+  if (UI_V2) {
+    return (
+      <LockInScreenFrame
+        backgroundColor={IMMERSIVE_BG}
+        style={styles.container}
+        padded={false}
+        overlay={<EquippedFlarePerimeter tier={flareTier} dampen={paused ? PAUSED_FLARE_DAMPEN : 1} />}>
+        <LockInCheerBannerView banner={cheerBanners[0]} onDone={dismissCheerBanner} />
+        <ImmersiveLockIn
+          elapsedSeconds={elapsedSeconds}
+          paused={paused}
+          busy={pauseBusy}
+          stopping={stopping}
+          sessionLabel={GOAL_TYPE_META[activeSession.goalType].label}
+          sessionDetail={activeSession.goalDetail}
+          circleName={activeSession.circleName}
+          keepAwake={Boolean(keepScreenAwake && lockInFocused && !paused)}
+          focusNudgeOn={focusNudgeOn}
+          userId={session?.user.id ?? null}
+          photoCount={photos.length}
+          onPauseToggle={handlePauseToggle}
+          onStop={handleStop}
+          onMinimize={() => router.replace('/')}
+          onCamera={() => {
+            if (photos.length < MAX_PHOTOS) takePhoto();
+            else setGalleryOpen(true);
+          }}
+          error={error}
+          cheers={
+            <>
+              <CheerTally cheers={cheersReceived} />
+              <LockedInWithYouCluster friends={cheerFriends} unread={cheerUnread} onPress={() => setCheersOpen(true)} />
+            </>
+          }
+        />
+        <CindyQuickSheet visible={cindySheetOpen} onClose={() => setCindySheetOpen(false)} onSelect={handleCindyQuickAction} />
+        <SessionPhotoGallery visible={galleryOpen} photos={photos} onRemove={removePhoto} onClose={() => setGalleryOpen(false)} />
         {audioSheetOpen && <SessionAudioSheet visible onClose={() => setAudioSheetOpen(false)} />}
         {cheersSheet}
       </LockInScreenFrame>

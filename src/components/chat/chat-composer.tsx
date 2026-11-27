@@ -7,6 +7,9 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 
 import { AgoraAchievementPicker, AgoraLockInPicker, type AchievementChoice } from '@/components/agora/agora-pickers';
 import { formatBytes } from '@/components/chat/chat-attachments';
+import { ChatAttachSheet } from '@/components/v2/chat/attach-sheet';
+import { sharedLocationBody } from '@/components/v2/chat/shared-location';
+import type { AttachOption } from '@/components/v2/composer-blocks';
 import { EmberFill } from '@/components/ui/ember-fill';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { TextInput } from '@/components/ui/text-input';
@@ -35,6 +38,7 @@ import {
 } from '@/lib/api/chat';
 import { fetchProfileIdentity } from '@/lib/api/identity';
 import { getErrorMessage } from '@/lib/errors';
+import type { LivePlace } from '@/lib/api/presence';
 import type { Anthem } from '@/types/social';
 
 // THE CHAT COMPOSER — the Agora composer's attach row, sending into a thread (0284, mock 306).
@@ -74,6 +78,7 @@ export function ChatComposer({
   bottomInset,
   onSendText,
   onSent,
+  v2,
 }: {
   scope: ChatScope;
   /** The DM thread id / forest id. Null while it resolves — the composer stays dark. */
@@ -90,11 +95,18 @@ export function ChatComposer({
   onSendText?: (body: string) => Promise<void>;
   /** After a send landed — the caller refetches so the bubble shows even if the socket is asleep. */
   onSent: () => Promise<void> | void;
+  /**
+   * v2 (UI_V2 · agent 10): the clip becomes a (+) that opens the full attachment picker
+   * (components/v2/chat/attach-sheet.tsx) instead of the horizontal tray. Absent = the v1 composer,
+   * unchanged. `onChallenge` wires the Challenge tile; without it that tile is disabled.
+   */
+  v2?: { onChallenge?: () => void };
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState('');
   const [staged, setStaged] = useState<Staged[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [picker, setPicker] = useState<'lockin' | 'achievement' | null>(null);
   const [sending, setSending] = useState(false);
   // The clip slot, as compose.tsx has it: `preparing` is compress + poster (0…1), `uploading` the
@@ -282,6 +294,45 @@ export function ChatComposer({
     stage([{ id: Crypto.randomUUID(), kind: 'anthem', anthem }]);
   }
 
+  /** v2 · "Location" — a real send of a venue-only text body (see shared-location.tsx). */
+  async function sendLocation(place: LivePlace) {
+    if (!roomId) return;
+    const body = sharedLocationBody(place.name);
+    try {
+      if (rich) await chatSend(scope, roomId, body, []);
+      else if (onSendText) await onSendText(body);
+      else return;
+    } catch (e) {
+      Alert.alert('Could not share that spot', getErrorMessage(e, 'Try again.'));
+      throw e;
+    }
+    await Promise.resolve(onSent()).catch(() => {});
+  }
+
+  /** What the v2 picker can actually send on this server; everything else is drawn disabled. */
+  const v2Disabled: AttachOption[] = [
+    ...(!rich || left <= 0 ? (['camera', 'photos', 'file'] as const) : []),
+    ...(!videoOn || sending ? (['video'] as const) : []),
+    ...(!rich ? (['from_log'] as const) : []),
+    ...(!v2?.onChallenge ? (['challenge'] as const) : []),
+    // No chat send path exists for these yet (no cheer/poll/gif/voice kind on any chat table, and
+    // Afterglow clips are not a chat attachment). Shown, never faked.
+    'cheer',
+    'poll',
+    'gif',
+    'voice',
+    'afterglow',
+  ];
+
+  function pickV2(key: Exclude<AttachOption, 'location'>) {
+    if (key === 'camera') void takePhoto();
+    else if (key === 'photos') void pickPhotos();
+    else if (key === 'video') chooseVideoSource();
+    else if (key === 'file') void pickFiles();
+    else if (key === 'from_log') setPicker('lockin');
+    else if (key === 'challenge') v2?.onChallenge?.();
+  }
+
   async function send() {
     const body = draft.trim();
     if (!roomId || !canSend) return;
@@ -427,7 +478,7 @@ export function ChatComposer({
         </ScrollView>
       ) : null}
 
-      {rich && trayOpen ? (
+      {rich && trayOpen && !v2 ? (
         // Scrolls rather than squeezes: seven buttons at flex:1 on a small phone cut "Session" to
         // "Sess…". With room to spare they still stretch to fill the row (flexGrow on each).
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tray}>
@@ -451,7 +502,17 @@ export function ChatComposer({
 
       <View style={styles.inputRow}>
         {leading}
-        {rich ? (
+        {v2 ? (
+          <Pressable
+            onPress={() => setSheetOpen(true)}
+            disabled={!roomId}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Attach"
+            style={[styles.round, styles.roundQuiet]}>
+            <Icon name="plus" size={18} color={Colors.ink} />
+          </Pressable>
+        ) : rich ? (
           <Pressable
             onPress={() => setTrayOpen((v) => !v)}
             hitSlop={6}
@@ -486,6 +547,40 @@ export function ChatComposer({
           )}
         </Pressable>
       </View>
+
+      {v2 ? (
+        <ChatAttachSheet
+          visible={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          onPick={pickV2}
+          onShareLocation={roomId && (rich || onSendText) ? sendLocation : undefined}
+          disabled={v2Disabled}
+          extras={
+            rich ? (
+              <>
+                <TrayButton
+                  icon="reward"
+                  label="Reward"
+                  on={hasReward}
+                  onPress={() => {
+                    setSheetOpen(false);
+                    setPicker('achievement');
+                  }}
+                />
+                <TrayButton
+                  icon="music"
+                  label="Anthem"
+                  on={hasAnthem}
+                  onPress={() => {
+                    setSheetOpen(false);
+                    void toggleAnthem();
+                  }}
+                />
+              </>
+            ) : null
+          }
+        />
+      ) : null}
 
       {rich ? (
         <>

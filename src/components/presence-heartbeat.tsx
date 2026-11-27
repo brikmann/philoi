@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 import { useAppActive } from '@/hooks/use-motion-active';
-import { touchPresence } from '@/lib/api/presence';
+import { touchPlacePresence, touchPresence } from '@/lib/api/presence';
 import { useAuth } from '@/lib/auth/auth-context';
 
 // Renders nothing. Stamps last_seen_at (0245) on every foreground and every 60s while the app stays
@@ -20,7 +20,12 @@ export function PresenceHeartbeat() {
   useEffect(() => {
     if (!userId || !appActive) return;
     // Best-effort: a dropped beat only means "Online" lapses a minute early.
-    const beat = () => touchPresence().catch(() => {});
+    // touchPlacePresence (0308) only extends a LIVE venue check-in; it never revives a stale one, so
+    // presence still lapses 30 min after you stop opening the app.
+    const beat = () => {
+      touchPresence().catch(() => {});
+      touchPlacePresence().catch(() => {});
+    };
     beat();
     const t = setInterval(beat, BEAT_MS);
     return () => clearInterval(t);
