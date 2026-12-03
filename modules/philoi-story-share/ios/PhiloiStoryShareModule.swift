@@ -51,5 +51,28 @@ public class PhiloiStoryShareModule: Module {
         promise.resolve(opened)
       }
     }.runOnQueue(.main)
+
+    // SOUVENIRS §3/§5 · the whole Story frame. Same contract as the sticker, different pasteboard
+    // key: `backgroundImage` fills the composer edge to edge, which is what a photo-led Afterglow
+    // story or a weekly souvenir needs (a sticker would float a shrunken copy over a blank frame).
+    AsyncFunction("shareBackgroundToInstagram") { (fileUri: String, appId: String, promise: Promise) in
+      let path = fileUri.hasPrefix("file://") ? String(fileUri.dropFirst("file://".count)) : fileUri
+      guard let data = FileManager.default.contents(atPath: path) else {
+        promise.resolve(false)
+        return
+      }
+      guard
+        let url = URL(string: "\(Self.storiesScheme)?source_application=\(appId)"),
+        UIApplication.shared.canOpenURL(url)
+      else {
+        promise.resolve(false)
+        return
+      }
+      let items: [[String: Any]] = [["com.instagram.sharedSticker.backgroundImage": data]]
+      UIPasteboard.general.setItems(items, options: [.expirationDate: Date().addingTimeInterval(300)])
+      UIApplication.shared.open(url, options: [:]) { opened in
+        promise.resolve(opened)
+      }
+    }.runOnQueue(.main)
   }
 }

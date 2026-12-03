@@ -33,6 +33,7 @@ import { ActiveSessionProvider } from '@/lib/active-session-context';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-context';
 import { fetchMyActiveLockInSession } from '@/lib/api/lock-ins';
 import { registerPushToken } from '@/lib/notifications';
+import { ensureWeeklySouvenirReminder } from '@/lib/souvenirs/schedule';
 import { track } from '@/lib/analytics';
 import { isInterestsPending } from '@/lib/interests-flow';
 import { isOnboardingDone, markOnboardingDone } from '@/lib/onboarding';
@@ -204,7 +205,9 @@ function RootNavigator() {
   // social state.
   useEffect(() => {
     if (appReady && session && !needsHandle && !needsConsent && !needsAccountDisabled) {
-      registerPushToken(session.user.id);
+      // Chained, not parallel: registration is what creates the Android channels the Monday
+      // souvenir notification posts to (SOUVENIRS §1), and it never prompts on its own.
+      void registerPushToken(session.user.id).then(() => ensureWeeklySouvenirReminder());
     }
   }, [appReady, session, needsHandle, needsConsent, needsAccountDisabled]);
 

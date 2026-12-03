@@ -323,6 +323,14 @@ export default function AfterglowScreen() {
           <Ionicons name="play" size={17} color="#160826" />
           <Text style={styles.ctaText}>{count > 0 ? 'Relive the weekend' : 'Back to the Log'}</Text>
         </Pressable>
+        {/* SOUVENIRS §3 · your own night as a story: your photos, one tap to Instagram / Snap. */}
+        <Pressable
+          style={styles.shareNight}
+          onPress={() => router.push('/afterglow-story')}
+          accessibilityRole="button"
+          accessibilityLabel="Share your night">
+          <Text style={styles.shareNightText}>Share your night</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -405,4 +413,6 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   ctaText: { fontFamily: Fonts.black, fontSize: 15, color: '#160826' },
+  shareNight: { marginTop: 8, alignSelf: 'stretch', alignItems: 'center', paddingVertical: 12, borderRadius: 15, borderWidth: 1, borderColor: 'rgba(185,139,255,.45)' },
+  shareNightText: { fontFamily: Fonts.bodyBold, fontSize: 14, color: AFTERGLOW.ink },
 });

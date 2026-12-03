@@ -54,6 +54,27 @@ class PhiloiStoryShareModule : Module() {
       activity.startActivity(intent)
       true
     }
+
+    // SOUVENIRS §3/§5 · the whole Story frame. Instagram's background contract is the intent's own
+    // data URI (setDataAndType) instead of `interactive_asset_uri`: the image fills the composer edge
+    // to edge rather than floating as a sticker. Same private provider directory, separate file name
+    // so a sticker share and a background share in quick succession never overwrite each other.
+    AsyncFunction("shareBackgroundToInstagram") { fileUri: String, appId: String ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction false
+      val source = File(Uri.parse(fileUri).path ?: return@AsyncFunction false)
+      if (!source.exists()) return@AsyncFunction false
+
+      val dir = File(context.cacheDir, "story-share").apply { mkdirs() }
+      val background = File(dir, "background.png")
+      source.copyTo(background, overwrite = true)
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.philoistoryshare", background)
+
+      val intent = storiesIntent(appId).apply { setDataAndType(uri, "image/png") }
+      if (intent.resolveActivity(activity.packageManager) == null) return@AsyncFunction false
+      activity.grantUriPermission(INSTAGRAM_PACKAGE, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      activity.startActivity(intent)
+      true
+    }
   }
 
   private fun storiesIntent(appId: String) = Intent("com.instagram.share.ADD_TO_STORY").apply {

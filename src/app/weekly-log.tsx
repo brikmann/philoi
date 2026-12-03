@@ -159,6 +159,10 @@ export default function WeeklyLogScreen() {
         <View style={{ marginTop: 16 }}>
           <PrimaryButton label="Throw in your log" onPress={close} />
         </View>
+        {/* SOUVENIRS §1 · the campus week above, YOUR week here: the person's own collage. */}
+        <View style={{ marginTop: 10 }}>
+          <PrimaryButton label="See your souvenir" variant="ghost" onPress={() => router.push('/souvenir')} />
+        </View>
       </ScrollView>
     </SafeAreaView>
   );

@@ -6,6 +6,7 @@ import Svg, { Defs, G, LinearGradient as SvgGradient, Path, Stop } from 'react-n
 import { CardBackdropArt, cardLookForItem, type CardMotion } from '@/components/economy/card-art';
 import { RankBadge } from '@/components/rank-badge';
 import { PatronCrestTile } from '@/components/patron/patron-crest-tile';
+import { campfireUrl } from '@/lib/api/discover';
 import { epicLockup } from '@/lib/api/patrons';
 import { FLAME_MIRROR_TRANSFORM, FLAME_PATH, FLAME_VIEWBOX } from '@/components/ui/flame-logo';
 import { IconText, type IconName } from '@/components/ui/icon';
@@ -261,6 +262,9 @@ export const StorySticker = forwardRef<View, Props>(function StorySticker({ mode
             ))}
           </View>
         ) : null}
+
+        {/* SOUVENIRS §2 · the funnel: every lock-in sticker someone posts carries where to find them. */}
+        {model.handle ? <Text style={[styles.funnel, shadow]}>{campfireUrl(model.handle)}</Text> : null}
         </View>
       </View>
     </View>
@@ -542,6 +546,7 @@ const styles = StyleSheet.create({
   rungOnArt: {
     color: '#D9C9A4',
   },
+  funnel: { marginTop: 12, textAlign: 'center', fontFamily: Fonts.bodyBold, fontSize: 11, letterSpacing: 0.4, color: MUTED },
   stats: {
     flexDirection: 'row',
     gap: 8,

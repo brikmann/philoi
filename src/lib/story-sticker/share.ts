@@ -55,11 +55,11 @@ export async function shareStickerToInstagram(uri: string): Promise<boolean> {
 }
 
 /** The fallback for TikTok, Snap and everything else — the system share sheet. */
-export async function shareStickerSystem(uri: string): Promise<void> {
+export async function shareStickerSystem(uri: string, dialogTitle = 'Share your lock-in'): Promise<void> {
   try {
     const Sharing = require('expo-sharing') as typeof import('expo-sharing');
     if (await Sharing.isAvailableAsync()) {
-      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share your lock-in' });
+      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle });
     }
   } catch (e) {
     console.warn('[story-sticker] could not open the share sheet:', e);
@@ -72,7 +72,7 @@ export async function saveStickerToLibrary(uri: string): Promise<boolean> {
     const MediaLibrary = require('expo-media-library') as typeof import('expo-media-library');
     const permission = await MediaLibrary.requestPermissionsAsync(true);
     if (!permission.granted) {
-      Alert.alert('Can’t save image', 'Philoi needs photo library access to save your sticker.');
+      Alert.alert('Can’t save image', 'Philoi needs photo library access to save your image.');
       return false;
     }
     await MediaLibrary.Asset.create(uri);
@@ -82,4 +82,75 @@ export async function saveStickerToLibrary(uri: string): Promise<boolean> {
     Alert.alert('Could not save image', 'Try again.');
     return false;
   }
+}
+
+// ── FULL-FRAME STORIES (SOUVENIRS §3–§5) ──────────────────────────────────────────────────────────
+//
+// The sticker above is a card over the person's own photo. The Afterglow story, the weekly
+// souvenir and the freeform builder are the opposite: they ARE the photo, a whole 9:16 frame. Same
+// module, same capture library, same fallbacks — one share path, two shapes (§5: extend, don't fork).
+
+/** A Story is 1080×1920. Every full-frame card lays out at 360×640 and exports at exactly 3x. */
+export const STORY_EXPORT = { width: 1080, height: 1920 } as const;
+export const STORY_LAYOUT = { width: 360, height: 640 } as const;
+
+/** Photograph a full 9:16 frame. PNG, not JPG: the footer's small type survives intact. */
+export async function captureStory(ref: RefObject<View | null>): Promise<string | null> {
+  if (!ref.current) return null;
+  try {
+    const { captureRef } = require('react-native-view-shot') as typeof import('react-native-view-shot');
+    return await captureRef(ref, { format: 'png', quality: 1, result: 'tmpfile', ...STORY_EXPORT });
+  } catch (e) {
+    console.warn('[story] could not capture the frame:', e);
+    return null;
+  }
+}
+
+/** True when a full-frame Story can go straight into Instagram — needs a build with the background hand-off. */
+export function canShareStoryToInstagram(): boolean {
+  return canShareToInstagramStories() && typeof StoryShare?.shareBackgroundToInstagram === 'function';
+}
+
+/** Resolves false when Instagram could not take it, so the caller falls back to the share sheet. */
+export async function shareStoryToInstagram(uri: string): Promise<boolean> {
+  if (!FACEBOOK_APP_ID || !StoryShare?.shareBackgroundToInstagram) return false;
+  try {
+    return await StoryShare.shareBackgroundToInstagram(uri, FACEBOOK_APP_ID);
+  } catch (e) {
+    console.warn('[story] Instagram hand-off failed:', e);
+    return false;
+  }
+}
+
+/**
+ * Snapchat. Snap's one-tap path is Creative Kit, which needs its native SDK and a Snap Kit client
+ * ID that do not exist for com.philoi.app yet (SOUVENIRS §7). Until then this IS the share sheet,
+ * where Snapchat appears as a target. Kept as its own function so the button, its analytics and
+ * every call site are already in place the day Creative Kit lands: only this body changes.
+ */
+export async function shareStoryToSnapchat(uri: string): Promise<void> {
+  await shareStickerSystem(uri, 'Share to Snapchat');
+}
+
+export type StoryTarget = 'instagram' | 'snapchat' | 'save' | 'system';
+
+/**
+ * Capture and send one full frame. Every target lands somewhere: Instagram falls back to the share
+ * sheet when it is missing or refuses. Resolves true when the target took it (or the sheet opened).
+ */
+export async function sendStory(ref: RefObject<View | null>, target: StoryTarget, dialogTitle: string): Promise<boolean> {
+  const uri = await captureStory(ref);
+  if (!uri) return false;
+  if (target === 'instagram') {
+    const done = await shareStoryToInstagram(uri);
+    if (!done) await shareStickerSystem(uri, dialogTitle);
+    return true;
+  }
+  if (target === 'snapchat') {
+    await shareStoryToSnapchat(uri);
+    return true;
+  }
+  if (target === 'save') return saveStickerToLibrary(uri);
+  await shareStickerSystem(uri, dialogTitle);
+  return true;
 }
