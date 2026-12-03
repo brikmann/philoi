@@ -43,10 +43,10 @@ export function ProfileClubs() {
 
   return (
     <View style={styles.block}>
-      <Text style={styles.label}>Your clubs</Text>
+      <Text style={styles.label}>Your circles</Text>
       {clubs.length === 0 ? (
         <Pressable onPress={() => router.push('/(tabs)/social')} accessibilityRole="button" hitSlop={6}>
-          <Text style={styles.empty}>You’re not in a club yet — find your people in Discover ›</Text>
+          <Text style={styles.empty}>You’re not in a circle yet — find your people in Discover ›</Text>
         </Pressable>
       ) : (
         <View style={styles.chips}>

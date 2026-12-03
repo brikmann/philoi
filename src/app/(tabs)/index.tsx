@@ -3,12 +3,14 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ClubHome } from '@/components/clubs/club-home';
 import { HomeFeed } from '@/components/home/home-feed';
 import { AfterglowModeButton, LogModes } from '@/components/log/log-modes';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { RoomsTab } from '@/components/rooms/rooms-tab';
 import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts } from '@/constants/theme';
+import { useClubMode } from '@/lib/club/club-mode';
 
 // HOME = THE FEED (ShareSpot mock 344). You open the app and land in the social feed.
 //   · Top bar: brand, then ✉ Messages · 🔔 Notifications · ☰ Menu — nothing else (AppTopBar).
@@ -26,6 +28,7 @@ const PANES: { key: Pane; label: string }[] = [
 export default function HomeScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ lockin?: string; pane?: string }>();
+  const { activeClub } = useClubMode();
   const [pane, setPane] = useState<Pane>(params.pane === 'rooms' || params.pane === 'friends' ? params.pane : 'home');
 
   // A friend's "lock in?" nudge still deep-links to /?lockin=1 (0207 writes that route server-side
@@ -46,6 +49,16 @@ export default function HomeScreen() {
 
   // v2 (UI_V2): this tab is the Log — Friends ↔ Places by double-tap (FEED_AND_NAV §3), no visible
   // panes (rooms live in Chat). The moon beside the globals is Afterglow night mode (§5).
+  // Club mode (S2, EVENTS_AND_CLUBS §2): Home is the club's dashboard, never a personal feed.
+  if (UI_V2 && activeClub) {
+    return (
+      <SafeAreaView edges={['top']} style={styles.safe}>
+        <AppTopBar />
+        <ClubHome club={activeClub} />
+      </SafeAreaView>
+    );
+  }
+
   if (UI_V2) {
     return (
       <SafeAreaView edges={['top']} style={styles.safe}>

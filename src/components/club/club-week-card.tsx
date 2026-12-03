@@ -72,7 +72,7 @@ export function ClubWeekCard({
       <View style={styles.badgeRow}>
         <View style={[styles.badge, on && styles.badgeOn]}>
           <Text style={[styles.badgeText, on && styles.badgeTextOn]}>
-            {on ? 'Standings on · inside this club only' : '✓ Leaderboard off · this club’s choice'}
+            {on ? 'Standings on · inside this circle only' : '✓ Leaderboard off · this circle’s choice'}
           </Text>
         </View>
         {canManage ? (
@@ -82,7 +82,7 @@ export function ClubWeekCard({
             disabled={busy}
             trackColor={{ false: Colors.spacePanel2, true: Colors.navEmber }}
             thumbColor={Colors.ink}
-            accessibilityLabel="Club standings"
+            accessibilityLabel="Circle standings"
           />
         ) : null}
       </View>

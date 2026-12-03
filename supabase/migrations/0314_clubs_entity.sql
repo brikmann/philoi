@@ -189,6 +189,21 @@ $$;
 
 revoke execute on function club_clean_links(jsonb) from public, anon, authenticated;
 
+-- A club logo must be an image the CALLER uploaded to the public club-logos bucket (section 7),
+-- never an arbitrary https URL (hotlinking, tracking pixels, swapped-out images). Null/'' = no logo.
+create or replace function club_logo_ok(p_url text)
+returns boolean
+language sql
+stable
+set search_path = public
+as $$
+  select p_url is null or btrim(p_url) = ''
+      or (p_url ~ '^https://[^\s]+$'
+          and position('/storage/v1/object/public/club-logos/' || auth.uid()::text || '/' in p_url) > 0);
+$$;
+
+revoke execute on function club_logo_ok(text) from public, anon, authenticated;
+
 -- ─────────────────────────── 4 · RLS ───────────────────────────
 alter table clubs enable row level security;
 alter table club_admins enable row level security;
@@ -297,6 +312,9 @@ begin
   if char_length(v_name) not between 1 and 80 then
     raise exception 'Club name must be 1–80 characters.' using errcode = '22023';
   end if;
+  if not club_logo_ok(p_logo_url) then
+    raise exception 'Upload the logo from the app.' using errcode = '22023';
+  end if;
 
   v_base := club_slugify(v_name);
   v_slug := v_base;
@@ -351,6 +369,10 @@ begin
     if char_length(btrim(p_name)) not between 1 and 80 then
       raise exception 'Club name must be 1–80 characters.' using errcode = '22023';
     end if;
+  end if;
+
+  if p_logo_url is not null and p_logo_url is distinct from v_club.logo_url and not club_logo_ok(p_logo_url) then
+    raise exception 'Upload the logo from the app.' using errcode = '22023';
   end if;
 
   update clubs set
@@ -523,6 +545,26 @@ $$;
 
 revoke execute on function club_leave(uuid) from public, anon;
 grant execute on function club_leave(uuid) to authenticated;
+
+-- ─────────────────────────── 7 · logo storage ───────────────────────────
+-- Public-read bucket (logos are shown to the whole campus); a user writes only under their own id.
+-- New random filename per upload, so no update/delete policy is needed. Skipped where there is no
+-- storage schema (local PGlite checks).
+do $storage$
+begin
+  if to_regclass('storage.buckets') is null then
+    raise notice '0314: no storage schema here; club-logos bucket skipped';
+    return;
+  end if;
+  insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values ('club-logos', 'club-logos', true, 2097152, array['image/jpeg', 'image/png'])
+  on conflict (id) do nothing;
+  if not exists (select 1 from pg_policy where polrelid = 'storage.objects'::regclass and polname = 'club-logos: write own') then
+    execute $p$create policy "club-logos: write own" on storage.objects for insert to authenticated
+      with check (bucket_id = 'club-logos' and (storage.foldername(name))[1] = (auth.uid())::text)$p$;
+  end if;
+end;
+$storage$;
 
 -- ─────────────────────────── 6 · assertions ───────────────────────────
 do $assert$

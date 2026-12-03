@@ -42,6 +42,8 @@ const PLUS = 50;
 const PLUS_RADIUS = 17;
 const RING = 5;
 const BAR_TOP = '#171029';
+/** Club-mode center gradient — legend purple (S2 club accent #B98BFF). */
+const CLUB_CENTER = ['#8f5bff', '#b98bff'] as const;
 const BAR_BOTTOM = '#0e0920';
 
 export function BottomBarV2({
@@ -49,8 +51,11 @@ export function BottomBarV2({
   sessionLive,
   bottomInset,
   onSelect,
+  club = false,
 }: {
   active: V2TabKey | null;
+  /** Club mode (S2): the center reads Broadcast, in club purple, instead of Lock in. */
+  club?: boolean;
   /** A lock-in is running — a green dot on the center Lock-in button. */
   sessionLive: boolean;
   bottomInset: number;
@@ -79,24 +84,24 @@ export function BottomBarV2({
                 hitSlop={6}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: lit }}
-                accessibilityLabel={sessionLive ? `${slot.label}, lock-in running` : slot.label}>
+                accessibilityLabel={club ? 'Broadcast an event' : sessionLive ? `${slot.label}, lock-in running` : slot.label}>
                 <View style={[styles.ring, lit && styles.ringLit]}>
                   <View style={styles.plus}>
                     <Svg width={PLUS} height={PLUS} style={StyleSheet.absoluteFill}>
                       <Defs>
                         <LinearGradient id="v2Plus" x1="0" y1="0" x2="1" y2="1">
-                          <Stop offset="0" stopColor={Colors.navEmber} />
-                          <Stop offset="1" stopColor={Colors.navEmber2} />
+                          <Stop offset="0" stopColor={club ? CLUB_CENTER[0] : Colors.navEmber} />
+                          <Stop offset="1" stopColor={club ? CLUB_CENTER[1] : Colors.navEmber2} />
                         </LinearGradient>
                       </Defs>
                       <Rect width={PLUS} height={PLUS} rx={PLUS_RADIUS} fill="url(#v2Plus)" />
                     </Svg>
-                    <NavGlyph name={slot.glyph} size={26} color="#2a1206" />
+                    <NavGlyph name={club ? 'plus' : slot.glyph} size={26} color={club ? '#1a0b33' : '#2a1206'} />
                   </View>
-                  {sessionLive ? <View style={[styles.liveDot, styles.liveDotCenter]} /> : null}
+                  {sessionLive && !club ? <View style={[styles.liveDot, styles.liveDotCenter]} /> : null}
                 </View>
-                <Text style={[styles.label, styles.centerLabel, { color: lit ? Colors.navEmber2 : Colors.spaceDim }]}>
-                  {slot.label}
+                <Text style={[styles.label, styles.centerLabel, { color: club ? CLUB_CENTER[1] : lit ? Colors.navEmber2 : Colors.spaceDim }]}>
+                  {club ? 'Broadcast' : slot.label}
                 </Text>
               </Pressable>
             );

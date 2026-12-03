@@ -86,19 +86,19 @@ export default function ClubsBrowse() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
-      <SpaceHeader title="Clubs" />
+      <SpaceHeader title="Circles" />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <View style={styles.search}>
           <NavGlyph name="search" size={15} color={Colors.spaceDim} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search clubs…"
+            placeholder="Search circles…"
             placeholderTextColor={Colors.spaceFaint}
             style={styles.input}
             autoCorrect={false}
             autoCapitalize="none"
-            accessibilityLabel="Search clubs"
+            accessibilityLabel="Search circles"
           />
         </View>
         {!rows ? <ActivityIndicator color={Colors.navEmber} style={styles.loader} /> : null}
@@ -117,7 +117,7 @@ export default function ClubsBrowse() {
             />
           ))}
         </View>
-        {rows && rows.length === 0 ? <EmptyLine>{q ? `No clubs match “${q}”.` : 'No clubs yet.'}</EmptyLine> : null}
+        {rows && rows.length === 0 ? <EmptyLine>{q ? `No circles match “${q}”.` : 'No circles yet.'}</EmptyLine> : null}
         <ErrorLine message={joins.error} />
       </ScrollView>
     </SafeAreaView>

@@ -3057,6 +3057,36 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      // S2 clubs (real orgs), 0314. Row shapes live in src/lib/api/clubs.ts.
+      club_directory_search: { Args: { p_query?: string | null }; Returns: import('@/lib/api/clubs').ClubDirectoryRow[] };
+      club_create: {
+        Args: {
+          p_directory_id: string | null;
+          p_name: string;
+          p_category?: string | null;
+          p_bio?: string | null;
+          p_logo_url?: string | null;
+          p_default_links?: import('@/lib/api/clubs').ClubLink[];
+        };
+        Returns: string;
+      };
+      club_update: {
+        Args: {
+          p_club_id: string;
+          p_name?: string | null;
+          p_category?: string | null;
+          p_bio?: string | null;
+          p_logo_url?: string | null;
+          p_default_links?: import('@/lib/api/clubs').ClubLink[] | null;
+        };
+        Returns: undefined;
+      };
+      my_clubs: { Args: Record<string, never>; Returns: import('@/lib/api/clubs').MyClub[] };
+      club_invite_exec: { Args: { p_club_id: string; p_email: string }; Returns: undefined };
+      club_revoke_invite: { Args: { p_invite_id: string }; Returns: undefined };
+      my_club_invites: { Args: Record<string, never>; Returns: import('@/lib/api/clubs').ClubInvite[] };
+      club_accept_invite: { Args: { p_invite_id: string }; Returns: string };
+      club_leave: { Args: { p_club_id: string }; Returns: undefined };
       get_group_leaderboard: { Args: { p_group_id: string }; Returns: LeaderboardRow[] };
       get_weekly_recap: { Args: { p_user_id: string }; Returns: WeeklyRecap[] };
       create_group_with_owner: {

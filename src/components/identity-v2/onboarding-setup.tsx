@@ -8,7 +8,9 @@ import { Fonts } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { fetchSuggestedForests } from '@/lib/api/interests';
 import { fetchGrindAlikes } from '@/lib/api/matchmaking';
+import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { useAuth } from '@/lib/auth/auth-context';
+import { isClubSignupIntent } from '@/lib/club/signup-intent';
 import { getErrorMessage } from '@/lib/errors';
 import { markOnboardingDone } from '@/lib/onboarding';
 import { supabase } from '@/lib/supabase';
@@ -43,7 +45,20 @@ export function OnboardingSetup() {
   const [entering, setEntering] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const next = () => setStep((s) => (s < 7 ? ((s + 1) as Step) : s));
+  // S2: someone who picked Club on the welcome is here to set up their club, not their own feed.
+  // Basics (handle, school, consent) is all they need first; club onboarding takes over from there.
+  const [clubIntent, setClubIntent] = useState(false);
+  useEffect(() => {
+    if (CLUBS_ENABLED) isClubSignupIntent().then(setClubIntent).catch(() => {});
+  }, []);
+
+  const next = () => {
+    if (clubIntent && step === 2) {
+      void enterPhiloi();
+      return;
+    }
+    setStep((s) => (s < 7 ? ((s + 1) as Step) : s));
+  };
   const back = () => setStep((s) => (s > 2 ? ((s - 1) as Step) : s));
 
   async function enterPhiloi() {

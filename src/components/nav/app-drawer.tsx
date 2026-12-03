@@ -9,9 +9,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ShareCampfireSheet } from '@/components/nav/share-campfire-sheet';
 import { Icon } from '@/components/ui/icon';
 import { PhiloiIcon, type PhiloiIconName } from '@/components/ui/philoi-icon';
+import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { campfireUrl } from '@/lib/api/rooms';
 import { useAuth } from '@/lib/auth/auth-context';
+import { useClubMode } from '@/lib/club/club-mode';
 
 // THE SINGLE NAV (mock 157 option B, drawn per mocks 158/159/161).
 //
@@ -188,6 +190,7 @@ function AppDrawer({ open, onClose, onShare }: { open: boolean; onClose: () => v
   // root on iOS, which resolved top to 0 on alternate presents — "Menu" jumped up under the clock
   // every other open. This value comes from the app root and does not resync per present.
   const insets = useSafeAreaInsets();
+  const clubMode = useClubMode();
   // Held mounted through the closing animation — a <Modal> unmounts its children the instant
   // `visible` flips, so animating the panel out means keeping it here a beat longer than `open`.
   const [mounted, setMounted] = useState(open);
@@ -294,6 +297,39 @@ function AppDrawer({ open, onClose, onShare }: { open: boolean; onClose: () => v
                   ))}
                 </View>
               ))}
+
+              {CLUBS_ENABLED ? (
+                <View style={styles.group}>
+                  <Text style={styles.groupTitle}>CLUBS</Text>
+                  {/* S2 club mode (EVENTS_AND_CLUBS §2): act as a club you run, or come back to you. */}
+                  {clubMode.activeClub ? (
+                    <Row
+                      row={{ key: 'club-exit', label: 'Switch to you', icon: 'profile', route: '#club-exit' }}
+                      pathname={pathname}
+                      onPress={() => {
+                        void clubMode.exitClubMode();
+                        go('/');
+                      }}
+                    />
+                  ) : null}
+                  {clubMode.clubs
+                    .filter((c) => c.id !== clubMode.activeClub?.id && c.status !== 'revoked')
+                    .map((c) => (
+                      <Row
+                        key={c.id}
+                        row={{ key: `club-${c.id}`, label: `Act as ${c.name}`, icon: 'members', route: '#club-act' }}
+                        pathname={pathname}
+                        onPress={() => {
+                          void clubMode.enterClubMode(c.id);
+                          go('/');
+                        }}
+                      />
+                    ))}
+                  {clubMode.activeClub ? null : (
+                    <Row row={{ key: 'club-run', label: 'Run a club', icon: 'members', route: '/club/onboarding' }} pathname={pathname} onPress={() => go('/club/onboarding')} />
+                  )}
+                </View>
+              ) : null}
 
               <View style={styles.group}>
                 <Row row={SETTINGS_ROW} pathname={pathname} onPress={() => go(SETTINGS_ROW.route)} muted />

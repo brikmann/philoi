@@ -39,7 +39,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'people', label: 'People' },
   { key: 'rooms', label: 'Rooms' },
-  { key: 'clubs', label: 'Clubs' },
+  { key: 'clubs', label: 'Circles' },
   { key: 'posts', label: 'Posts' },
 ];
 
@@ -131,7 +131,7 @@ export default function SearchScreen() {
             style={styles.input}
             value={query}
             onChangeText={setQuery}
-            placeholder="Search people, rooms, clubs, posts…"
+            placeholder="Search people, rooms, circles, posts…"
             placeholderTextColor={Colors.spaceFaint}
             autoCorrect={false}
             autoCapitalize="none"
@@ -174,7 +174,7 @@ export default function SearchScreen() {
 
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!hasQuery ? (
-          <Text style={styles.hint}>Try a vibe — “running”, “anime”, “KP344”. We’ll look across people, rooms, clubs and posts at once.</Text>
+          <Text style={styles.hint}>Try a vibe — “running”, “anime”, “KP344”. We’ll look across people, rooms, circles and posts at once.</Text>
         ) : null}
         {loading ? <ActivityIndicator color={Colors.navEmber} style={styles.loader} /> : null}
 
@@ -198,7 +198,7 @@ export default function SearchScreen() {
         ) : null}
 
         {(show('clubs') && r.clubs.length > 0) || (show('rooms') && r.rooms.length > 0) ? (
-          <Text style={styles.section}>{filter === 'rooms' ? 'Rooms' : filter === 'clubs' ? 'Clubs' : 'Clubs & rooms'}</Text>
+          <Text style={styles.section}>{filter === 'rooms' ? 'Rooms' : filter === 'clubs' ? 'Circles' : 'Circles & rooms'}</Text>
         ) : null}
         <View style={styles.cards}>
           {show('clubs')
@@ -209,7 +209,7 @@ export default function SearchScreen() {
                   emoji={c.emoji}
                   title={c.name}
                   tagline={c.purpose}
-                  sub={`Club · ${c.member_count} ${c.member_count === 1 ? 'member' : 'members'}`}
+                  sub={`Circle · ${c.member_count} ${c.member_count === 1 ? 'member' : 'members'}`}
                   online={c.locked_in_now}
                   onPress={() => openClub(router, c.id)}
                   action={

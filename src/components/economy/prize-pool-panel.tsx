@@ -129,7 +129,7 @@ export function PrizePoolPanel({
                 <Text style={styles.headName}>{box.name}</Text>
                 <Text style={styles.headSub}>
                   {pooled
-                    ? `Every contributor when the club hits the total · up to +${embers.toLocaleString('en-US')} embers${pooled.rewardTop ? ', most for the biggest share' : ''}`
+                    ? `Every contributor when the circle hits the total · up to +${embers.toLocaleString('en-US')} embers${pooled.rewardTop ? ', most for the biggest share' : ''}`
                     : `${settled ? 'The top band took' : 'The top band takes'} the box · +${embers.toLocaleString('en-US')} embers`}
                 </Text>
               </View>

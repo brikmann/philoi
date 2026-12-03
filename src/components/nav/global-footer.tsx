@@ -7,6 +7,7 @@ import { BottomBarV2, V2_SLOTS, type V2TabKey } from '@/components/nav/bottom-ba
 import { UI_V2 } from '@/constants/feature-flags';
 import { useActiveSession } from '@/lib/active-session-context';
 import { useAuth } from '@/lib/auth/auth-context';
+import { useClubMode } from '@/lib/club/club-mode';
 
 // THE FOOTER THAT NEVER GOES AWAY (ui_pass2 §2).
 //
@@ -107,6 +108,7 @@ function GlobalFooterV2() {
   const insets = useSafeAreaInsets();
   const { session, needsHandle, needsConsent, needsAccountDisabled } = useAuth();
   const { session: activeSession } = useActiveSession();
+  const { activeClub } = useClubMode();
   const onTab = V2_TAB_PATHS[pathname] ?? null;
   const [lastTab, setLastTab] = useState<V2TabKey>('log');
 
@@ -123,9 +125,15 @@ function GlobalFooterV2() {
       active={onTab ?? lastTab}
       sessionLive={Boolean(activeSession)}
       bottomInset={insets.bottom}
+      club={Boolean(activeClub)}
       onSelect={(key) => {
         const slot = V2_SLOTS.find((s) => s.key === key);
         if (!slot) return;
+        // Club mode: a club doesn't lock in; the center opens the Broadcast composer (S2 §2).
+        if (activeClub && slot.center) {
+          router.push('/club/broadcast' as never);
+          return;
+        }
         // Every slot, the center Lock-in included, is a tab: navigate() back to the one copy, never
         // a second. Post is not here (FEED_AND_NAV §4) — it's the story rail's own-avatar "+".
         router.navigate(slot.href as never);

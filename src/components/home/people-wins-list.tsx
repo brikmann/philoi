@@ -17,7 +17,7 @@ export function PeopleWinsList({ wins }: { wins: PeopleWin[] }) {
   if (wins.length === 0) {
     return (
       <View style={[styles.row, styles.empty]}>
-        <Text style={styles.emptyText}>When your friends or clubs share a session, a PR or a milestone, it lands here.</Text>
+        <Text style={styles.emptyText}>When your friends or circles share a session, a PR or a milestone, it lands here.</Text>
       </View>
     );
   }

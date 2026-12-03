@@ -177,9 +177,9 @@ export default function WeeklyLogScreen() {
             </Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.clubKicker}>Most active club this week</Text>
+            <Text style={styles.clubKicker}>Most active circle this week</Text>
             <Text style={styles.clubName}>
-              {data.topClub ? `${data.topClub.name} · ${data.topClub.hours} hrs logged` : 'Not enough club activity to call it yet'}
+              {data.topClub ? `${data.topClub.name} · ${data.topClub.hours} hrs logged` : 'Not enough circle activity to call it yet'}
             </Text>
           </View>
         </View>

@@ -6,10 +6,12 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTim
 
 import { Screen } from '@/components/ui/screen';
 import { FlameLogo } from '@/components/ui/flame-logo';
+import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { isPlausibleEmail, MIN_PASSWORD, signInWithEmail, signUpWithEmail } from '@/lib/auth/email-password';
 import { isAppleSignInAvailable, isSignInCancelled, signInWithApple, signInWithGoogle } from '@/lib/auth/providers';
+import { setClubSignupIntent } from '@/lib/club/signup-intent';
 import { getErrorMessage } from '@/lib/errors';
 
 import { EmberCta, onboardingStyles as os, StepIndicator, V2Field } from './onboarding-kit';
@@ -64,6 +66,7 @@ export function OnboardingWelcome() {
     setError(null);
     setNotice(null);
     try {
+      await rememberIntent();
       const result = mode === 'sign-up' ? await signUpWithEmail(email, password) : await signInWithEmail(email, password);
       if (result.status === 'confirm-email') {
         setNotice(`Check ${email.trim()} — tap the link we sent, then sign in here.`);
@@ -76,12 +79,19 @@ export function OnboardingWelcome() {
     }
   }
 
+  // The pill is chosen before there's a user, so it's stashed device-side and read once the account
+  // is usable: a club intent sends the root layout to /club/onboarding (S2, EVENTS_AND_CLUBS §3).
+  function rememberIntent() {
+    return setClubSignupIntent(CLUBS_ENABLED && intent === 'club');
+  }
+
   // One busy flag for all three paths: two OS sheets racing each other is never what anyone meant.
   async function social(run: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
+      await rememberIntent();
       await run();
     } catch (e) {
       if (!isSignInCancelled(e)) setError(getErrorMessage(e, 'Something went wrong — try again.'));
@@ -128,7 +138,7 @@ export function OnboardingWelcome() {
           <Text style={styles.tagline}>{intent === 'club' ? 'Bring your club to the fire.' : 'Your campus, around one fire.'}</Text>
         </View>
 
-        {intent === 'club' ? (
+        {intent === 'club' && !CLUBS_ENABLED ? (
           // The club path is present but gated for launch (students only). Club accounts, onboarding
           // and verification are S2 — EVENTS_AND_CLUBS §3–4.
           <View style={[os.card, styles.clubGate]}>
@@ -242,6 +252,13 @@ export function OnboardingWelcome() {
           </Pressable>
         </View>
 
+        {intent === 'club' ? (
+          <Text style={[os.note, styles.clubFooter]}>
+            Sign in as yourself. You&apos;ll verify you&apos;re a student, pick your club, and it&apos;s confirmed by your SU&apos;s
+            on-file address. Verified by a student exec &amp; the SU.
+          </Text>
+        ) : null}
+
         <View style={[os.card, styles.notes]}>
           <View style={styles.noteRow}>
             <Ionicons name="school-outline" size={15} color={V2.ember2} />
@@ -311,6 +328,7 @@ const styles = StyleSheet.create({
   intentLabel: { fontFamily: Fonts.bodyBold, fontSize: 13, color: V2.dim },
   haloClub: { backgroundColor: 'rgba(185,139,255,0.24)' },
   clubGate: { gap: 10 },
+  clubFooter: { textAlign: 'center', marginTop: 14, marginBottom: 2, paddingHorizontal: 8 },
   clubTitle: { fontFamily: Fonts.bodyBold, fontSize: 16, color: V2.ink },
   clubBody: { lineHeight: 18 },
   clubBack: {

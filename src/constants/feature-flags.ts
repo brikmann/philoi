@@ -134,3 +134,7 @@ export const UI_V2: boolean = process.env.EXPO_PUBLIC_UI_V2 === '1';
 //      'gacha_retired', parks the season crons and converts ember balances (see 0313's header).
 // And pull the ember packs + Flame Pass from the RevenueCat offering, or an old binary still sells them.
 export const ECONOMY_V2_ENABLED: boolean = UI_V2 || process.env.EXPO_PUBLIC_ECONOMY_V2 === '1';
+
+// S2 Clubs / Events (EVENTS_AND_CLUBS.md). Off = the welcome's Club pill shows the "opening soon"
+// card and nothing else of club mode is reachable. Build-time, like UI_V2.
+export const CLUBS_ENABLED: boolean = UI_V2 && process.env.EXPO_PUBLIC_CLUBS === '1';

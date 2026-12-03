@@ -80,9 +80,9 @@ export function SearchBoard({ onOpenFeed }: { onOpenFeed: () => void }) {
           style={styles.search}
           onPress={() => router.push('/search')}
           accessibilityRole="search"
-          accessibilityLabel="Search people, rooms, clubs, posts">
+          accessibilityLabel="Search people, rooms, circles, posts">
           <NavGlyph name="search" size={16} color={Colors.spaceDim} />
-          <Text style={styles.searchText}>Search people, rooms, clubs, posts…</Text>
+          <Text style={styles.searchText}>Search people, rooms, circles, posts…</Text>
         </Pressable>
 
         <Pressable
@@ -148,10 +148,10 @@ export function SearchBoard({ onOpenFeed }: { onOpenFeed: () => void }) {
           </ScrollView>
         )}
 
-        {/* Clubs */}
-        <SectionHead title="Clubs" onSeeAll={() => router.push('/discover/clubs' as never)} />
+        {/* Circles (interest groups; "Clubs" now means real orgs, S2) */}
+        <SectionHead title="Circles" onSeeAll={() => router.push('/discover/clubs' as never)} />
         {clubs && clubs.length === 0 ? (
-          <EmptyLine onPress={() => router.push('/discover/clubs' as never)}>Browse every club ›</EmptyLine>
+          <EmptyLine onPress={() => router.push('/discover/clubs' as never)}>Browse every circle ›</EmptyLine>
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swipe}>
             {(clubs ?? []).map((c) => (

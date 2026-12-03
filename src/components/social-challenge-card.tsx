@@ -527,7 +527,7 @@ export function SocialChallengeCard({ challenge: c, myUserId, onChanged, isAdmin
         <Text style={styles.footText}>
           {c.pooled
             ? c.reward_top_contributor
-              ? 'Crate for the club when it hits the total · biggest share pays more'
+              ? 'Crate for the circle when it hits the total · biggest share pays more'
               : 'Everyone who contributes scores when the total is hit'
             : 'Everyone who finishes scores'}
         </Text>

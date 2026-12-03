@@ -25,7 +25,7 @@ import { GlobalFooter } from '@/components/nav/global-footer';
 import { ScreenBackground } from '@/components/ui/screen-background';
 import { OfflineBanner } from '@/components/offline-banner';
 import { RankUpWatcher } from '@/components/rank-up-watcher';
-import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
+import { CLUBS_ENABLED, ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { RelicUnlockWatcher } from '@/components/relic-unlock-watcher';
 import { CindyHeaderFlame } from '@/components/cindy/cindy-header-flame';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
@@ -33,6 +33,8 @@ import { useHasAnyCircle } from '@/hooks/use-has-any-circle';
 import { ActiveSessionProvider } from '@/lib/active-session-context';
 import { AfterglowModeProvider } from '@/lib/afterglow-mode';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-context';
+import { ClubModeProvider } from '@/lib/club/club-mode';
+import { isClubSignupIntent } from '@/lib/club/signup-intent';
 import { fetchMyActiveLockInSession } from '@/lib/api/lock-ins';
 import { registerPushToken } from '@/lib/notifications';
 import { track } from '@/lib/analytics';
@@ -417,6 +419,24 @@ function RootNavigator() {
     };
   }, [appReady, session, needsHandle, needsConsent, needsAccountDisabled, onboardingDone, pathname, router, userId]);
 
+  // S2 club onboarding (EVENTS_AND_CLUBS §3): someone who picked Club on the welcome lands in club
+  // setup the moment the account is usable, whether they just finished the basics or signed in to an
+  // existing account. Only from Home, like the interests leg, so it never yanks anyone off a deep link.
+  // The onboarding screen clears the intent.
+  useEffect(() => {
+    if (!(CLUBS_ENABLED && appReady && session && !needsHandle && !needsConsent && !needsAccountDisabled && pathname === '/')) {
+      return;
+    }
+    let cancelled = false;
+    isClubSignupIntent().then((club) => {
+      if (cancelled || !club) return;
+      router.push('/club/onboarding' as never);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [appReady, session, needsHandle, needsConsent, needsAccountDisabled, pathname, router]);
+
   if (!appReady) {
     if (!stuck) return null;
     return (
@@ -515,6 +535,9 @@ function RootNavigator() {
         {/* Interests → goals → matches (mock 323). The gate above sends first run here after the claim;
             Edit identity pushes ?edit=1. No back gesture — every step has its own Skip / Back. */}
         <Stack.Screen name="interests" options={{ headerShown: false, gestureEnabled: false, contentStyle: headerlessContentStyle }} />
+        {/* S2 clubs (real orgs): setup steps 2–8, and the club-mode center button. */}
+        <Stack.Screen name="club/onboarding" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="club/broadcast" options={{ headerShown: false, presentation: 'modal', contentStyle: headerlessContentStyle }} />
         {/* The fitness board + any-exercise board (0265) and compare-anyone (0265). Each draws its
             own back header. */}
         <Stack.Screen name="fitness/index" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
@@ -717,6 +740,7 @@ function RootNavigator() {
 function RootLayout() {
   const content = (
     <AuthProvider>
+      <ClubModeProvider>
       <ActiveSessionProvider>
         {/* THE background, mounted once behind the navigator (Ember reskin sweep). <Screen> paints
             it too, but ~9 routes roll their own root wrapper and never go through <Screen> —
@@ -845,6 +869,7 @@ function RootLayout() {
         </ScreenBackground>
         </AfterglowModeProvider>
       </ActiveSessionProvider>
+      </ClubModeProvider>
     </AuthProvider>
   );
 

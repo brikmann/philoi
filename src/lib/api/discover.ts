@@ -241,7 +241,7 @@ export async function joinClub(forestId: string): Promise<JoinOutcome> {
     const s = await joinForest(forestId);
     return s === 'active' ? { kind: 'joined' } : { kind: 'requested' };
   } catch (e) {
-    return { kind: 'error', message: e instanceof Error ? e.message : "Couldn't join this club." };
+    return { kind: 'error', message: e instanceof Error ? e.message : "Couldn't join this circle." };
   }
 }
 
