@@ -2,7 +2,9 @@ import { useId, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { NightSky } from '@/components/ui/night-sky';
 import { Colors } from '@/constants/theme';
+import { useAfterglowMode } from '@/lib/afterglow-mode';
 
 // THE background (DESIGN_LANGUAGE_EMBER §2): a deep-purple radial, lit slightly above centre.
 //
@@ -27,6 +29,7 @@ export function ScreenBackground({ children }: { children?: React.ReactNode }) {
   const uid = useId();
   const grad = `screenBg-${uid}`;
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const afterglow = useAfterglowMode().on;
 
   const onLayout = (e: LayoutChangeEvent) =>
     setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
@@ -53,6 +56,8 @@ export function ScreenBackground({ children }: { children?: React.ReactNode }) {
           </Svg>
         </View>
       ) : null}
+      {/* Afterglow mode (FEED_AND_NAV §5): the night treatment rides every background in the app. */}
+      {afterglow ? <NightSky width={size.w} height={size.h} /> : null}
       {children}
     </View>
   );

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -58,6 +58,14 @@ export function MapScreenV2() {
   const { recheck } = location;
   const [radii, setRadii] = useState<Map<string, number>>(() => new Map());
   const [sheetPlace, setSheetPlace] = useState<string | null>(null);
+  // /map?place=<placeId> (the Log's Places deck, "See posts"): open that venue's sheet. Adjusted during
+  // render when a NEW param arrives (the tab stays mounted), so closing the sheet sticks.
+  const { place: placeParam } = useLocalSearchParams<{ place?: string }>();
+  const [seenPlaceParam, setSeenPlaceParam] = useState<string | undefined>(undefined);
+  if (placeParam !== seenPlaceParam) {
+    setSeenPlaceParam(placeParam);
+    if (placeParam) setSheetPlace(placeParam);
+  }
 
   const [mode, setMode] = useState<MapMode>('places');
   const [places, setPlaces] = useState<LivePlace[]>([]);

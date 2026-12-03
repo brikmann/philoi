@@ -31,6 +31,7 @@ import { CindyHeaderFlame } from '@/components/cindy/cindy-header-flame';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useHasAnyCircle } from '@/hooks/use-has-any-circle';
 import { ActiveSessionProvider } from '@/lib/active-session-context';
+import { AfterglowModeProvider } from '@/lib/afterglow-mode';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-context';
 import { fetchMyActiveLockInSession } from '@/lib/api/lock-ins';
 import { registerPushToken } from '@/lib/notifications';
@@ -723,6 +724,8 @@ function RootLayout() {
             Wrapping each of those individually is seven chances to get a layout subtly wrong; one
             layer here covers them and every route added later. The navigators above it are
             transparent so it shows through. */}
+        {/* Afterglow mode (FEED_AND_NAV §5): above every ScreenBackground so the night layer is app-wide. */}
+        <AfterglowModeProvider>
         <ScreenBackground>
           {/* THE one nav (mock 157 option B). Mounted once, above the navigator, so a single
               drawer serves every route — the bottom tab bar is retired and this is what replaces
@@ -840,6 +843,7 @@ function RootLayout() {
             <OfflineBanner />
           </NavDrawerProvider>
         </ScreenBackground>
+        </AfterglowModeProvider>
       </ActiveSessionProvider>
     </AuthProvider>
   );

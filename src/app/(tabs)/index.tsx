@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { HomeFeed } from '@/components/home/home-feed';
-import { DailyLog } from '@/components/log/daily-log';
+import { AfterglowModeButton, LogModes } from '@/components/log/log-modes';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { RoomsTab } from '@/components/rooms/rooms-tab';
 import { UI_V2 } from '@/constants/feature-flags';
@@ -44,12 +44,13 @@ export default function HomeScreen() {
     if (params.pane === 'rooms' || params.pane === 'friends' || params.pane === 'home') setPane(params.pane);
   }
 
-  // v2 (UI_V2): this tab is the Log — one feed, no Home/Friends/Rooms panes (rooms live in Chat).
+  // v2 (UI_V2): this tab is the Log — Friends ↔ Places by double-tap (FEED_AND_NAV §3), no visible
+  // panes (rooms live in Chat). The moon beside the globals is Afterglow night mode (§5).
   if (UI_V2) {
     return (
       <SafeAreaView edges={['top']} style={styles.safe}>
-        <AppTopBar />
-        <DailyLog />
+        <AppTopBar right={<AfterglowModeButton />} />
+        <LogModes />
       </SafeAreaView>
     );
   }

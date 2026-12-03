@@ -5,11 +5,12 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Tex
 import { AgoraCommentsSheet } from '@/components/agora/agora-comments-sheet';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
 import { AfterglowSection } from '@/components/log/afterglow-section';
-import { LiveRail } from '@/components/log/live-rail';
 import { logKindOf, LogPostCard, StudyMoment } from '@/components/log/log-post-card';
+import { StoryRail } from '@/components/log/story-rail';
 import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { fetchAgoraFeed } from '@/lib/api/agora';
+import { fetchFriendsOnMap } from '@/lib/api/presence';
 import { getErrorMessage } from '@/lib/errors';
 import { logItemKey, useLogSaves } from '@/lib/log-saves';
 import { withPostMeta } from '@/lib/log-meta';
@@ -24,10 +25,15 @@ import type { AgoraItem, AgoraScope } from '@/types/database';
 //   · a live-campus rail across the top (a taste of the Map) and the Afterglow section under it;
 //   · auto-logged study moments woven in as quiet one-liners, so the whole picture shows.
 //
-// Scope is 'all' (friends + your rooms); a brand-new account with nothing there falls back to
-// 'everyone' so the Log never opens on a void — the v1 feed's rule, kept.
+// FRIENDS MODE (FEED_AND_NAV §3): this list is the Log's Friends mode; LogModes double-taps it over to
+// the Places deck. The top is the STORY RAIL (your avatar + Post, then friends who posted today) —
+// it replaced the live-spots rail, whose job (where is campus live?) is the Places deck now.
+//
+// Scope is 'friends'. With nothing from friends it falls back to 'all' (friends + your rooms) and then
+// 'everyone', so the Log never opens on a void — the v1 feed's rule, kept — and says it fell back.
 
 const PAGE = 30;
+const SCOPES: AgoraScope[] = ['friends', 'all', 'everyone'];
 
 /**
  * Never open the Log on a study moment: if the newest items are a run of quiet moments, the newest
@@ -47,8 +53,9 @@ export function DailyLog() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [usedScope, setUsedScope] = useState<AgoraScope>('all');
+  const [usedScope, setUsedScope] = useState<AgoraScope>('friends');
   const [commenting, setCommenting] = useState<AgoraItem | null>(null);
+  const [liveFriendIds, setLiveFriendIds] = useState<Set<string>>(() => new Set());
   const done = useRef(false);
   const { isSaved, toggle } = useLogSaves();
 
@@ -56,12 +63,17 @@ export function DailyLog() {
     try {
       setError(null);
       done.current = false;
-      let next = await fetchAgoraFeed('all', null, PAGE);
-      let scope: AgoraScope = 'all';
-      if (next.length === 0) {
-        next = await fetchAgoraFeed('everyone', null, PAGE);
-        scope = 'everyone';
+      let next: AgoraItem[] = [];
+      let scope: AgoraScope = SCOPES[0];
+      for (const s of SCOPES) {
+        scope = s;
+        next = await fetchAgoraFeed(s, null, PAGE);
+        if (next.length > 0) break;
       }
+      // Who's on a campus spot right now — only for the rail's green dot; a failure just means no dots.
+      fetchFriendsOnMap()
+        .then((f) => setLiveFriendIds(new Set(f.map((x) => x.user_id))))
+        .catch(() => {});
       if (next.length < PAGE) done.current = true;
       setUsedScope(scope);
       setItems(await withPostMeta(next));
@@ -117,8 +129,13 @@ export function DailyLog() {
         ItemSeparatorComponent={Separator}
         ListHeaderComponent={
           <View>
-            <LiveRail />
+            <StoryRail items={items ?? []} liveFriendIds={liveFriendIds} />
             <AfterglowSection items={items ?? []} />
+            {items && items.length > 0 && usedScope !== 'friends' ? (
+              <Text style={styles.fallback}>
+                {usedScope === 'all' ? 'Nothing from friends yet, so here’s your campfires.' : 'Nothing from friends yet, so here’s campus.'}
+              </Text>
+            ) : null}
           </View>
         }
         renderItem={({ item }) => {
@@ -165,6 +182,7 @@ function Separator() {
 const styles = StyleSheet.create({
   list: { paddingBottom: 120 },
   sep: { height: 12 },
+  fallback: { fontFamily: Fonts.body, fontSize: 12, color: Colors.spaceDim, paddingHorizontal: 16, paddingBottom: 10 },
   loader: { marginTop: Spacing.five },
   more: { marginVertical: Spacing.three },
   empty: { marginTop: Spacing.five, alignItems: 'center', gap: 6, paddingHorizontal: Spacing.four },

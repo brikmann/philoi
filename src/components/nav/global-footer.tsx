@@ -33,15 +33,16 @@ const TAB_PATHS: Record<string, TabKey> = {
   '/leaderboards': 'profile',
 };
 
-// v2 (UI_V2): Log · Map · (+) · Board · Chat. Old routes keep resolving and light the slot that now
-// owns them — the Agora (/social) is part of the Log, the lock-in tab and Challenges sit under Board.
-// /profile lights nothing of its own (it's the header avatar now), so it keeps the last slot.
+// v2 (UI_V2, FEED_AND_NAV §4): Log · Map · [Lock in] · Board · Chat. Old routes keep resolving and
+// light the slot that now owns them — the Agora (/social) is part of the Log, Challenges sit under
+// Board, the lock-in picker lights the center. /profile lights nothing of its own (it's the header
+// avatar now), so it keeps the last slot.
 const V2_TAB_PATHS: Record<string, V2TabKey> = {
   '/': 'log',
   '/social': 'log',
   '/map': 'map',
   '/leaderboards': 'board',
-  '/lockin': 'board',
+  '/lockin': 'lockin',
   '/challenges': 'board',
   '/chat': 'chat',
 };
@@ -125,11 +126,9 @@ function GlobalFooterV2() {
       onSelect={(key) => {
         const slot = V2_SLOTS.find((s) => s.key === key);
         if (!slot) return;
-        // The composer opens on top of wherever you are; tabs navigate() back to the one copy.
-        // Never stack a composer on a composer (a fast double-tap lands two presses).
-        if (key === 'compose') {
-          if (pathname !== slot.href) router.push(slot.href as never);
-        } else router.navigate(slot.href as never);
+        // Every slot, the center Lock-in included, is a tab: navigate() back to the one copy, never
+        // a second. Post is not here (FEED_AND_NAV §4) — it's the story rail's own-avatar "+".
+        router.navigate(slot.href as never);
       }}
     />
   );

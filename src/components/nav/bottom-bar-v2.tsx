@@ -4,25 +4,34 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { NavGlyph, type NavGlyphName } from '@/components/ui/nav-glyph';
 import { Colors, Fonts } from '@/constants/theme';
 
-// THE v2 BOTTOM BAR (PHILOI_v2_DIRECTION §5 + design-system "Card & nav"): Log · Map · (+) · Board · Chat.
+// THE v2 BOTTOM BAR (FEED_AND_NAV §4): Log · Map · [Lock in] · Board · Chat.
 //
 // Behind UI_V2 — components/nav/global-footer.tsx picks this or the v1 BottomBar. Presentational only,
 // same contract as v1: the footer decides when it shows, which slot is lit and where a tap goes.
 //
-// Profile is not a slot any more — it's the avatar in the header (AppTopBar under UI_V2).
-// Routes: Log = the (tabs) index (the old Home feed + Agora), Board = (tabs)/leaderboards, Chat =
-// (tabs)/chat, Map = (tabs)/map. The center + is never lit; it opens the composer.
+// The center is LOCK-IN, not Post. Lock-in used to sit under the Board icon and people couldn't find
+// it; it's the primary action, so it gets the raised ember button and goes to the one 4-tile picker
+// (/lockin). Post is not in the bar at all: it's your own avatar with a + at the head of the Log's
+// story rail (components/log/story-rail.tsx), exactly like IG. The Board keeps a slot, demoted from
+// the center.
+//
+// Profile is not a slot — it's the avatar in the header (AppTopBar under UI_V2).
+// Routes: Log = the (tabs) index, Map = (tabs)/map, Lock in = (tabs)/lockin, Board =
+// (tabs)/leaderboards, Chat = (tabs)/chat.
 
-export type V2TabKey = 'log' | 'map' | 'board' | 'chat';
-export type V2SlotKey = V2TabKey | 'compose';
+export type V2TabKey = 'log' | 'map' | 'lockin' | 'board' | 'chat';
+export type V2SlotKey = V2TabKey;
 
-/** The composer the center + opens: the v2 composer (07). */
+/** The v2 composer (07). Opened from the story rail's "Post" avatar and empty states — not the bar. */
 export const V2_COMPOSE_HREF = '/compose';
 
+/** THE one lock-in start route: the 4-tile picker. Center button + every "Start a lock-in" go here. */
+export const V2_LOCKIN_HREF = '/lockin';
+
 export const V2_SLOTS: { key: V2SlotKey; href: string; label: string; glyph: NavGlyphName; center?: boolean }[] = [
-  { key: 'log', href: '/', label: 'Log', glyph: 'flame' },
+  { key: 'log', href: '/', label: 'Log', glyph: 'home' },
   { key: 'map', href: '/map', label: 'Map', glyph: 'map' },
-  { key: 'compose', href: V2_COMPOSE_HREF, label: 'New post', glyph: 'add', center: true },
+  { key: 'lockin', href: V2_LOCKIN_HREF, label: 'Lock in', glyph: 'flame', center: true },
   { key: 'board', href: '/leaderboards', label: 'Board', glyph: 'board' },
   { key: 'chat', href: '/chat', label: 'Chat', glyph: 'chat' },
 ];
@@ -42,7 +51,7 @@ export function BottomBarV2({
   onSelect,
 }: {
   active: V2TabKey | null;
-  /** A lock-in is running — a green dot on Board (where the lock-in CTA lives in v2). */
+  /** A lock-in is running — a green dot on the center Lock-in button. */
   sessionLive: boolean;
   bottomInset: number;
   onSelect: (key: V2SlotKey) => void;
@@ -61,15 +70,17 @@ export function BottomBarV2({
       <View style={styles.bar}>
         {V2_SLOTS.map((slot) => {
           if (slot.center) {
+            const lit = active === slot.key;
             return (
               <Pressable
                 key={slot.key}
                 onPress={() => onSelect(slot.key)}
                 style={styles.slot}
                 hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel={slot.label}>
-                <View style={styles.ring}>
+                accessibilityRole="tab"
+                accessibilityState={{ selected: lit }}
+                accessibilityLabel={sessionLive ? `${slot.label}, lock-in running` : slot.label}>
+                <View style={[styles.ring, lit && styles.ringLit]}>
                   <View style={styles.plus}>
                     <Svg width={PLUS} height={PLUS} style={StyleSheet.absoluteFill}>
                       <Defs>
@@ -80,15 +91,18 @@ export function BottomBarV2({
                       </Defs>
                       <Rect width={PLUS} height={PLUS} rx={PLUS_RADIUS} fill="url(#v2Plus)" />
                     </Svg>
-                    <NavGlyph name="add" size={26} color="#2a1206" />
+                    <NavGlyph name={slot.glyph} size={26} color="#2a1206" />
                   </View>
+                  {sessionLive ? <View style={[styles.liveDot, styles.liveDotCenter]} /> : null}
                 </View>
+                <Text style={[styles.label, styles.centerLabel, { color: lit ? Colors.navEmber2 : Colors.spaceDim }]}>
+                  {slot.label}
+                </Text>
               </Pressable>
             );
           }
 
           const focused = active === slot.key;
-          const live = slot.key === 'board' && sessionLive;
           const tint = focused ? Colors.navEmber2 : Colors.spaceDim;
           return (
             <Pressable
@@ -97,10 +111,9 @@ export function BottomBarV2({
               style={styles.slot}
               accessibilityRole="tab"
               accessibilityState={{ selected: focused }}
-              accessibilityLabel={live ? `${slot.label}, lock-in running` : slot.label}>
+              accessibilityLabel={slot.label}>
               <View>
                 <NavGlyph name={slot.glyph} size={23} color={tint} />
-                {live ? <View style={styles.liveDot} /> : null}
               </View>
               <Text style={[styles.label, { color: tint }]}>{slot.label}</Text>
             </Pressable>
@@ -142,6 +155,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  ringLit: { backgroundColor: '#2a1640' },
+  centerLabel: { marginTop: 2 },
+  liveDotCenter: { top: 2, right: 2, borderColor: '#120B22' },
   plus: {
     width: PLUS,
     height: PLUS,

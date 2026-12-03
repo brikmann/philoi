@@ -22,7 +22,7 @@ import { V2 } from './tokens';
 
 type Mode = 'sign-up' | 'sign-in';
 
-function BreathingFlame({ reduceMotion }: { reduceMotion: boolean }) {
+function BreathingFlame({ reduceMotion, club = false }: { reduceMotion: boolean; club?: boolean }) {
   const glow = useSharedValue(0);
   useEffect(() => {
     if (reduceMotion) return;
@@ -34,8 +34,8 @@ function BreathingFlame({ reduceMotion }: { reduceMotion: boolean }) {
   }));
   return (
     <View style={styles.flameZone}>
-      <Animated.View style={[styles.halo, halo]} />
-      <FlameLogo size={76} />
+      <Animated.View style={[styles.halo, club && styles.haloClub, halo]} />
+      <FlameLogo size={76} ramp={club ? 'club' : 'ember'} />
     </View>
   );
 }
@@ -43,6 +43,7 @@ function BreathingFlame({ reduceMotion }: { reduceMotion: boolean }) {
 export function OnboardingWelcome() {
   const reduceMotion = useReduceMotion();
   const [mode, setMode] = useState<Mode>('sign-up');
+  const [intent, setIntent] = useState<'student' | 'club'>('student');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -94,17 +95,58 @@ export function OnboardingWelcome() {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <StepIndicator current={1} />
 
+        {/* FEED_AND_NAV §7: one welcome, a Student / Club pill that sets intent before the shared
+            sign-in. Student = ember flame, Club = the same flame in purple. */}
+        <View style={styles.intent} accessibilityRole="tablist">
+          {(['student', 'club'] as const).map((k) => {
+            const on = intent === k;
+            return (
+              <Pressable
+                key={k}
+                onPress={() => {
+                  setIntent(k);
+                  setError(null);
+                }}
+                style={[styles.intentItem, on && (k === 'club' ? styles.intentOnClub : styles.intentOn)]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}>
+                <FlameLogo size={14} ramp={k === 'club' ? 'club' : 'ember'} color={on ? undefined : V2.dim} />
+                <Text style={[styles.intentLabel, on && styles.toggleLabelOn]}>{k === 'student' ? 'Student' : 'Club'}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
         <View style={styles.brand}>
-          <BreathingFlame reduceMotion={reduceMotion} />
+          <BreathingFlame reduceMotion={reduceMotion} club={intent === 'club'} />
           <Text style={styles.name}>Philoi</Text>
           <Text style={styles.say} accessibilityLabel="Pronounced fee-LOY. Greek for friends.">
             <Text style={styles.sayPhonetic}>fee-LOY</Text>
             {'  ·  '}
             <Text style={styles.sayGreek}>φίλοι</Text>, friends
           </Text>
-          <Text style={styles.tagline}>Your campus, around one fire.</Text>
+          <Text style={styles.tagline}>{intent === 'club' ? 'Bring your club to the fire.' : 'Your campus, around one fire.'}</Text>
         </View>
 
+        {intent === 'club' ? (
+          // The club path is present but gated for launch (students only). Club accounts, onboarding
+          // and verification are S2 — EVENTS_AND_CLUBS §3–4.
+          <View style={[os.card, styles.clubGate]}>
+            <Text style={styles.clubTitle}>Club accounts are opening soon</Text>
+            <Text style={[os.note, styles.clubBody]}>
+              Verified clubs will post events that light up places on the campus map. We&apos;re onboarding clubs after
+              launch. If you&apos;re a student, you can join now.
+            </Text>
+            <Pressable
+              onPress={() => setIntent('student')}
+              style={styles.clubBack}
+              accessibilityRole="button"
+              accessibilityLabel="Continue as a student">
+              <Text style={styles.clubBackText}>I&apos;m a student</Text>
+            </Pressable>
+          </View>
+        ) : (
+        <>
         <View style={styles.toggle} accessibilityRole="tablist">
           {(['sign-up', 'sign-in'] as const).map((m) => (
             <Pressable
@@ -215,6 +257,8 @@ export function OnboardingWelcome() {
             </Text>
           </View>
         </View>
+        </>
+        )}
 
         <Text style={styles.fine}>By continuing you agree to our Terms &amp; Privacy Policy.</Text>
       </ScrollView>
@@ -251,6 +295,34 @@ const styles = StyleSheet.create({
   toggleOn: { backgroundColor: V2.cardSolid, borderWidth: 1, borderColor: 'rgba(255,122,47,0.45)' },
   toggleLabel: { fontFamily: Fonts.bodySemiBold, fontSize: 13, color: V2.dim },
   toggleLabelOn: { color: V2.ink },
+  intent: {
+    flexDirection: 'row',
+    alignSelf: 'center',
+    backgroundColor: V2.card,
+    borderWidth: 1,
+    borderColor: V2.line,
+    borderRadius: 999,
+    padding: 3,
+    marginTop: 14,
+  },
+  intentItem: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8, paddingHorizontal: 18, borderRadius: 999 },
+  intentOn: { backgroundColor: 'rgba(255,122,47,0.16)', borderWidth: 1, borderColor: 'rgba(255,122,47,0.5)' },
+  intentOnClub: { backgroundColor: 'rgba(185,139,255,0.16)', borderWidth: 1, borderColor: 'rgba(185,139,255,0.55)' },
+  intentLabel: { fontFamily: Fonts.bodyBold, fontSize: 13, color: V2.dim },
+  haloClub: { backgroundColor: 'rgba(185,139,255,0.24)' },
+  clubGate: { gap: 10 },
+  clubTitle: { fontFamily: Fonts.bodyBold, fontSize: 16, color: V2.ink },
+  clubBody: { lineHeight: 18 },
+  clubBack: {
+    marginTop: 4,
+    alignSelf: 'flex-start',
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,122,47,0.5)',
+  },
+  clubBackText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: V2.ember2 },
   fields: { gap: 10 },
   cta: { marginTop: 14 },
   notice: { fontFamily: Fonts.body, fontSize: 12.5, color: V2.gold, textAlign: 'center', marginTop: 8, lineHeight: 17 },

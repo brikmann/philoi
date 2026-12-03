@@ -6,8 +6,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AfterglowToggle } from '@/components/log/afterglow-toggle';
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
+import { Icon } from '@/components/ui/icon';
+import { useDeviceLocation } from '@/hooks/use-device-location';
+import { useAfterglowMode } from '@/lib/afterglow-mode';
+import { placeAt } from '@/lib/campus-geo';
 import { AudienceSelector, PlacePicker, useLivePlaces, V2Section } from '@/components/v2/composer-blocks';
 import { V2 } from '@/components/v2/tokens';
 import { Fonts } from '@/constants/theme';
@@ -21,20 +24,25 @@ import {
   type PreparedAgoraVideo,
 } from '@/lib/api/agora-video';
 import { fetchMyFriends, type Friend } from '@/lib/api/friends';
-import { fetchMyPresence } from '@/lib/api/presence';
+import { fetchMyPresence, fetchPlaceRadii } from '@/lib/api/presence';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
 import type { AgoraAttachInput, AgoraVisibility } from '@/types/database';
 
-// THE v2 COMPOSER (P1 · 07): the center (+). Photo/video + caption, a campus-spot tag (live place
-// picker), tag friends, an audience dial (Friends / Close friends / Campus) and the time-gated
-// Afterglow switch. The building blocks (PlacePicker, AudienceSelector, useLivePlaces) live in
-// components/v2/composer-blocks.tsx and are shared with the chat (+) picker. Do not fork them here.
+// THE v2 COMPOSER (P1 · 07): opened from the Log's story rail ("Post", your avatar +) — it left the
+// footer, whose center is Lock-in now (FEED_AND_NAV §4). Photo/video + caption, a campus-spot tag,
+// tag friends and an audience dial. The building blocks (PlacePicker, AudienceSelector,
+// useLivePlaces) live in components/v2/composer-blocks.tsx and are shared with the chat (+) picker.
 //
-// Posting is the same create_agora_post every composer uses (photo upload, R2 video upload, the
-// attachment list), then set_agora_post_meta (0308) stamps the spot + Afterglow. That second call
-// re-checks the Afterglow window server-side; if it refuses, the post still stands, untagged, and
-// we say so rather than pretend.
+// THE SPOT IS NEVER TYPED (§6). In order: an explicit pick (or "Post from here"), else where you're
+// checked in, else AUTO-DETECTED from the device fix — snapped client-side to the registered venue
+// whose radius contains it (lib/campus-geo placeAt, the same test set_presence runs). Precise-in,
+// venue-out: the fix stays in memory; only the venue id is ever written. One tap changes or clears it.
+// (Off-registry venues via Google Places / MKLocalSearch need maps keys + a native build — staged.)
+//
+// AFTERGLOW IS A MODE, not a per-post switch (§5): while the app-wide night mode is on, the post is
+// an Afterglow post. set_agora_post_meta (0308) stamps the spot + Afterglow and re-checks the window
+// server-side; if it refuses, the post still stands, untagged, and we say so rather than pretend.
 //
 // Tagging friends: agora_posts has no tag table yet, so a tag is written into the caption as
 // "— with Sam, Priya". That is visible text, never a hidden claim. Per-photo tag approval (direction
@@ -62,7 +70,8 @@ export default function ComposeScreen() {
   const [placeId, setPlaceId] = useState<string | null>(seededPlace);
   const [placeTouched, setPlaceTouched] = useState(seededPlace !== null);
   const [audience, setAudience] = useState<AgoraVisibility>(hasCampus ? 'campus' : 'friends');
-  const [afterglow, setAfterglow] = useState(false);
+  const { on: afterglow, status: afterglowStatus } = useAfterglowMode();
+  const [radii, setRadii] = useState<Map<string, number>>(() => new Map());
   const [friends, setFriends] = useState<Friend[]>([]);
   const [tagged, setTagged] = useState<string[]>([]);
   const [showTag, setShowTag] = useState(false);
@@ -85,12 +94,29 @@ export default function ComposeScreen() {
         if (alive) setFriends(f);
       })
       .catch(() => {});
+    fetchPlaceRadii()
+      .then((r) => {
+        if (alive) setRadii(r);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
   }, [userId]);
 
-  const effectivePlace = placeTouched ? placeId : (placeId ?? myPlaceId);
+  // Auto-detect (§6): watch the fix only while nothing better has decided the spot.
+  const autoDetecting = !placeTouched && placeId === null && myPlaceId === null && places.length > 0;
+  const { fix } = useDeviceLocation(autoDetecting);
+  const detected = fix && (fix.accuracy == null || fix.accuracy <= 100) ? placeAt(fix.lat, fix.lng, places, radii) : null;
+
+  const effectivePlace = placeTouched ? placeId : (placeId ?? myPlaceId ?? detected?.place_id ?? null);
+  const placeSource: 'picked' | 'checkin' | 'detected' | null = !effectivePlace
+    ? null
+    : placeTouched || placeId
+      ? 'picked'
+      : myPlaceId
+        ? 'checkin'
+        : 'detected';
   const taggedNames = useMemo(
     () => friends.filter((f) => tagged.includes(f.friend_id)).map((f) => f.display_name),
     [friends, tagged]
@@ -269,6 +295,12 @@ export default function ComposeScreen() {
             setPlaceId(id);
           }}
         />
+        {placeSource === 'detected' || placeSource === 'checkin' ? (
+          <Text style={styles.fine}>
+            {placeSource === 'detected' ? 'Auto-detected from where you are.' : 'From your check-in.'} Not here? Tap
+            another spot, or tap it again to clear.
+          </Text>
+        ) : null}
 
         <V2Section right={<Text style={styles.sectionAction}>{tagged.length ? `${tagged.length} tagged` : ''}</Text>}>
           Tag friends
@@ -310,8 +342,13 @@ export default function ComposeScreen() {
         <V2Section>Audience</V2Section>
         <AudienceSelector value={audience} onChange={setAudience} campusAvailable={hasCampus} />
 
-        <V2Section>Afterglow</V2Section>
-        <AfterglowToggle value={afterglow} onChange={setAfterglow} />
+        {/* Afterglow is the app-wide night mode now (the moon on the Log), not a switch per post. */}
+        {afterglow ? (
+          <View style={styles.afterglowBanner} accessibilityLabel={`Posting to Afterglow, ${afterglowStatus.label}`}>
+            <Icon name="moon" size={15} color="#ff8fc4" />
+            <Text style={styles.afterglowText}>Posting to Afterglow · {afterglowStatus.label}</Text>
+          </View>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -319,6 +356,18 @@ export default function ComposeScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: V2.bg },
+  afterglowBanner: {
+    marginTop: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(185,139,255,.4)',
+    backgroundColor: 'rgba(185,139,255,.08)',
+  },
+  afterglowText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: '#f4f0ff' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -43,9 +43,17 @@ type FlameLogoProps = {
   size?: number;
   /** Override the ember ramp with a flat colour (monochrome contexts — a tab bar glyph). */
   color?: string;
+  /** 'club' = the same flame on a purple ramp (FEED_AND_NAV §7: student = ember, club = purple). */
+  ramp?: 'ember' | 'club';
 };
 
-export function FlameLogo({ size = 24, color }: FlameLogoProps) {
+const RAMPS = {
+  ember: ['#E0612C', '#F2A33C', '#FFD27A'],
+  club: ['#6A3BE0', '#B98BFF', '#E6D4FF'],
+} as const;
+
+export function FlameLogo({ size = 24, color, ramp = 'ember' }: FlameLogoProps) {
+  const [r0, r1, r2] = RAMPS[ramp];
   // Gradient ids are GLOBAL in react-native-svg, and duplicate <Defs> ids make every instance after
   // the first render blank on Android. useId per mount is the fix — same bug EmberIcon hit.
   const uid = useId();
@@ -57,9 +65,9 @@ export function FlameLogo({ size = 24, color }: FlameLogoProps) {
         <Defs>
           {/* Vertical, bottom→top: deep ember at the base rising to pale gold at the tip. */}
           <LinearGradient id={grad} x1="0" y1="1" x2="0" y2="0">
-            <Stop offset="0" stopColor="#E0612C" />
-            <Stop offset="0.55" stopColor="#F2A33C" />
-            <Stop offset="1" stopColor="#FFD27A" />
+            <Stop offset="0" stopColor={r0} />
+            <Stop offset="0.55" stopColor={r1} />
+            <Stop offset="1" stopColor={r2} />
           </LinearGradient>
         </Defs>
       ) : null}
