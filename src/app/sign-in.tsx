@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as AppleAuthentication from 'expo-apple-authentication';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -34,6 +33,7 @@ import {
   signInWithApple,
   signInWithGoogle,
 } from '@/lib/auth/providers';
+import { AppleSignInButton } from '@/components/auth/apple-sign-in-button';
 import { getErrorMessage } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 
@@ -241,9 +241,8 @@ function SignInScreenV1({ onHintCleared }: { onHintCleared?: () => void } = {}) 
         {/* The real branded buttons, the same ones the plain screen draws — Apple's own component,
             offered wherever Google is, so 4.8's equivalence holds here too. */}
         {appleAvailable && (
-          <AppleAuthentication.AppleAuthenticationButton
-            buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
-            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+          <AppleSignInButton
+            kind="sign-in"
             cornerRadius={15}
             style={styles.appleBtn}
             onPress={() => void run(signInWithApple, true)}
@@ -284,9 +283,8 @@ function SignInScreenV1({ onHintCleared }: { onHintCleared?: () => void } = {}) 
       {/* Sign in with Apple (Guideline 4.8): offered wherever Google is, at the same size and weight,
           and drawn with Apple's own button — the HIG allows only that or a close copy of it. */}
       {appleAvailable && (
-        <AppleAuthentication.AppleAuthenticationButton
-          buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-          buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+        <AppleSignInButton
+          kind="continue"
           cornerRadius={15}
           style={styles.appleBtn}
           onPress={() => void run(signInWithApple)}

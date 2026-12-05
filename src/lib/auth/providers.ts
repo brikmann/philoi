@@ -212,7 +212,30 @@ async function signInWithGoogleNative() {
   if (error) throw error;
 }
 
+// WEB: a full-page redirect, not a popup. Supabase sends the tab to the provider and back to
+// /auth/callback on this origin; the client (detectSessionInUrl, web only — lib/supabase.ts) lifts
+// the session out of that URL as it boots, and the PKCE verifier survives the round trip in
+// localStorage. Never resolves on success: the page is navigating away.
+//
+// ⚠ REQUIRES `<origin>/auth/callback` (e.g. https://app.philoi.app/**) in Supabase's Auth → URL
+// Configuration → Redirect URLs, or Supabase falls back to the Site URL and the tab lands on the
+// marketing site with no session.
+async function signInWithOAuthRedirectWeb(provider: 'google' | 'apple') {
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider,
+    options: {
+      redirectTo: `${window.location.origin}/auth/callback`,
+      ...(provider === 'google' ? { queryParams: { prompt: 'select_account' } } : {}),
+    },
+  });
+  if (error) throw error;
+}
+
 export async function signInWithGoogle() {
+  if (Platform.OS === 'web') {
+    await signInWithOAuthRedirectWeb('google');
+    return;
+  }
   if (Platform.OS === 'android') {
     try {
       await signInWithGoogleNative();
@@ -232,7 +255,13 @@ export async function signInWithGoogle() {
  * simulator). The sign-in screen renders the button only when this resolves true — Apple's own
  * button on a device that can't complete the flow is worse than no button.
  */
+// Web Sign in with Apple needs a Services ID, a verified domain and the Supabase Apple provider
+// set up for it, none of which the app can detect. Off until EXPO_PUBLIC_WEB_APPLE_SIGNIN=1, so the
+// web never shows an Apple button that can't finish.
+const WEB_APPLE_SIGNIN = process.env.EXPO_PUBLIC_WEB_APPLE_SIGNIN === '1';
+
 export async function isAppleSignInAvailable(): Promise<boolean> {
+  if (Platform.OS === 'web') return WEB_APPLE_SIGNIN;
   if (Platform.OS !== 'ios') return false;
   try {
     return await AppleAuthentication.isAvailableAsync();
@@ -252,6 +281,13 @@ export async function isAppleSignInAvailable(): Promise<boolean> {
  * fails with "Nonces mismatch".
  */
 export async function signInWithApple() {
+  if (Platform.OS === 'web') {
+    // Apple's web flow is the same Supabase OAuth redirect as Google's (see signInWithOAuthRedirectWeb).
+    // The full_name stamp below needs the native credential, so it is skipped here; setup-handle
+    // asks for the display name either way.
+    await signInWithOAuthRedirectWeb('apple');
+    return;
+  }
   const rawNonce = Crypto.randomUUID();
   const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
 

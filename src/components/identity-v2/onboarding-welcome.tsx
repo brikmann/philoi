@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as AppleAuthentication from 'expo-apple-authentication';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
@@ -11,6 +10,7 @@ import { Fonts } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { isPlausibleEmail, MIN_PASSWORD, signInWithEmail, signUpWithEmail } from '@/lib/auth/email-password';
 import { isAppleSignInAvailable, isSignInCancelled, signInWithApple, signInWithGoogle } from '@/lib/auth/providers';
+import { AppleSignInButton } from '@/components/auth/apple-sign-in-button';
 import { setClubSignupIntent } from '@/lib/club/signup-intent';
 import { getErrorMessage } from '@/lib/errors';
 
@@ -233,9 +233,8 @@ export function OnboardingWelcome() {
             size). Apple's own component, as the HIG requires. */}
         <View style={styles.socialRow}>
           {appleAvailable ? (
-            <AppleAuthentication.AppleAuthenticationButton
-              buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+            <AppleSignInButton
+              kind="continue"
               cornerRadius={12}
               style={styles.socialBtn}
               onPress={() => void social(signInWithApple)}

@@ -28,6 +28,7 @@ import { RankUpWatcher } from '@/components/rank-up-watcher';
 import { CLUBS_ENABLED, ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { RelicUnlockWatcher } from '@/components/relic-unlock-watcher';
 import { CindyHeaderFlame } from '@/components/cindy/cindy-header-flame';
+import { WebShell } from '@/components/web/web-shell';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useHasAnyCircle } from '@/hooks/use-has-any-circle';
 import { ActiveSessionProvider } from '@/lib/active-session-context';
@@ -909,7 +910,9 @@ function RootLayout() {
       <SafeAreaProvider initialMetrics={initialWindowMetrics ?? FALLBACK_METRICS}>
         <StatusBar style="light" />
         {/* No-op wrapper when POSTHOG_API_KEY isn't set — see src/lib/posthog.ts. */}
-        {posthog ? <PostHogProvider client={posthog}>{content}</PostHogProvider> : content}
+        {/* Web: frames the app in a centred phone-width column on desktop (web-shell.web.tsx).
+            Native: a pass-through. */}
+        <WebShell>{posthog ? <PostHogProvider client={posthog}>{content}</PostHogProvider> : content}</WebShell>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
