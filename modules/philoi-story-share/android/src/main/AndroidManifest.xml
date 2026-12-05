@@ -3,6 +3,8 @@
        Stories button always falls back to the share sheet even with Instagram installed. -->
   <queries>
     <package android:name="com.instagram.android" />
+    <!-- Same reason for Snapchat (Creative Kit Lite): without it the Snap button always falls back. -->
+    <package android:name="com.snapchat.android" />
   </queries>
   <application>
     <provider

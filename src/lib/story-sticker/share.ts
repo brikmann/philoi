@@ -9,6 +9,7 @@ import StoryShare from '../../../modules/philoi-story-share';
 // predates any of them must fail inside these try/catches, never at bundle load.
 
 const FACEBOOK_APP_ID: string | null = Constants.expoConfig?.extra?.facebookAppId ?? null;
+const SNAP_CLIENT_ID: string | null = Constants.expoConfig?.extra?.snapClientId ?? null;
 
 /** What the Stories composer shows before a photo is picked — the brand's deep purple. */
 const STORY_TOP = '#1A1028';
@@ -122,23 +123,54 @@ export async function shareStoryToInstagram(uri: string): Promise<boolean> {
   }
 }
 
+/** True when a full-frame Story can go straight into Snapchat: native Lite hand-off, client ID, Snapchat installed. */
+export function canShareStoryToSnapchat(): boolean {
+  if (!SNAP_CLIENT_ID || !StoryShare?.isSnapchatAvailable) return false;
+  try {
+    return StoryShare.isSnapchatAvailable();
+  } catch {
+    return false;
+  }
+}
+
+export type SnapShareResult = 'shared' | 'cancelled' | 'unavailable';
+
 /**
- * Snapchat. Snap's one-tap path is Creative Kit, which needs its native SDK and a Snap Kit client
- * ID that do not exist for com.philoi.app yet (SOUVENIRS §7). Until then this IS the share sheet,
- * where Snapchat appears as a target. Kept as its own function so the button, its analytics and
- * every call site are already in place the day Creative Kit lands: only this body changes.
+ * Snap Creative Kit Lite: the frame as the whole Snap, the caption under it. Snap froze its
+ * installable SDK in 2024; Lite has no attachment-URL field, so the destination link is the frame's
+ * own philoi.app/username footer plus the caption text. 'unavailable' = no build support, no client
+ * ID, Snapchat not installed or it refused; the caller falls back. Lite never reports a cancel.
  */
-export async function shareStoryToSnapchat(uri: string): Promise<void> {
-  await shareStickerSystem(uri, 'Share to Snapchat');
+export async function shareImageToSnapchat({ fileUri, caption }: { fileUri: string; caption?: string | null }): Promise<SnapShareResult> {
+  if (!SNAP_CLIENT_ID || !StoryShare?.shareImageToSnapchat) return 'unavailable';
+  try {
+    return await StoryShare.shareImageToSnapchat(fileUri, SNAP_CLIENT_ID, caption ?? null);
+  } catch (e) {
+    console.warn('[story] Snapchat hand-off failed:', e);
+    return 'unavailable';
+  }
+}
+
+/** Snapchat, falling back to the share sheet (where Snapchat is still a target) when Lite can't run. */
+export async function shareStoryToSnapchat(uri: string, caption?: string | null): Promise<SnapShareResult> {
+  const result = await shareImageToSnapchat({ fileUri: uri, caption });
+  if (result === 'unavailable') await shareStickerSystem(uri, 'Share to Snapchat');
+  return result;
 }
 
 export type StoryTarget = 'instagram' | 'snapchat' | 'save' | 'system';
 
 /**
- * Capture and send one full frame. Every target lands somewhere: Instagram falls back to the share
- * sheet when it is missing or refuses. Resolves true when the target took it (or the sheet opened).
+ * Capture and send one full frame. Every target lands somewhere: Instagram and Snapchat fall back to
+ * the share sheet when missing or refused. Resolves true when the target took it (or the sheet opened).
+ * `caption` rides along only where the target supports one (Snapchat).
  */
-export async function sendStory(ref: RefObject<View | null>, target: StoryTarget, dialogTitle: string): Promise<boolean> {
+export async function sendStory(
+  ref: RefObject<View | null>,
+  target: StoryTarget,
+  dialogTitle: string,
+  caption?: string | null,
+): Promise<boolean> {
   const uri = await captureStory(ref);
   if (!uri) return false;
   if (target === 'instagram') {
@@ -147,7 +179,7 @@ export async function sendStory(ref: RefObject<View | null>, target: StoryTarget
     return true;
   }
   if (target === 'snapchat') {
-    await shareStoryToSnapchat(uri);
+    await shareStoryToSnapchat(uri, caption);
     return true;
   }
   if (target === 'save') return saveStickerToLibrary(uri);
