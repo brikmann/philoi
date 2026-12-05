@@ -12,7 +12,6 @@ import { Icon } from '@/components/ui/icon';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { Colors, Fonts } from '@/constants/theme';
 import { agoraPhotoUrl } from '@/lib/api/agora';
-import { useAuth } from '@/lib/auth/auth-context';
 import { itemVideo } from '@/lib/api/agora-video';
 import { useAuth } from '@/lib/auth/auth-context';
 import { formatRelativeTime, formatSessionDuration } from '@/lib/format';
