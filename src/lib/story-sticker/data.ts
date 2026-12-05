@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react';
 
-import { fetchMyRanks } from '@/lib/api/goals';
 import { fetchUserBoardPosition } from '@/lib/api/leaderboard-social';
 import { useAuth } from '@/lib/auth/auth-context';
 import { formatDistanceKm, formatDurationClock } from '@/lib/format';
 import { GOAL_TYPE_META } from '@/lib/goal-types';
-import { formatRankTier, nextRank, xpProgressRatio } from '@/lib/rank-tiers';
 import { supabase } from '@/lib/supabase';
-import type { GoalType, MyRank, RankTierName } from '@/types/database';
+import type { GoalType } from '@/types/database';
 
-// Everything the story sticker prints, gathered from RPCs that already exist (get_my_ranks,
-// get_my_program, get_user_board_position) plus the finished session itself. Each fetch fails
+// Everything the story sticker prints, gathered from RPCs that already exist (get_identity_badges,
+// get_user_board_position) plus the finished session itself. Each fetch fails
 // soft: a missing piece hides its line rather than blocking the share, because get_my_program and
 // lift_sets ride on migrations (0247/0249) that may not be applied where this build is pointed.
 
@@ -25,18 +23,6 @@ export type StickerSession = {
   distanceM?: number | null;
   /** Override for the streak flex; defaults to the profile's current streak. */
   streakDays?: number;
-};
-
-export type StickerRank = {
-  tier: RankTierName;
-  division: number;
-  label: string;
-  /** The next rung's label, or null at max rank (Primordial). */
-  nextLabel: string | null;
-  /** 0..1 — xp_into_tier / xp_for_next_tier. */
-  ratio: number;
-  /** "360 to Gold I", or "Max rank". */
-  toNext: string;
 };
 
 export type StickerModel = {
@@ -54,7 +40,6 @@ export type StickerModel = {
   /** The discipline line: "5.2 km · 5:28/km" for a run, "4,200 lb moved" for a gym session. */
   disciplineLine: string | null;
   xpEarned: number;
-  rank: StickerRank | null;
   streakDays: number;
   campus: { value: string; label: string; phrase: string } | null;
   /** Gym only — one row per exercise, in the order they were done. Empty for every other session. */
@@ -99,20 +84,6 @@ export function shortUniversityName(name: string): string {
     .split(/\s+/)
     .filter(Boolean);
   return words[words.length - 1] ?? name;
-}
-
-export function buildRank(r: MyRank): StickerRank {
-  const up = nextRank(r.tier, r.division);
-  const atMax = !up || r.xp_for_next_tier <= 0;
-  const remaining = Math.max(0, Math.round(r.xp_for_next_tier - r.xp_into_tier));
-  return {
-    tier: r.tier,
-    division: r.division,
-    label: formatRankTier(r.tier, r.division),
-    nextLabel: atMax ? null : formatRankTier(up.tier, up.division),
-    ratio: xpProgressRatio(r.xp_into_tier, r.xp_for_next_tier),
-    toNext: atMax ? 'Max rank' : `${remaining.toLocaleString()} to ${formatRankTier(up.tier, up.division)}`,
-  };
 }
 
 const LB_PER_KG = 2.20462;
@@ -163,14 +134,13 @@ async function fetchWorkoutRows(checkInId: string): Promise<WorkoutRow[]> {
 type Fetched = {
   /** The check-in these were fetched for — a session-specific piece is ignored for any other. */
   forCheckIn: string | null;
-  rank: MyRank | null;
   patron: StickerModel['patron'];
   board: { board: 'My uni' | 'Global'; rank: number } | null;
   gymVolumeLb: number;
   workout: WorkoutRow[];
 };
 
-const EMPTY: Fetched = { forCheckIn: null, rank: null, patron: null, board: null, gymVolumeLb: 0, workout: [] };
+const EMPTY: Fetched = { forCheckIn: null, patron: null, board: null, gymVolumeLb: 0, workout: [] };
 
 export function useStickerModel(session: StickerSession | null): { model: StickerModel | null } {
   const { profile } = useAuth();
@@ -184,7 +154,6 @@ export function useStickerModel(session: StickerSession | null): { model: Sticke
     let cancelled = false;
     const soft = <T,>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallback);
     void Promise.all([
-      soft(fetchMyRanks().then((rs) => rs.find((r) => r.scope === 'universal') ?? null), null),
       soft(
         // get_identity_badges, not get_my_program: since 0293 the badge is the CHOSEN patron only,
         // while get_my_program falls back to the program's old house for installed builds.
@@ -200,9 +169,9 @@ export function useStickerModel(session: StickerSession | null): { model: Sticke
       userId ? soft(fetchUserBoardPosition(userId), null) : Promise.resolve(null),
       isGym ? soft(fetchGymVolumeLb(checkInId), 0) : Promise.resolve(0),
       isGym ? soft(fetchWorkoutRows(checkInId), []) : Promise.resolve([]),
-    ]).then(([rank, patron, board, gymVolumeLb, workout]) => {
+    ]).then(([patron, board, gymVolumeLb, workout]) => {
       if (cancelled) return;
-      setFetched({ forCheckIn: checkInId, rank, patron, board, gymVolumeLb, workout });
+      setFetched({ forCheckIn: checkInId, patron, board, gymVolumeLb, workout });
     });
     return () => {
       cancelled = true;
@@ -255,7 +224,6 @@ export function useStickerModel(session: StickerSession | null): { model: Sticke
       goalLabel: session.goalDetail || GOAL_TYPE_META[session.goalType].label,
       disciplineLine,
       xpEarned: session.xpEarned,
-      rank: fetched.rank ? buildRank(fetched.rank) : null,
       streakDays: session.streakDays ?? profile?.current_streak ?? 0,
       campus,
       exercises,

@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,11 +9,11 @@ import { IconText, type IconName } from '@/components/ui/icon';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { track } from '@/lib/analytics';
-import { getItem, isDefaultItem } from '@/lib/economy/catalog';
+import { isDefaultItem } from '@/lib/economy/catalog';
 import { useFlameRamp } from '@/lib/economy/flame-ramp';
 import { useEquipped } from '@/lib/economy/loadout';
 import { useStickerModel, type StickerSession } from '@/lib/story-sticker/data';
-import { useStickerPrefs, type StickerBackdrop } from '@/lib/story-sticker/prefs';
+import { useStickerPrefs } from '@/lib/story-sticker/prefs';
 import {
   canShareToInstagramStories,
   captureSticker,
@@ -31,13 +30,12 @@ type Props = {
 
 type Busy = 'instagram' | 'save' | 'system' | null;
 
-// The share flow for the story sticker: a live preview, the backdrop choice (My photo / My
-// cosmetic), the opt-in flexes, and the three ways out — Instagram Stories (the Strava hand-off),
+// The share flow for the story sticker: a live preview, the opt-in flexes, and the three ways out — Instagram Stories (the Strava hand-off),
 // Save image, and the system share sheet for everything else.
 //
-// The preview is NOT what gets photographed. It is scaled to fit the phone and plays a rare card's
-// live layer; the export is a second, hidden instance at the fixed 360pt layout with the art held
-// still, so the PNG is the same pixels on every device and never catches the art mid-frame.
+// The preview is NOT what gets photographed. It is scaled to fit the phone; the export is a second,
+// hidden instance at the fixed 360pt layout, so the PNG is the same pixels on every device. Nothing
+// on the card animates, so the two render identically.
 export function StoryShareSheet({ visible, session, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
@@ -50,18 +48,14 @@ export function StoryShareSheet({ visible, session, onClose }: Props) {
   const [exportSize, setExportSize] = useState({ width: 0, height: 0 });
   const exportRef = useRef<View>(null);
 
-  const equippedCard = useEquipped('card');
   const flame = useEquipped('flame');
   const flare = useEquipped('flare');
   const ramp = useFlameRamp();
-  // The worn fire tints the glass card only when there IS one beyond the starter flame — the base
-  // ramp is the brand ember, which the card already uses.
+  // The same resolved ramp as every other flame surface (a flare overrides the flame). It tints the
+  // glass only when there IS a fire beyond the stock flame — free tier and the default loadout get
+  // the generic glass (null).
   const tinted = !!flare || (!!flame && !isDefaultItem(flame.id));
-  const skin: StickerSkin = {
-    backdrop: prefs.backdrop,
-    card: equippedCard ?? getItem('card-base-hearth') ?? null,
-    flameRamp: tinted ? ramp : null,
-  };
+  const skin: StickerSkin = { flameRamp: tinted ? ramp : null };
 
   const scale = Math.min(1, (screenW - Spacing.four * 2 - 24) / STICKER_WIDTH);
   const igReady = canShareToInstagramStories();
@@ -88,9 +82,7 @@ export function StoryShareSheet({ visible, session, onClose }: Props) {
       }
       void track('story_sticker_shared', {
         target: target === 'instagram' && !done ? 'system' : target,
-        backdrop: prefs.backdrop,
         goal_type: session?.goalType ?? null,
-        rank: prefs.showRank,
         streak: prefs.showStreak,
         campus: prefs.showCampus,
         exercises: prefs.showExercises && (model?.exercises.length ?? 0) > 0,
@@ -113,32 +105,9 @@ export function StoryShareSheet({ visible, session, onClose }: Props) {
         </View>
 
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-          <View style={styles.segment}>
-            {(['photo', 'cosmetic'] as StickerBackdrop[]).map((b) => (
-              <Pressable
-                key={b}
-                onPress={() => setPrefs({ backdrop: b })}
-                style={[styles.segmentBtn, prefs.backdrop === b && styles.segmentOn]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: prefs.backdrop === b }}
-              >
-                <Text style={[styles.segmentText, prefs.backdrop === b && styles.segmentTextOn]}>
-                  {b === 'photo' ? 'My photo' : 'My cosmetic'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={styles.hint}>
-            {prefs.backdrop === 'photo'
-              ? 'A see-through sticker — drop it on your own photo in Stories.'
-              : 'Your equipped card fills the sticker. No photo needed.'}
-          </Text>
-
           {/* The canvas: a checkerboard shows the transparency the PNG really has. */}
           <View style={styles.canvas}>
-            {prefs.backdrop === 'photo' ? <Checker /> : (
-              <LinearGradient colors={['#241A12', '#14181F', '#0C0E14']} style={StyleSheet.absoluteFill} />
-            )}
+            <Checker />
             {model ? (
               <View style={{ width: STICKER_WIDTH * scale, height: previewH * scale }}>
                 <View
@@ -153,7 +122,6 @@ export function StoryShareSheet({ visible, session, onClose }: Props) {
                     model={model}
                     prefs={prefs}
                     skin={skin}
-                    motion="full"
                     onLayout={(e) => setPreviewH(e.nativeEvent.layout.height)}
                   />
                 </View>
@@ -170,13 +138,6 @@ export function StoryShareSheet({ visible, session, onClose }: Props) {
             <View style={styles.toggles}>
               <Text style={styles.togglesTitle}>Add your flexes</Text>
               <Text style={styles.togglesSub}>Earned it? Show it off.</Text>
-              <ToggleRow
-                name="Rank"
-                detail={model?.rank?.label ?? 'Loading…'}
-                value={prefs.showRank}
-                disabled={!model?.rank}
-                onChange={(v) => setPrefs({ showRank: v })}
-              />
               <ToggleRow
                 name="Day streak"
                 detail={model && model.streakDays > 0 ? `${model.streakDays} days` : 'No streak yet'}
@@ -226,7 +187,7 @@ export function StoryShareSheet({ visible, session, onClose }: Props) {
           </View>
         </View>
 
-        {/* The export instance — fixed 360pt layout, art held still, never visible. */}
+        {/* The export instance — fixed 360pt layout, never visible. */}
         {model ? (
           <View style={styles.offscreen} pointerEvents="none">
             <StorySticker
@@ -234,7 +195,6 @@ export function StoryShareSheet({ visible, session, onClose }: Props) {
               model={model}
               prefs={prefs}
               skin={skin}
-              motion="still"
               onLayout={(e) => setExportSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
             />
           </View>
@@ -327,38 +287,6 @@ const styles = StyleSheet.create({
   scroll: {
     paddingHorizontal: Spacing.four,
     paddingBottom: Spacing.four,
-  },
-  segment: {
-    flexDirection: 'row',
-    backgroundColor: '#171222',
-    borderRadius: 12,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: '#2C2340',
-  },
-  segmentBtn: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 9,
-    borderRadius: 9,
-  },
-  segmentOn: {
-    backgroundColor: '#2C2340',
-  },
-  segmentText: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 13,
-    color: Colors.textTertiary,
-  },
-  segmentTextOn: {
-    color: Colors.ink,
-  },
-  hint: {
-    fontFamily: Fonts.body,
-    fontSize: 12,
-    color: Colors.muted,
-    textAlign: 'center',
-    marginTop: Spacing.two,
   },
   canvas: {
     marginTop: Spacing.three,
