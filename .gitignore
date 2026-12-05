@@ -97,3 +97,6 @@ supabase/grant_reviewer_access.sql
 /design-mocks/
 /_tmpframes/
 *.bak
+
+# Expo Simulators session file: holds live controller credentials (written by `eas simulator:start`)
+.env.eas-simulator
