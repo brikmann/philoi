@@ -33,6 +33,8 @@
     },
     "simulator": {
       "extends": "development",
+      "developmentClient": false,
+      "channel": "simulator",
       "ios": {
         "simulator": true,
         "env": {
