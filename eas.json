@@ -19,7 +19,10 @@
         "REVENUECAT_IOS_KEY": "appl_PEPUaAMnUXdwvXlxBqUhKYxdwmI",
         "REVENUECAT_ANDROID_KEY": "goog_CYTmPnqpPEjJtufdLOlhWbBSGzB",
         "EXPO_PUBLIC_SNAP_CLIENT_ID": "7bb825d1-8351-424b-855d-68b9eda09f1d",
-        "FACEBOOK_APP_ID": "1170451941990731"
+        "FACEBOOK_APP_ID": "1170451941990731",
+        "EXPO_PUBLIC_UI_V2": "1",
+        "EXPO_PUBLIC_SPOTIFY_CLIENT_ID": "6fa669bfe6024e7f8686f3fe55dcc96a",
+        "SPOTIFY_CLIENT_ID": "6fa669bfe6024e7f8686f3fe55dcc96a"
       },
       "ios": {
         "env": {
