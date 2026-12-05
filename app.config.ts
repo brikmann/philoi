@@ -474,6 +474,10 @@ const config: ExpoConfig = {
     // in code, just its OAuth client's SHA-1 registered in Google Cloud Console.
     googleWebClientId: process.env.GOOGLE_WEB_CLIENT_ID ?? null,
     googleIosClientId: process.env.GOOGLE_IOS_CLIENT_ID ?? null,
+    // Spotify connect (src/lib/spotify.ts) — a PUBLIC client ID, like the Google ones above; the
+    // secret is SPOTIFY_CLIENT_SECRET on the Supabase project only. Null = the row reads "not
+    // available yet" instead of opening a broken authorize page.
+    spotifyClientId: process.env.SPOTIFY_CLIENT_ID ?? null,
     eas: {
       projectId: 'f1031c6d-fd56-4d27-880a-0e87a7953f05',
     },

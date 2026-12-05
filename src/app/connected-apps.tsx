@@ -12,7 +12,9 @@ import { useFitnessConnection } from '@/hooks/use-fitness-connection';
 import { CalendarConsentDialog } from '@/components/calendar-consent-dialog';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useGoogleCalendarConnection } from '@/hooks/use-google-calendar-connection';
+import { useSpotifyConnection } from '@/hooks/use-spotify-connection';
 import { useStravaConnection } from '@/hooks/use-strava-connection';
+import { isSpotifySupported } from '@/lib/spotify';
 import { getErrorMessage } from '@/lib/errors';
 import { getPlatformFitnessSource, isDeviceFitnessSupported } from '@/lib/fitness-sync';
 import { isStravaSupported } from '@/lib/strava';
@@ -296,6 +298,34 @@ function GoogleCalendarRow() {
   );
 }
 
+const SPOTIFY_SOURCE: SyncSource = {
+  ...FITNESS_SYNC_SOURCES[0],
+  key: 'spotify' as SyncSource['key'],
+  name: 'Spotify',
+  detail: 'Your anthem · listening now',
+  icon: 'musical-notes',
+  iconBg: '#0f2a1a',
+  iconColor: '#1DB954',
+};
+
+function SpotifyRow() {
+  const bundle = useSpotifyConnection();
+  useFocusEffect(
+    useCallback(() => {
+      void bundle.refresh();
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh is stable per hook instance
+    }, [])
+  );
+  return (
+    <ConnectableRow
+      source={{ ...SPOTIFY_SOURCE, detail: bundle.connected && bundle.accountName ? `Connected · ${bundle.accountName}` : SPOTIFY_SOURCE.detail }}
+      supported={bundle.supported}
+      bundle={bundle}
+      notSupportedMessage="Spotify isn’t available on this build yet."
+    />
+  );
+}
+
 export default function ConnectedAppsScreen() {
   const router = useRouter();
   const platformSource = getPlatformFitnessSource();
@@ -336,6 +366,23 @@ export default function ConnectedAppsScreen() {
             <Text style={styles.rationaleLinkText}>How Philoi uses Health Connect data</Text>
             <UiGlyph name="forward" size={12} color={Colors.navEmber2} />
           </Pressable>
+        )}
+
+        {/* ShareSpot 367 · Music. Same "only what can connect" rule as the rest of this screen: the
+            row exists only once SPOTIFY_CLIENT_ID is configured (src/lib/spotify.ts). */}
+        {isSpotifySupported() && (
+          <>
+            <SpaceSection>Music</SpaceSection>
+            <View style={styles.group}>
+              <SpotifyRow />
+            </View>
+            <View style={styles.privacy}>
+              <UiGlyph name="lock" size={13} color={Colors.green} />
+              <Text style={styles.privacyText}>
+                Only what’s playing right now, for your anthem and lock-in chip. Never stored, never your history.
+              </Text>
+            </View>
+          </>
         )}
 
         <SpaceSection>Productivity</SpaceSection>
