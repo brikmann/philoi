@@ -93,8 +93,9 @@ const config: ExpoConfig = {
       UIBackgroundModes: ['audio'],
       // The story-share sticker (modules/philoi-story-share). canOpenURL answers false for any
       // scheme not declared here, so without it "Share to Instagram Stories" always falls back to
-      // the share sheet even with Instagram installed.
-      LSApplicationQueriesSchemes: ['instagram-stories'],
+      // the share sheet even with Instagram installed. `snapchat` is the same rule for Snap's
+      // Creative Kit Lite hand-off (snapchat://creativekit/preview/1).
+      LSApplicationQueriesSchemes: ['instagram-stories', 'snapchat'],
       // The v2 Map (FIX-E). Foreground "when in use" ONLY — no Always, no background location mode.
       // The device fix is sent to set_presence, which snaps it to a campus venue and discards it;
       // nothing ever stores or shows raw coordinates. Declared here rather than through
@@ -509,6 +510,10 @@ const config: ExpoConfig = {
     // App ID registered for Instagram's Stories sharing — Instagram rejects the hand-off without
     // one. Null = the Stories button falls back to the system share sheet; nothing throws.
     facebookAppId: process.env.FACEBOOK_APP_ID ?? null,
+    // Snap Kit PUBLIC OAuth client ID, sent with every Creative Kit Lite share (modules/
+    // philoi-story-share). Snapchat refuses a share whose client id and bundle id don't match the
+    // Snap Kit portal app. Null = the Snapchat button uses the system share sheet; nothing throws.
+    snapClientId: process.env.EXPO_PUBLIC_SNAP_CLIENT_ID ?? null,
     // Native Google Sign-In (punchlist 2, §0) — both are PUBLIC client IDs (safe client-side,
     // same trust level as an OAuth redirect URI). googleWebClientId MUST be the exact Client ID
     // already configured in Supabase's Google provider (Auth > Providers > Google) — that's what

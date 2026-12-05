@@ -1191,6 +1191,11 @@ export type AnalyticsEventName =
   | 'story_sticker_shared'
   // The drawer's Share campfire sheet (FIX-G). `target` is instagram_stories | image | link | copy.
   | 'campfire_shared'
+  // SOUVENIRS: a full-frame story left the app. `surface` is souvenir | afterglow | moment | builder;
+  // `target` is instagram | snapchat | save | system.
+  | 'story_shared'
+  // SOUVENIRS §1: the weekly souvenir was opened (`from` = push | link).
+  | 'souvenir_viewed'
   // "Share → Philoi" (mock 324, 0286): a post made from a photo / clip shared in from another app.
   | 'shared_post_created'
   // The Agora (AGORA_SPEC) — appended block. No event carries a cheer or comment COUNT, only that

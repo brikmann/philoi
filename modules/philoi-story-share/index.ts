@@ -10,6 +10,20 @@ type PhiloiStoryShareModule = {
   isInstagramAvailable: () => boolean;
   /** Resolves false when Instagram could not be opened (not installed, file missing). */
   shareStickerToInstagram: (fileUri: string, appId: string, topColor: string, bottomColor: string) => Promise<boolean>;
+  /**
+   * SOUVENIRS §3/§5 · a full-bleed 9:16 image as the Story's BACKGROUND (not a sticker over the
+   * person's own photo). The Afterglow story and the weekly souvenir are already the whole frame.
+   * Optional: builds cut before it existed lack the function, and share.ts falls back.
+   */
+  shareBackgroundToInstagram?: (fileUri: string, appId: string) => Promise<boolean>;
+  /** True when Snapchat is installed and accepts the Creative Kit Lite hand-off. Optional, as above. */
+  isSnapchatAvailable?: () => boolean;
+  /**
+   * Snap Creative Kit Lite: the image as the whole Snap in Snapchat's Preview screen, with an
+   * optional caption (Snap caps it at 250 chars). Lite has no attachment-URL field and reports
+   * nothing back once Snapchat opens, so it resolves 'shared' or 'unavailable', never 'cancelled'.
+   */
+  shareImageToSnapchat?: (fileUri: string, clientId: string, caption: string | null) => Promise<'shared' | 'unavailable'>;
 };
 
 export default requireOptionalNativeModule<PhiloiStoryShareModule>('PhiloiStoryShare');

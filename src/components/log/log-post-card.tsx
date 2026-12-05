@@ -8,10 +8,13 @@ import { AgoraVideoTile } from '@/components/agora/agora-video-tile';
 import { feedCardImage } from '@/components/home/home-feed';
 import { CardThemeBackdrop, WornRing } from '@/components/identity-v2/renderers';
 import { resolveCosmetics } from '@/components/identity-v2/equipped';
+import { Icon } from '@/components/ui/icon';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { Colors, Fonts } from '@/constants/theme';
+import { agoraPhotoUrl } from '@/lib/api/agora';
 import { useAuth } from '@/lib/auth/auth-context';
 import { itemVideo } from '@/lib/api/agora-video';
+import { useAuth } from '@/lib/auth/auth-context';
 import { formatRelativeTime, formatSessionDuration } from '@/lib/format';
 import { shortSchoolName } from '@/lib/universities';
 import type { Loadout } from '@/lib/economy/loadout';
@@ -107,6 +110,11 @@ function Author({ item, loadout }: { item: AgoraItem; loadout?: Loadout }) {
 }
 
 function Actions({ item, saved, onComment, onToggleSave }: CardProps) {
+  const router = useRouter();
+  const { session } = useAuth();
+  // SOUVENIRS §2 · your own photo, as a story card. Only yours: the post's own photo (never a
+  // friend's, never attachment art), so what leaves for Instagram is something you took.
+  const ownPhoto = item.item_type === 'post' && item.user_id === session?.user.id ? agoraPhotoUrl(item.photo_path) : null;
   return (
     <View style={styles.actions}>
       <Pressable
@@ -118,6 +126,17 @@ function Actions({ item, saved, onComment, onToggleSave }: CardProps) {
         <Ionicons name="chatbubble-outline" size={18} color={Colors.ink} />
         <Text style={styles.actionText}>{item.comments > 0 ? item.comments : 'Comment'}</Text>
       </Pressable>
+      {ownPhoto ? (
+        <Pressable
+          style={styles.action}
+          onPress={() => router.push({ pathname: '/afterglow-story', params: { photo: ownPhoto, at: item.created_at } })}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel="Share to your story">
+          <Icon name="share" size={18} color={Colors.ink} />
+          <Text style={styles.actionText}>Story</Text>
+        </Pressable>
+      ) : null}
       <Pressable
         style={styles.save}
         onPress={() => onToggleSave(item)}
@@ -239,7 +258,7 @@ const styles = StyleSheet.create({
   caption: { fontFamily: Fonts.body, fontSize: 13.5, lineHeight: 19, color: Colors.ink, paddingHorizontal: 12, paddingTop: 10 },
   captionBig: { fontSize: 15.5, lineHeight: 22, paddingTop: 0 },
   captionName: { fontFamily: Fonts.bodyBold },
-  actions: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12 },
   action: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   actionText: { fontFamily: Fonts.bodySemiBold, fontSize: 12.5, color: Colors.ink },
   save: { marginLeft: 'auto' },

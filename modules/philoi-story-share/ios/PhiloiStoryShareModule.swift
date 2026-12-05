@@ -51,5 +51,84 @@ public class PhiloiStoryShareModule: Module {
         promise.resolve(opened)
       }
     }.runOnQueue(.main)
+
+    // SOUVENIRS §3/§5 · the whole Story frame. Same contract as the sticker, different pasteboard
+    // key: `backgroundImage` fills the composer edge to edge, which is what a photo-led Afterglow
+    // story or a weekly souvenir needs (a sticker would float a shrunken copy over a blank frame).
+    AsyncFunction("shareBackgroundToInstagram") { (fileUri: String, appId: String, promise: Promise) in
+      let path = fileUri.hasPrefix("file://") ? String(fileUri.dropFirst("file://".count)) : fileUri
+      guard let data = FileManager.default.contents(atPath: path) else {
+        promise.resolve(false)
+        return
+      }
+      guard
+        let url = URL(string: "\(Self.storiesScheme)?source_application=\(appId)"),
+        UIApplication.shared.canOpenURL(url)
+      else {
+        promise.resolve(false)
+        return
+      }
+      let items: [[String: Any]] = [["com.instagram.sharedSticker.backgroundImage": data]]
+      UIPasteboard.general.setItems(items, options: [.expirationDate: Date().addingTimeInterval(300)])
+      UIApplication.shared.open(url, options: [:]) { opened in
+        promise.resolve(opened)
+      }
+    }.runOnQueue(.main)
+
+    // ── SNAPCHAT · Creative Kit Lite ────────────────────────────────────────────────────────────
+    // Snap froze the installable Creative Kit SDK on 2024-10-01 and points every integration at
+    // the code-only "Lite" contract (github.com/Snapchat/creative-kit, CKLite.swift): no pod, the
+    // same pasteboard-then-URL mechanic as Instagram above. Lite has no attachment-URL field, so the
+    // link lives in the frame's philoi.app/username footer and in the caption text.
+
+    // Needs `snapchat` in LSApplicationQueriesSchemes (app.config.ts), same as instagram-stories.
+    Function("isSnapchatAvailable") { () -> Bool in
+      guard let url = URL(string: Self.snapPreviewURL) else { return false }
+      return UIApplication.shared.canOpenURL(url)
+    }
+
+    // Opens Snapchat's Preview screen with the image as the whole Snap. Resolves "unavailable" when
+    // Snapchat is not installed or the file is unreadable, so share.ts falls back to the share sheet.
+    // Lite reports nothing back once Snapchat is open, so a send and a back-out both read "shared".
+    AsyncFunction("shareImageToSnapchat") { (fileUri: String, clientId: String, caption: String?, promise: Promise) in
+      let path = fileUri.hasPrefix("file://") ? String(fileUri.dropFirst("file://".count)) : fileUri
+      guard
+        let data = FileManager.default.contents(atPath: path),
+        var components = URLComponents(string: Self.snapPreviewURL),
+        let probe = components.url,
+        UIApplication.shared.canOpenURL(probe)
+      else {
+        promise.resolve("unavailable")
+        return
+      }
+      var item: [String: Any] = [
+        "com.snapchat.creativekit.clientID": clientId,
+        "com.snapchat.creativekit.backgroundImage": data,
+      ]
+      if let caption = caption, !caption.isEmpty {
+        // Snap caps captions at 250 characters.
+        item["com.snapchat.creativekit.captionText"] = String(caption.prefix(250))
+      }
+      // Snapchat clears it on receipt; five minutes is the backstop, as in Snap's sample.
+      UIPasteboard.general.setItems([item], options: [.expirationDate: Date().addingTimeInterval(300)])
+
+      let info = Bundle.main.infoDictionary
+      let appName = (info?["CFBundleDisplayName"] as? String) ?? (info?[kCFBundleNameKey as String] as? String) ?? "Philoi"
+      components.queryItems = [
+        // The change count lets Snapchat check the pasteboard wasn't swapped between set and open.
+        URLQueryItem(name: "checkcount", value: String(format: "%ld", UIPasteboard.general.changeCount)),
+        URLQueryItem(name: "clientId", value: clientId),
+        URLQueryItem(name: "appDisplayName", value: appName),
+      ]
+      guard let url = components.url else {
+        promise.resolve("unavailable")
+        return
+      }
+      UIApplication.shared.open(url, options: [:]) { opened in
+        promise.resolve(opened ? "shared" : "unavailable")
+      }
+    }.runOnQueue(.main)
   }
+
+  private static let snapPreviewURL = "snapchat://creativekit/preview/1"
 }
