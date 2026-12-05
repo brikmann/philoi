@@ -103,10 +103,18 @@ const config: ExpoConfig = {
       NSLocationWhenInUseUsageDescription:
         "Philoi shows who's live on campus near you and places you at the right spot. Your exact location is never shown to others - only the venue.",
     },
+    // Google Maps client keys (restricted per platform in Google Cloud: iOS by bundle ID, Android by
+    // package + SHA-1). EAS cloud builds don't read .env, so these come from `eas env`. Unset, the
+    // field is omitted rather than written empty. The server key (geocode) is a Supabase secret,
+    // never here. Nothing renders Google tiles yet (the v2 Map is SVG); this readies react-native-maps.
+    ...(process.env.GOOGLE_MAPS_IOS_KEY ? { config: { googleMapsApiKey: process.env.GOOGLE_MAPS_IOS_KEY } } : {}),
   },
   android: {
     package: 'com.philoi.app',
     googleServicesFile: './google-services.json',
+    ...(process.env.GOOGLE_MAPS_ANDROID_KEY
+      ? { config: { googleMaps: { apiKey: process.env.GOOGLE_MAPS_ANDROID_KEY } } }
+      : {}),
     adaptiveIcon: {
       backgroundColor: '#3A2E5C',
       foregroundImage: './assets/images/android-icon-foreground.png',
