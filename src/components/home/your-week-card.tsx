@@ -8,8 +8,8 @@ import { formatRankTier, RANK_TIER_COLOR } from '@/lib/rank-tiers';
 
 /**
  * Home §1 — YOUR WEEK (mock 318). Ipsative: you against your own last week, never against anyone
- * else. Three tiles (locked in · streak · rank), and one bar whose fill is this week and whose
- * dashed marker is where last week finished, so "ahead / not yet" reads at a glance.
+ * else. A headline, the time delta, and three tiles (locked in · streak · rank). Mock 328 dropped
+ * the "vs last" bar — the headline and the ▲ chip already say ahead / not yet.
  *
  * Only good news gets a chip. A slower week shows the number with no "▼" beside it — the headline
  * stays encouraging (weekHeadline), and there's no deficit to stare at.
@@ -21,11 +21,6 @@ export function YourWeekCard({ week }: { week: MyWeek }) {
   const headline = weekHeadline(week);
   const timeChip = headline.ahead ? formatDeltaChip(week.thisWeekSeconds - week.lastWeekToDateSeconds) : null;
   const streakBest = week.currentStreak > 0 && week.currentStreak >= week.longestStreak;
-
-  // Headroom past the larger of the two so neither the fill nor the marker pins to the edge.
-  const scale = Math.max(week.thisWeekSeconds, week.lastWeekSeconds) * 1.2;
-  const fill = scale > 0 ? week.thisWeekSeconds / scale : 0;
-  const marker = scale > 0 && week.lastWeekSeconds > 0 ? week.lastWeekSeconds / scale : null;
 
   return (
     <View style={styles.card}>
@@ -47,20 +42,6 @@ export function YourWeekCard({ week }: { week: MyWeek }) {
           chip={week.climbedThisWeek ? '▲ reached' : null}
           label="TIER"
         />
-      </View>
-
-      <View
-        style={styles.cmp}
-        accessible
-        accessibilityLabel={`This week ${formatSessionDuration(week.thisWeekSeconds)}${
-          week.lastWeekSeconds > 0 ? `, last week ${formatSessionDuration(week.lastWeekSeconds)}` : ''
-        }`}>
-        <Text style={styles.cmpLabel}>vs last</Text>
-        <View style={styles.bar}>
-          <View style={[styles.fill, { width: `${Math.round(fill * 100)}%` }]} />
-          {marker !== null ? <View style={[styles.last, { left: `${Math.round(marker * 100)}%` }]} /> : null}
-        </View>
-        <Text style={styles.cmpEnd}>{headline.ahead ? '↑' : ''}</Text>
       </View>
     </View>
   );
@@ -158,47 +139,5 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
     color: Colors.muted,
     marginTop: 1,
-  },
-  cmp: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    marginTop: 11,
-  },
-  cmpLabel: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 10,
-    color: Colors.spaceFaint,
-    width: 40,
-  },
-  bar: {
-    flex: 1,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.spacePanel2,
-    overflow: 'hidden',
-  },
-  fill: {
-    height: '100%',
-    borderRadius: 4,
-    backgroundColor: Colors.navEmber,
-  },
-  // Last week's final value. A dashed left border, as in the mock's `.bar .last`.
-  last: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 0,
-    borderLeftWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: Colors.ink,
-    opacity: 0.6,
-  },
-  cmpEnd: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 11,
-    color: Colors.navEmber2,
-    width: 10,
-    textAlign: 'center',
   },
 });

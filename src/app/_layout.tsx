@@ -613,6 +613,7 @@ function RootNavigator() {
         {/* The Google Calendar OAuth return, same shape as strava-auth: a real route is what
             stops the Android redirect landing on "Unmatched Route". See app/gcal-auth.tsx. */}
         <Stack.Screen name="gcal-auth" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="spotify-auth" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* Campfires is a hamburger destination now, not a tab (punchlist 16 §4). */}
         <Stack.Screen name="campfires" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="people" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
@@ -728,7 +729,12 @@ function RootNavigator() {
         <Stack.Screen name="report" options={{ presentation: 'modal', title: 'Report' }} />
         <Stack.Screen name="legal" options={{ title: '' }} />
         <Stack.Screen name="blocked-users" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="edit-profile" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="edit-profile" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        {/* ShareSpot 366 — a bottom sheet over whatever opened it (Campfire, the ☰ drawer header). */}
+        <Stack.Screen
+          name="share-campfire"
+          options={{ headerShown: false, presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }}
+        />
       </Stack.Protected>
 
       {/* Public — reachable via philoi://join?code=ABC123 whether or not the user is signed in. */}

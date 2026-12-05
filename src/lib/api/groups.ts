@@ -68,8 +68,16 @@ export async function deleteGroup(groupId: string): Promise<void> {
 }
 
 export async function leaveGroup(groupId: string, userId: string): Promise<void> {
-  const { error } = await supabase.from('group_members').delete().eq('group_id', groupId).eq('user_id', userId);
+  // RLS ("leave if not owner") refuses an owner's row by FILTERING it, not by erroring — without the
+  // .select() a refused leave came back as success and the sheet navigated home as if it had worked.
+  const { data, error } = await supabase
+    .from('group_members')
+    .delete()
+    .eq('group_id', groupId)
+    .eq('user_id', userId)
+    .select('user_id');
   if (error) throw error;
+  if (!data?.length) throw new Error('Could not leave this campfire — the owner has to delete it instead.');
 }
 
 export async function fetchMyGroups(userId: string): Promise<MyGroup[]> {

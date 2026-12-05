@@ -122,9 +122,17 @@ type Props = {
    * the tutorial board) has no one to ask about, so it never gets one.
    */
   seal?: boolean;
+  /** Shrink the glyphs (to 70%) before ellipsizing — the profile hero, where a whole name beats a
+   *  fixed size. Every stacked copy gets it, so they all land on the same scale. */
+  fit?: boolean;
 };
 
-export function BurningName({ children, userId, owns, style, numberOfLines = 1, suffix, hero = false, seal = true }: Props) {
+/** Spread onto every <Text> copy of the name, so the copies scale together. */
+function fitProps(fit: boolean) {
+  return fit ? { adjustsFontSizeToFit: true, minimumFontScale: 0.7 } : null;
+}
+
+export function BurningName({ children, userId, owns, style, numberOfLines = 1, suffix, hero = false, seal = true, fit = false }: Props) {
   const fetched = usePassHolder(owns === undefined ? userId : null);
   const burning = owns ?? fetched;
   // Independent of `burning`: the Seal outlives the pass, so a lapsed finisher is a plain name + Seal.
@@ -132,7 +140,7 @@ export function BurningName({ children, userId, owns, style, numberOfLines = 1, 
 
   if (!sealed) {
     return (
-      <Name burning={burning} style={style} numberOfLines={numberOfLines} suffix={suffix} hero={hero}>
+      <Name burning={burning} style={style} numberOfLines={numberOfLines} suffix={suffix} hero={hero} fit={fit}>
         {children}
       </Name>
     );
@@ -144,7 +152,7 @@ export function BurningName({ children, userId, owns, style, numberOfLines = 1, 
   return (
     <View style={[outer, styles.withSuffix]}>
       <View style={styles.shrink}>
-        <Name burning={burning} style={text} numberOfLines={numberOfLines} hero={hero}>
+        <Name burning={burning} style={text} numberOfLines={numberOfLines} hero={hero} fit={fit}>
           {children}
         </Name>
       </View>
@@ -166,6 +174,7 @@ function Name({
   numberOfLines,
   suffix,
   hero,
+  fit,
 }: {
   children: string;
   burning: boolean;
@@ -173,10 +182,11 @@ function Name({
   numberOfLines: number;
   suffix?: ReactNode;
   hero: boolean;
+  fit: boolean;
 }) {
   if (!burning) {
     return (
-      <Text style={style} numberOfLines={numberOfLines}>
+      <Text style={style} numberOfLines={numberOfLines} {...fitProps(fit)}>
         {children}
         {suffix}
       </Text>
@@ -188,7 +198,7 @@ function Name({
   if (!suffix) {
     return (
       <View style={outer}>
-        <FireText text={children} style={text} numberOfLines={numberOfLines} hero={hero} />
+        <FireText text={children} style={text} numberOfLines={numberOfLines} hero={hero} fit={fit} />
       </View>
     );
   }
@@ -197,7 +207,7 @@ function Name({
   return (
     <View style={[outer, styles.withSuffix]}>
       <View style={styles.shrink}>
-        <FireText text={children} style={text} numberOfLines={numberOfLines} hero={hero} />
+        <FireText text={children} style={text} numberOfLines={numberOfLines} hero={hero} fit={fit} />
       </View>
       <Text style={[text, styles.suffix]} numberOfLines={1}>
         {suffix}
@@ -211,12 +221,15 @@ function FireText({
   style,
   numberOfLines,
   hero,
+  fit,
 }: {
   text: string;
   style: TextStyle;
   numberOfLines: number;
   hero: boolean;
+  fit: boolean;
 }) {
+  const scale = fitProps(fit);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const run = usePassMotion();
   const pulse = useSharedValue(0.5);
@@ -263,7 +276,8 @@ function FireText({
           pointerEvents="none">
           <Text
             style={[fire, styles.aura, { padding: reach, width: box.w + reach * 2, textShadowRadius: reach }]}
-            numberOfLines={numberOfLines}>
+            numberOfLines={numberOfLines}
+            {...scale}>
             {text}
           </Text>
         </Animated.View>
@@ -273,7 +287,7 @@ function FireText({
           its halo shows. */}
       {box ? (
         <Animated.View style={[styles.layer, { width: box.w, height: box.h }, glow]} pointerEvents="none">
-          <Text style={[fire, styles.flicker, { width: box.w }]} numberOfLines={numberOfLines}>
+          <Text style={[fire, styles.flicker, { width: box.w }]} numberOfLines={numberOfLines} {...scale}>
             {text}
           </Text>
         </Animated.View>
@@ -281,7 +295,7 @@ function FireText({
 
       {/* The in-flow copy: it owns the layout (and the ellipsis), carries the steady glow, and is
           the whole name in the mid-fire colour until the bands have a box to draw into. */}
-      <Text style={[fire, styles.base]} numberOfLines={numberOfLines} onLayout={onLayout}>
+      <Text style={[fire, styles.base]} numberOfLines={numberOfLines} onLayout={onLayout} {...scale}>
         {text}
       </Text>
 
@@ -292,7 +306,7 @@ function FireText({
             const height = box.h / BANDS + 0.5;
             return (
               <View key={i} style={[styles.band, { top, height, width: box.w }]} pointerEvents="none">
-                <Text style={[fire, styles.bandText, { color, top: -top, width: box.w }]} numberOfLines={numberOfLines}>
+                <Text style={[fire, styles.bandText, { color, top: -top, width: box.w }]} numberOfLines={numberOfLines} {...scale}>
                   {text}
                 </Text>
               </View>

@@ -33,6 +33,7 @@ import { onAgoraPost } from '@/lib/agora-just-posted';
 import { track } from '@/lib/analytics';
 import {
   AGORA_SCOPES,
+  DEFAULT_FEED_SCOPE,
   blockAgoraUser,
   deleteAgoraPost,
   fetchAgoraItem,
@@ -135,7 +136,7 @@ export function AgoraFeed({
   const [tab, setTab] = useState<AgoraTab>('feed');
   // A scope, or one campfire/forest channel (0277). The name stays `scope`: the hook and the empty
   // state treat both the same way.
-  const [scope, setScope] = useState<FeedKey>('all');
+  const [scope, setScope] = useState<FeedKey>(DEFAULT_FEED_SCOPE);
   const [channels, setChannels] = useState<FeedChannel[] | null>(null);
   const channel = channels?.find((c) => channelKey(c) === scope) ?? null;
   const {
@@ -213,7 +214,7 @@ export function AgoraFeed({
   useEffect(() => {
     if (channels && parseFeedKey(scope) && !channel) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- reconciling against the server's list
-      setScope('all');
+      setScope(DEFAULT_FEED_SCOPE);
     }
   }, [channels, channel, scope]);
 
@@ -587,7 +588,7 @@ function EmptyScope({
     scope === 'all'
       ? 'Nothing from your friends or your rooms yet. Add friends, join a campfire, or post the first one.'
       : scope === 'friends'
-      ? 'Quiet in here. Add some friends, or check Everyone.'
+      ? 'Quiet in here. Add some friends, or check Discover.'
       : scope === 'campfires'
         ? 'Nobody in your campfires has posted yet. Be the first.'
         : scope === 'university'

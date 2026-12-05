@@ -1261,6 +1261,9 @@ export type AnalyticsEventName =
   | 'daily_fire_completed'
   | 'flame_completion_published'
   | 'friend_nudged'
+  // ShareSpot 366 share-campfire sheet: copy vs. native share, no payload.
+  | 'campfire_link_copied'
+  | 'campfire_link_shared'
   // 1:1 DMs (WS3, migration 0206). `dm_thread_opened` counts the ENTRY POINTS — the Message button
   // on a profile vs. the bubble on a friend row vs. a tapped notification — because the open
   // question for this feature is not whether people reply, it's whether anyone finds it.
@@ -3148,6 +3151,11 @@ export type Database = {
       };
       get_global_leaderboard: { Args: { p_limit?: number | null }; Returns: GlobalLeaderboardRow[] };
       get_my_placements: { Args: Record<string, never>; Returns: MyPlacement[] };
+      // Migration 0194 — one row; never the token, never history.
+      get_my_spotify_status: {
+        Args: Record<string, never>;
+        Returns: { connected: boolean; account_name: string | null; linked_at: string | null }[];
+      };
       search_leaderboard: { Args: { p_query: string; p_limit?: number }; Returns: LeaderboardSearchResult[] };
       get_relationship_with: { Args: { p_user_id: string }; Returns: ProfileRelationship };
       get_profile_stats: { Args: { p_user_id: string }; Returns: ProfileStats[] };

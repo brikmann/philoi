@@ -131,7 +131,8 @@ export type MatchSettings = {
   show_live: boolean;
 };
 
-export type MatchReason = { key: string; emoji: string; label: string };
+/** `icon` (0285) is a client IconName; `emoji` stays for builds that predate it. */
+export type MatchReason = { key: string; emoji: string; label: string; icon?: string };
 
 export type GrindAlike = {
   user_id: string;
