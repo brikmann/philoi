@@ -3,7 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { track } from '@/lib/analytics';
-import { AGORA_SCOPES } from '@/lib/api/agora';
+import { AGORA_SCOPES, DEFAULT_FEED_SCOPE } from '@/lib/api/agora';
 import { channelKey, fetchMyFeedChannels, parseFeedKey, type FeedChannel, type FeedKey } from '@/lib/api/feed-channels';
 import { useAuth } from '@/lib/auth/auth-context';
 
@@ -13,7 +13,8 @@ import { useAuth } from '@/lib/auth/auth-context';
 // the remembering lives here, under the SAME storage key the Agora screen writes: pick a campfire
 // on one and the other opens on it too.
 
-const SCOPE_KEYS = new Set<string>(AGORA_SCOPES.map((s) => s.key));
+// 'all' is off the tabs (mock 326) but heads the Feed's room row, so a remembered All still opens on All.
+const SCOPE_KEYS = new Set<string>([...AGORA_SCOPES.map((s) => s.key), 'all']);
 const lastChannelKey = (userId: string) => `philoi_feed_channel_${userId}`;
 
 /** A key that names a scope, or a well-formed campfire/forest channel — anything else is dropped. */
@@ -34,7 +35,7 @@ export function useFeedChannel({
 } = {}) {
   const { profile } = useAuth();
   const userId = profile?.id ?? null;
-  const [scope, setScope] = useState<FeedKey>('all');
+  const [scope, setScope] = useState<FeedKey>(DEFAULT_FEED_SCOPE);
   const [channels, setChannels] = useState<FeedChannel[] | null>(null);
   const channel = channels?.find((c) => channelKey(c) === scope) ?? null;
 
@@ -71,11 +72,11 @@ export function useFeedChannel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per account; the request has its own effect
   }, [userId]);
 
-  // A remembered or requested channel you're no longer in (left the campfire) falls back to All (0280's default).
+  // A remembered or requested channel you're no longer in (left the campfire) falls back to Friends (mock 326's default).
   useEffect(() => {
     if (channels && parseFeedKey(scope) && !channel) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- reconciling against the server's list
-      setScope('all');
+      setScope(DEFAULT_FEED_SCOPE);
     }
   }, [channels, channel, scope]);
 

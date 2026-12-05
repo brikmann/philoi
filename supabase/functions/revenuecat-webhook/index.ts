@@ -110,6 +110,12 @@ Deno.serve(async (req) => {
   const eventType = String(event.type ?? '');
   const appUserId = String(event.app_user_id ?? '');
   const productId = String(event.product_id ?? '');
+  // "SANDBOX" | "PRODUCTION". StoreKit/Play sandbox purchases (TestFlight, internal testing, license
+  // testers) fire real webhooks before an IAP is ever approved for sale — and they cost nothing. If
+  // we grant on those, anyone on a test build gets the Flame Pass and every ember pack for free. We
+  // honour sandbox ONLY for sanctioned dev/test accounts (so IAP testing still works); for everyone
+  // else a sandbox event is acknowledged and dropped.
+  const environment = String(event.environment ?? '');
 
   if (!GRANTING_EVENTS.has(eventType)) {
     // Acknowledged on purpose — see the note about 200 meaning "stop sending this".
@@ -156,6 +162,34 @@ Deno.serve(async (req) => {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
+  }
+
+  // Sandbox gate. A sandbox purchase is free and fires a real webhook before the IAP is ever
+  // approved for sale — so honouring it for ordinary users hands out the Flame Pass and every ember
+  // pack for nothing.
+  //
+  // THE REVIEW EXCEPTION: Apple/Google review testers exercise the IAP in the SAME store sandbox. If
+  // their purchase doesn't grant the product, the IAP is rejected as non-functional. So while the
+  // IAPs are under review, HONOR_SANDBOX_IAP=true keeps every sandbox grant working. Once the IAPs
+  // are approved and real purchases arrive as PRODUCTION, unset that env var: sandbox then grants
+  // ONLY for dev/test accounts, and ordinary test-build users can no longer mint a free Pass.
+  const honorSandbox = Deno.env.get('HONOR_SANDBOX_IAP') === 'true';
+  if (environment !== 'PRODUCTION' && !honorSandbox) {
+    const { data: prof } = await service
+      .from('profiles')
+      .select('is_dev, is_test')
+      .eq('id', userId)
+      .maybeSingle();
+    const sanctioned = Boolean(prof?.is_dev || prof?.is_test);
+    if (!sanctioned) {
+      console.warn(
+        `[revenuecat] dropping ${environment || 'NON-PROD'} ${eventType} ${productId} for non-tester ${userId} (${eventId}) — granted nothing`
+      );
+      return new Response(JSON.stringify({ ok: true, droppedSandbox: environment || 'non-production' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
   }
 
   const { data, error } = await service.rpc('grant_iap_purchase', {

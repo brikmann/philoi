@@ -126,7 +126,7 @@ export function ProfileHero({
                 {/* The seal sits OUTSIDE the name's text so a long name truncates and the house
                     stays. Nothing renders without one — the name line is then exactly as before. */}
                 <View style={styles.nameRow}>
-                  <BurningName userId={userId} style={styles.name} suffix={nameSuffix} hero>
+                  <BurningName userId={userId} style={styles.name} suffix={nameSuffix} hero fit>
                     {name}
                   </BurningName>
                   <HouseSeal userId={userId} size={22} style={styles.seal} />
