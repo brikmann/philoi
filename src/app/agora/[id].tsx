@@ -161,6 +161,7 @@ export default function AgoraPostScreen() {
             <AgoraCard
               item={item}
               loadout={loadout}
+              plain
               onComment={() => setSheetOpen(true)}
               // Same split as the feed: your own item gets Delete, someone else's gets
               // report/block (Apple 1.2 — every surface that shows UGC needs both).

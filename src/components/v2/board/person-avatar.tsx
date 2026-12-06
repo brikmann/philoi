@@ -1,6 +1,7 @@
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { V2 } from '@/components/v2/tokens';
+import { Fonts } from '@/constants/theme';
 
 // A round photo avatar with an initial fallback, plus an optional live ring (ember while locked in).
 export function PersonAvatar({
@@ -38,5 +39,5 @@ export function PersonAvatar({
 const styles = StyleSheet.create({
   wrap: { alignItems: 'center', justifyContent: 'center' },
   fallback: { backgroundColor: V2.cardSolid, borderWidth: 1, borderColor: V2.line, alignItems: 'center', justifyContent: 'center' },
-  initial: { color: V2.ink, fontWeight: '800' },
+  initial: { color: V2.ink, fontFamily: Fonts.black },
 });

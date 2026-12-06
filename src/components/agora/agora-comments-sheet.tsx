@@ -12,11 +12,14 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Colors, Fonts, Spacing } from '@/constants/theme';
-import { attachmentView, itemAttachments } from '@/lib/agora-attachment';
 import {
   addAgoraComment,
   blockAgoraUser,
@@ -62,17 +65,62 @@ export function AgoraCommentsSheet({ item, onClose, onCountChange }: Props) {
       animationType="slide"
       onRequestClose={onClose}
       statusBarTranslucent>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close comments" />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.sheetWrap}>
-        <View style={styles.sheet}>
-          <View style={styles.grabber} />
-          <Text style={styles.title}>Cheers &amp; comments</Text>
-          {item ? <Thread key={itemKey} item={item} onCountChange={onCountChange} /> : null}
-        </View>
-      </KeyboardAvoidingView>
+      {/* A Modal is its own native root: gestures inside it need their own handler root. */}
+      <GestureHandlerRootView style={styles.fill}>
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close comments" />
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetWrap}>
+          {item ? <Sheet key={itemKey} item={item} onClose={onClose} onCountChange={onCountChange} /> : null}
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
     </Modal>
+  );
+}
+
+const SPRING = { damping: 22, stiffness: 220, mass: 0.7 };
+
+/**
+ * B1.6: the sheet PEEKS at ~62% so the post stays readable above it, and the grabber row drags it
+ * to full height (or down past the peek to close). Keyed by item with the thread, so a new post
+ * always opens at the peek.
+ */
+function Sheet({ item, onClose, onCountChange }: Props & { item: AgoraItem }) {
+  const { height: winH } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const peek = Math.round(winH * 0.62);
+  const full = winH - insets.top - 8;
+  const h = useSharedValue(peek);
+  const startH = useSharedValue(peek);
+
+  const pan = Gesture.Pan()
+    .onStart(() => {
+      startH.value = h.value;
+    })
+    .onUpdate((e) => {
+      h.value = Math.min(full, Math.max(peek * 0.4, startH.value - e.translationY));
+    })
+    .onEnd((e) => {
+      // A flick or a drag well under the peek closes; otherwise snap to whichever stop is nearer,
+      // leaning toward the direction of the flick.
+      if (h.value < peek * 0.75 || (e.velocityY > 1200 && startH.value <= peek + 1)) {
+        runOnJS(onClose)();
+        return;
+      }
+      const target = e.velocityY < -500 ? full : e.velocityY > 500 ? peek : h.value > (peek + full) / 2 ? full : peek;
+      h.value = withSpring(target, SPRING);
+    });
+
+  const sheetStyle = useAnimatedStyle(() => ({ height: h.value }));
+
+  return (
+    <Animated.View style={[styles.sheet, sheetStyle]}>
+      <GestureDetector gesture={pan}>
+        <View style={styles.dragZone} accessibilityRole="adjustable" accessibilityLabel="Comments sheet. Drag up to expand.">
+          <View style={styles.grabber} />
+          <Text style={styles.title}>Comments</Text>
+        </View>
+      </GestureDetector>
+      <Thread item={item} onCountChange={onCountChange} />
+    </Animated.View>
   );
 }
 
@@ -209,25 +257,8 @@ function Thread({
     }
   }
 
-  // The header is one line, so it names the FIRST attachment — ATTACH_ORDER makes that the
-  // lock-in on a post that carries several, which is the half a comment thread is usually about.
-  const [first] = itemAttachments(item);
-  const attachment = first ? attachmentView(first.kind, first.snapshot) : null;
-
   return (
     <>
-      <View style={styles.postMini}>
-        <Text style={styles.postMiniText} numberOfLines={1}>
-          {attachment
-            ? `${item.display_name} — ${attachment.title}`
-            : (item.body ?? `${item.display_name}'s post`)}
-        </Text>
-        <View style={styles.postMiniMeta}>
-          <Ionicons name="flame" size={11} color={Colors.amber} />
-          <Text style={styles.postMiniCount}>{item.cheers} cheers</Text>
-        </View>
-      </View>
-
       {loading ? (
         <ActivityIndicator color={Colors.coral} style={styles.loader} />
       ) : (
@@ -295,64 +326,45 @@ function Thread({
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   backdrop: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(6,5,10,0.6)',
+    // Light: the post above the peek stays readable (B1.6).
+    backgroundColor: 'rgba(5,3,12,0.25)',
   },
   sheetWrap: {
     flex: 1,
     justifyContent: 'flex-end',
   },
   sheet: {
-    height: '78%',
-    backgroundColor: Colors.cream,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    backgroundColor: '#1A1230',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     borderTopWidth: 1,
     borderColor: Colors.lineStrong,
     paddingBottom: Spacing.four,
   },
+  dragZone: {
+    paddingTop: 10,
+    paddingBottom: Spacing.two,
+  },
   grabber: {
-    width: 38,
-    height: 4,
+    width: 40,
+    height: 5,
     borderRadius: 3,
-    backgroundColor: Colors.trackAlt,
+    backgroundColor: 'rgba(255,255,255,0.2)',
     alignSelf: 'center',
-    marginTop: Spacing.two,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   title: {
     fontFamily: Fonts.bodyBold,
-    fontSize: 15,
+    fontSize: 16,
     color: Colors.ink,
     paddingHorizontal: Spacing.four,
-  },
-  postMini: {
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.two,
-    paddingBottom: Spacing.twelve,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.line,
-  },
-  postMiniText: {
-    fontFamily: Fonts.bodySemiBold,
-    fontSize: 12,
-    color: Colors.muted,
-  },
-  postMiniMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 3,
-  },
-  postMiniCount: {
-    fontFamily: Fonts.body,
-    fontSize: 10.5,
-    color: Colors.textTertiary,
   },
   loader: {
     marginTop: Spacing.five,

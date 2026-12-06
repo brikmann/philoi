@@ -120,6 +120,12 @@ function RootNavigator() {
   // Transparent, so the root <ScreenBackground> shows through. Explicitly 'transparent' rather
   // than omitted — react-navigation falls back to WHITE only when the value is unset.
   const headerlessContentStyle = { backgroundColor: 'transparent' };
+  // B2.1 — every 'modal' / 'fullScreenModal' route is OPAQUE twilight, never transparent. On iOS a
+  // native modal is its own presented view controller, NOT layered over the root
+  // <ScreenBackground>, so a transparent scene there shows the sheet's default WHITE and every
+  // light-on-dark label inside it went white-on-white (the Philoi+ paywall, QA round 1). Screens
+  // that paint their own ground still cover this; it only decides what shows where they don't.
+  const modalContentStyle = { backgroundColor: Colors.bgRadialTo };
 
   const appReady = ready && interLoaded;
   const [stuck, setStuck] = useState(false);
@@ -540,15 +546,15 @@ function RootNavigator() {
         <Stack.Screen name="interests" options={{ headerShown: false, gestureEnabled: false, contentStyle: headerlessContentStyle }} />
         {/* S2 clubs (real orgs): setup steps 2–8, and the club-mode center button. */}
         <Stack.Screen name="club/onboarding" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="club/broadcast" options={{ headerShown: false, presentation: 'modal', contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="club/broadcast" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         {/* The fitness board + any-exercise board (0265) and compare-anyone (0265). Each draws its
             own back header. */}
         <Stack.Screen name="fitness/index" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="fitness/exercise" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="versus/index" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="group/[groupId]/index" options={{ title: '' }} />
-        <Stack.Screen name="group/[groupId]/edit" options={{ presentation: 'modal', headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="group/[groupId]/invite" options={{ presentation: 'modal', title: '', headerShown: false }} />
+        <Stack.Screen name="group/[groupId]/edit" options={{ presentation: 'modal', headerShown: false, contentStyle: modalContentStyle }} />
+        <Stack.Screen name="group/[groupId]/invite" options={{ presentation: 'modal', contentStyle: modalContentStyle, title: '', headerShown: false }} />
         <Stack.Screen name="group/[groupId]/join-requests" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="group/[groupId]/leaderboard" options={{ title: '' }} />
         {/* 🔴 THE ONE SCREEN THAT DOES NOT FREEZE.
@@ -578,20 +584,20 @@ function RootNavigator() {
             Android draws 'modal' and 'fullScreenModal' the same way. */}
         <Stack.Screen
           name="lock-in/index"
-          options={{ presentation: 'fullScreenModal', title: 'Lock in', headerShown: false, freezeOnBlur: false }}
+          options={{ presentation: 'fullScreenModal', contentStyle: modalContentStyle, title: 'Lock in', headerShown: false, freezeOnBlur: false }}
         />
-        <Stack.Screen name="lock-in/[checkInId]" options={{ headerShown: false, presentation: 'modal' }} />
-        <Stack.Screen name="goal/create" options={{ presentation: 'modal', title: 'New goal' }} />
+        <Stack.Screen name="lock-in/[checkInId]" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
+        <Stack.Screen name="goal/create" options={{ presentation: 'modal', contentStyle: modalContentStyle, title: 'New goal' }} />
         {/* Headerless HERE, not via an in-screen <Stack.Screen options={{ headerShown: false }}>. On
             iOS a modal that mounts with a header and drops it after the first render is the prime
             suspect for this form coming up garbled and taking no taps at all on iPhone (fresh
             account, from the valley). Declared once, like challenge/create and milestone/new. Same
             for edit above. */}
-        <Stack.Screen name="group/create" options={{ presentation: 'modal', headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="group/create" options={{ presentation: 'modal', headerShown: false, contentStyle: modalContentStyle }} />
         {/* Cindy (CINDY_SPEC). Chat is a normal push — it is a conversation you come back to,
             not a modal task. Voice is a modal because it is a mode you enter and leave. */}
         <Stack.Screen name="cindy" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="cindy-voice" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="cindy-voice" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         {/* The "talk to someone" surface APP_BLOCKER_SPEC §C-safety requires (mock 116 frame 3). */}
         <Stack.Screen name="support" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="settings" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
@@ -642,18 +648,18 @@ function RootNavigator() {
             not as somewhere you navigated to. */}
         <Stack.Screen name="agora/index" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="agora/[id]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="agora/compose" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="agora/compose" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         {/* The v2 composer (center (+) under UI_V2). Declared HERE, headerless from the first frame
             (FIX-A): it used to set its options from inside the screen, so it mounted as a card with
             a native "compose" header in the system font and then re-presented itself as a modal
             on every render, which re-triggered the sheet and dropped taps back onto the Log. */}
-        <Stack.Screen name="compose" options={{ headerShown: false, presentation: 'modal', contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="agora/import" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="compose" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
+        <Stack.Screen name="agora/import" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         <Stack.Screen name="share-intake" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* The social layer (0272–0275): identity, forests, grind-alikes. */}
         <Stack.Screen name="edit-identity" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="forest/[id]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="forest/create" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="forest/create" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         <Stack.Screen name="grind-alikes" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="grind-alike/[userId]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="add-friend" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
@@ -664,7 +670,7 @@ function RootNavigator() {
             resolves to. A pushed destination rather than a modal: you navigate to a conversation
             and come back to it, you don't back out of one. */}
         <Stack.Screen name="dm/[friendId]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="activity/[checkInId]" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="activity/[checkInId]" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         <Stack.Screen name="lock-in-history" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* ShareSpot ss4 · mock 361 — the duel, Cindy referees. Draws its own back row. */}
         <Stack.Screen name="duel" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
@@ -674,7 +680,7 @@ function RootNavigator() {
         <Stack.Screen name="collection" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* §8 — the composer is a modal (it's a compose flow you back out of, not a destination);
             the milestone itself is a pushed permalink, since a cheer notification navigates to it. */}
-        <Stack.Screen name="milestone/new" options={{ presentation: 'modal', headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="milestone/new" options={{ presentation: 'modal', headerShown: false, contentStyle: modalContentStyle }} />
         <Stack.Screen name="milestone/[id]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="watch/[challengeId]" options={{ title: 'Watch' }} />
         {/* 🔴 The header read `challenge-info/[challengeId]`, literally — the raw route string, in
@@ -684,10 +690,10 @@ function RootNavigator() {
             screen overrides this with the challenge's real name once it has loaded one; this is
             what shows for the frame before that, and what shows if the fetch fails. */}
         <Stack.Screen name="challenge-info/[challengeId]" options={{ title: 'Challenge' }} />
-        <Stack.Screen name="challenge-change/[requestId]" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="challenge-change/[requestId]" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         {/* Headerless: the screen draws its own top row (mock 98) — the native header was adding a
             trailing glyph at the right edge of "New challenge" that leads nowhere. */}
-        <Stack.Screen name="challenge/create" options={{ presentation: 'modal', headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="challenge/create" options={{ presentation: 'modal', headerShown: false, contentStyle: modalContentStyle }} />
         {/* Cindy's verdict draws its own ‹ header (mock 263). Unregistered, it inherited the native
             liquid-glass pill titled "(cindy)". */}
         <Stack.Screen name="challenge/verdict" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
@@ -698,9 +704,9 @@ function RootNavigator() {
         <Stack.Screen name="shop/index" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="shop/box/[boxKey]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="shop/item/[itemId]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="shop/open" options={{ headerShown: false, presentation: 'modal', gestureEnabled: false }} />
+        <Stack.Screen name="shop/open" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle, gestureEnabled: false }} />
         <Stack.Screen name="inventory/index" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="inventory/[itemId]" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="inventory/[itemId]" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         {/* The loadout picker (mock 250) — draws its own top row like the rest of the Rewards surface. */}
         <Stack.Screen name="loadout" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="forge-pass" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
@@ -714,19 +720,19 @@ function RootNavigator() {
             later" preview that sold nothing. It is a purchase surface now, and a purchase needs an
             account — RevenueCat's appUserID is the Supabase user id, which is what binds an
             entitlement to a person rather than to a handset. Nothing deep-links to it. */}
-        <Stack.Screen name="paywall" options={{ headerShown: false, presentation: 'modal' }} />
+        <Stack.Screen name="paywall" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         {/* Post-purchase (#71). Not swipe-dismissable: it's the only confirmation the user gets
             that a real charge produced something, and losing it to a stray gesture reads as a
             purchase that vanished. */}
         <Stack.Screen
           name="purchase-success"
-          options={{ headerShown: false, presentation: 'modal', gestureEnabled: false }}
+          options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle, gestureEnabled: false }}
         />
         <Stack.Screen
           name="plus-success"
-          options={{ headerShown: false, presentation: 'modal', gestureEnabled: false }}
+          options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle, gestureEnabled: false }}
         />
-        <Stack.Screen name="report" options={{ presentation: 'modal', title: 'Report' }} />
+        <Stack.Screen name="report" options={{ presentation: 'modal', contentStyle: modalContentStyle, title: 'Report' }} />
         <Stack.Screen name="legal" options={{ title: '' }} />
         <Stack.Screen name="blocked-users" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="edit-profile" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />

@@ -6,11 +6,13 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FeedbackSheet } from '@/components/feedback-sheet';
 import { ShareCampfireSheet } from '@/components/nav/share-campfire-sheet';
-import { Icon } from '@/components/ui/icon';
+import { Icon, type IconName } from '@/components/ui/icon';
 import { PhiloiIcon, type PhiloiIconName } from '@/components/ui/philoi-icon';
 import { CLUBS_ENABLED } from '@/constants/feature-flags';
-import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { usePhiloiPlus } from '@/hooks/use-philoi-plus';
 import { campfireUrl } from '@/lib/api/rooms';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useClubMode } from '@/lib/club/club-mode';
@@ -33,45 +35,30 @@ type NavRow = {
   key: string;
   label: string;
   icon: PhiloiIconName;
+  /** A bespoke glyph from ui/icon instead of a nav icon (the campfire + help rows). */
+  glyph?: IconName;
   route: string;
   /** Paths that light this row up. Defaults to `route`. */
   match?: string[];
   badge?: string;
 };
 
-type NavGroup = { title: string; rows: NavRow[] };
 
-// THE MENU BEHIND ☰ (ShareSpot mock 368, LAUNCH_REDESIGN §5). Opens from the RIGHT. Trimmed to
-// what earns a row: the campfire-URL header (philoi.app/{username} — never an @ in a URL — with
-// Share / Copy), then You and Unlocks, then Settings apart. Rooms opens Home → Rooms (where group
-// chats live). Cindy is in every header, Challenges + fitness in Lock In, People like you in Search.
-const GROUPS: NavGroup[] = [
-  {
-    title: 'You',
-    rows: [
-      { key: 'friends', label: 'Friends', icon: 'friends', route: '/friends', match: ['/friends', '/people', '/friend-profile'] },
-      { key: 'invite', label: 'Invite friends', icon: 'person-plus', route: '/invite', match: ['/invite', '/add-friend'] },
-      { key: 'leaderboards', label: 'Leaderboards', icon: 'leaderboards', route: '/leaderboards' },
-      { key: 'rooms', label: 'Rooms', icon: 'campfires', route: '/?pane=rooms', match: ['/room', '/campfires'] },
-      { key: 'history', label: 'History', icon: 'agora', route: '/lock-in-history' },
-    ],
-  },
-  // FIX-G, after the economy teardown (FIX-H): the Shop and the Flame Pass are retired, so are the
-  // Forge, seasons and ranks. Nothing here is bought or rolled. What's left is what you've
-  // unlocked: the Locker (Customize), the earned hall, the collection, and Philoi+, the one paid
-  // thing. No season track.
-  {
-    title: 'Unlocks',
-    rows: [
-      { key: 'customize', label: 'Customize', icon: 'customize', route: '/loadout', match: ['/loadout', '/inventory', '/cosmetic-gallery'] },
-      { key: 'achievements', label: 'Achievements', icon: 'medal', route: '/trophy-hall', match: ['/trophy-hall', '/milestone'] },
-      { key: 'collection', label: 'Collection', icon: 'inventory', route: '/collection' },
-      { key: 'plus', label: 'Philoi+', icon: 'philoi-plus', route: '/paywall', match: ['/paywall', '/purchase-success'] },
-    ],
-  },
+// THE MENU BEHIND ☰ (B1_DECISIONS §3, LAUNCH_REDESIGN_v2 cell 3). Opens from the RIGHT. Header (avatar,
+// name, @handle), then YOU, then CAMPFIRE (share / copy your philoi.app link), then Settings and Help
+// apart. Friends, invites, rooms and the board live on the tab bar and Chat now.
+//
+// Achievements is OUT (QA round 1): the Trophy Hall leads with season placements ("#3 of 40") and
+// tiered relic ladders, which is rank language the launch retired. Relics stay counted on Profile.
+const YOU_ROWS: NavRow[] = [
+  { key: 'profile', label: 'Profile', icon: 'profile', route: '/profile', match: ['/profile', '/edit-profile'] },
+  { key: 'customize', label: 'Customize', icon: 'customize', route: '/loadout', match: ['/loadout', '/inventory', '/cosmetic-gallery'] },
+  { key: 'collection', label: 'Collection', icon: 'inventory', route: '/collection' },
+  { key: 'plus', label: 'Philoi+', icon: 'philoi-plus', route: '/paywall', match: ['/paywall', '/purchase-success', '/plus-success'] },
 ];
 
 const SETTINGS_ROW: NavRow = { key: 'settings', label: 'Settings', icon: 'settings', route: '/settings' };
+const HELP_ROW: NavRow = { key: 'help', label: 'Help & feedback', icon: 'settings', glyph: 'info', route: '#help' };
 
 const PANEL_WIDTH = 292;
 /** LAUNCH_REDESIGN `.mr` — the one resting label colour for every drawer row. */
@@ -96,20 +83,26 @@ export function useNavDrawer(): NavDrawerValue {
 export function NavDrawerProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [helping, setHelping] = useState(false);
   const value = useMemo(() => ({ open: () => setOpen(true), close: () => setOpen(false) }), []);
 
-  // Share campfire: close the drawer first, THEN raise the share sheet once the drawer's Modal is
+  // Share campfire / Help: close the drawer first, THEN raise the sheet once the drawer's Modal is
   // gone. iOS refuses to present a second Modal over one that is still dismissing.
   const openShare = useCallback(() => {
     setOpen(false);
     setTimeout(() => setSharing(true), CLOSE_MS + 60);
   }, []);
+  const openHelp = useCallback(() => {
+    setOpen(false);
+    setTimeout(() => setHelping(true), CLOSE_MS + 60);
+  }, []);
 
   return (
     <NavDrawerContext.Provider value={value}>
       {children}
-      <AppDrawer open={open} onClose={value.close} onShare={openShare} />
+      <AppDrawer open={open} onClose={value.close} onShare={openShare} onHelp={openHelp} />
       <ShareCampfireSheet visible={sharing} onClose={() => setSharing(false)} />
+      <FeedbackSheet visible={helping} onClose={() => setHelping(false)} />
     </NavDrawerContext.Provider>
   );
 }
@@ -129,62 +122,51 @@ export function DrawerButton({ color = Colors.ink, size = 22 }: { color?: string
   );
 }
 
-// Mock 368's header: your avatar + flame, philoi.app/{username} (no @ — SHARED §1), Share / Copy.
-// Share opens the story-card sheet (Instagram Stories first, share sheet as the fallback).
-function CampfireUrlCard({ onOpen, onShare }: { onOpen: () => void; onShare: () => void }) {
+// The drawer's header: avatar, name, @handle. Tapping it opens your profile.
+function DrawerHeader({ onOpen }: { onOpen: () => void }) {
   const { profile } = useAuth();
-  const [copied, setCopied] = useState(false);
-  const url = campfireUrl(profile?.handle);
   if (!profile) return null;
   const name = profile.display_name || 'You';
   return (
-    <View style={styles.urlCard}>
-      <Pressable style={styles.urlTop} onPress={onOpen} accessibilityRole="button" accessibilityLabel="Your Campfire">
-        {profile.avatar_url ? (
-          <Image source={{ uri: profile.avatar_url }} style={styles.urlAvatar} />
-        ) : (
-          <View style={[styles.urlAvatar, styles.urlAvatarEmpty]}>
-            <Text style={styles.urlAvatarText}>{name.slice(0, 1).toUpperCase()}</Text>
-          </View>
-        )}
-        <View style={styles.urlText}>
-          <Text style={styles.urlName} numberOfLines={1}>
-            {name} 🔥
+    <Pressable style={styles.who} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${name}, your profile`}>
+      {profile.avatar_url ? (
+        <Image source={{ uri: profile.avatar_url }} style={styles.whoAvatar} />
+      ) : (
+        <View style={[styles.whoAvatar, styles.whoAvatarEmpty]}>
+          <Text style={styles.whoAvatarText}>{name.slice(0, 1).toUpperCase()}</Text>
+        </View>
+      )}
+      <View style={styles.whoText}>
+        <Text style={styles.whoName} numberOfLines={1}>
+          {name}
+        </Text>
+        {profile.handle ? (
+          <Text style={styles.whoHandle} numberOfLines={1}>
+            @{profile.handle}
           </Text>
-          {url ? (
-            <Text style={styles.urlLink} numberOfLines={1}>
-              {url}
-            </Text>
-          ) : null}
-        </View>
-      </Pressable>
-      {url ? (
-        <View style={styles.urlActions}>
-          <Pressable
-            style={[styles.urlBtn, styles.urlBtnPrimary]}
-            onPress={onShare}
-            accessibilityRole="button">
-            <Text style={[styles.urlBtnText, styles.urlBtnTextPrimary]}>📣 Share campfire</Text>
-          </Pressable>
-          <Pressable
-            style={styles.urlBtn}
-            onPress={async () => {
-              await Clipboard.setStringAsync(`https://${url}`);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            }}
-            accessibilityRole="button">
-            <Text style={styles.urlBtnText}>{copied ? 'Copied ✓' : '🔗 Copy link'}</Text>
-          </Pressable>
-        </View>
-      ) : null}
-    </View>
+        ) : null}
+      </View>
+    </Pressable>
   );
 }
 
-function AppDrawer({ open, onClose, onShare }: { open: boolean; onClose: () => void; onShare: () => void }) {
+function AppDrawer({
+  open,
+  onClose,
+  onShare,
+  onHelp,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onShare: () => void;
+  onHelp: () => void;
+}) {
   const router = useRouter();
   const pathname = usePathname();
+  const { profile } = useAuth();
+  const { isPlus } = usePhiloiPlus();
+  const url = campfireUrl(profile?.handle);
+  const [copied, setCopied] = useState(false);
   // Insets are read HERE, out in the root SafeAreaProvider's tree, and applied as plain padding
   // inside the Modal. A <SafeAreaView> inside the Modal measured against the Modal's own native
   // root on iOS, which resolved top to 0 on alternate presents — "Menu" jumped up under the clock
@@ -288,15 +270,34 @@ function AppDrawer({ open, onClose, onShare }: { open: boolean; onClose: () => v
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-              <CampfireUrlCard onOpen={() => go('/profile')} onShare={onShare} />
-              {GROUPS.map((group) => (
-                <View key={group.title} style={styles.group}>
-                  <Text style={styles.groupTitle}>{group.title.toUpperCase()}</Text>
-                  {group.rows.map((row) => (
-                    <Row key={row.key} row={row} pathname={pathname} onPress={() => go(row.route)} />
-                  ))}
+              <DrawerHeader onOpen={() => go('/profile')} />
+              <View style={styles.group}>
+                <Text style={styles.groupTitle}>YOU</Text>
+                {YOU_ROWS.map((row) => (
+                  <Row
+                    key={row.key}
+                    row={row.key === 'plus' && isPlus ? { ...row, badge: 'PLUS' } : row}
+                    pathname={pathname}
+                    onPress={() => go(row.route)}
+                  />
+                ))}
+              </View>
+
+              {url ? (
+                <View style={styles.group}>
+                  <Text style={styles.groupTitle}>CAMPFIRE</Text>
+                  <Row row={{ key: 'share', label: 'Share campfire', icon: 'share', glyph: 'share', route: '#share' }} pathname={pathname} onPress={onShare} />
+                  <Row
+                    row={{ key: 'copy', label: copied ? 'Link copied' : 'Copy link', icon: 'share', glyph: 'link', route: '#copy' }}
+                    pathname={pathname}
+                    onPress={async () => {
+                      await Clipboard.setStringAsync(`https://${url}`);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    }}
+                  />
                 </View>
-              ))}
+              ) : null}
 
               {CLUBS_ENABLED ? (
                 <View style={styles.group}>
@@ -331,8 +332,9 @@ function AppDrawer({ open, onClose, onShare }: { open: boolean; onClose: () => v
                 </View>
               ) : null}
 
-              <View style={styles.group}>
+              <View style={[styles.group, styles.groupSep]}>
                 <Row row={SETTINGS_ROW} pathname={pathname} onPress={() => go(SETTINGS_ROW.route)} muted />
+                <Row row={HELP_ROW} pathname={pathname} onPress={onHelp} muted />
               </View>
             </ScrollView>
           </View>
@@ -372,7 +374,11 @@ function Row({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}>
-      <PhiloiIcon name={row.icon} size={21} active={active} color={active ? undefined : restTint} />
+      {row.glyph ? (
+        <Icon name={row.glyph} size={19} color={restTint} />
+      ) : (
+        <PhiloiIcon name={row.icon} size={21} active={active} color={active ? undefined : restTint} />
+      )}
       <Text style={[styles.rowLabel, muted && styles.rowLabelMuted, active && styles.rowLabelActive]}>
         {row.label}
       </Text>
@@ -386,35 +392,13 @@ function Row({
 }
 
 const styles = StyleSheet.create({
-  urlCard: {
-    marginBottom: Spacing.three,
-    padding: 12,
-    gap: 10,
-    borderRadius: 16,
-    backgroundColor: '#24142C',
-    borderWidth: 1,
-    borderColor: '#4A2A2A',
-  },
-  urlTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  urlAvatar: { width: 42, height: 42, borderRadius: 21 },
-  urlAvatarEmpty: { backgroundColor: Colors.spacePanel2, alignItems: 'center', justifyContent: 'center' },
-  urlAvatarText: { fontFamily: Fonts.bodyBold, fontSize: 16, color: Colors.ink },
-  urlText: { flex: 1 },
-  urlName: { fontFamily: Fonts.bodyBold, fontSize: 15, color: Colors.ink },
-  urlLink: { fontFamily: Fonts.bodySemiBold, fontSize: 12, color: Colors.navEmber2 },
-  urlActions: { flexDirection: 'row', gap: 6 },
-  urlBtn: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: Colors.spacePanel2,
-    borderWidth: 1,
-    borderColor: Colors.spaceLine,
-  },
-  urlBtnPrimary: { backgroundColor: Colors.navEmber, borderColor: Colors.navEmber },
-  urlBtnText: { fontFamily: Fonts.bodyBold, fontSize: 11.5, color: Colors.ink },
-  urlBtnTextPrimary: { color: Colors.onEmber },
+  who: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingTop: 4, paddingBottom: 14 },
+  whoAvatar: { width: 42, height: 42, borderRadius: 21 },
+  whoAvatarEmpty: { backgroundColor: Colors.spacePanel2, alignItems: 'center', justifyContent: 'center' },
+  whoAvatarText: { fontFamily: Fonts.bodyBold, fontSize: 16, color: Colors.ink },
+  whoText: { flex: 1 },
+  whoName: { fontFamily: Fonts.bodyBold, fontSize: 15, color: Colors.ink },
+  whoHandle: { fontFamily: Fonts.bodySemiBold, fontSize: 12, color: '#8A80A8', marginTop: 1 },
   root: {
     flex: 1,
   },
@@ -457,15 +441,19 @@ const styles = StyleSheet.create({
   },
   group: {
     paddingVertical: 5,
-    borderTopWidth: 1,
-    borderTopColor: Colors.spaceLine,
     marginTop: 4,
+  },
+  // The one rule in the drawer: between the places you go and app config (mock `.sep`).
+  groupSep: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.08)',
+    marginTop: 10,
   },
   groupTitle: {
     fontFamily: Fonts.bodyBold,
-    fontSize: 9,
-    letterSpacing: 0.5,
-    color: '#6A5D84',
+    fontSize: 10.5,
+    letterSpacing: 1.6,
+    color: '#6E6490',
     paddingHorizontal: 18,
     paddingTop: 8,
     paddingBottom: 4,
@@ -496,16 +484,17 @@ const styles = StyleSheet.create({
   rowLabelMuted: {
     color: Colors.textTertiary,
   },
+  // The "PLUS" chip on Philoi+ (mock `.plus`).
   badge: {
-    borderRadius: Radius.pill,
-    paddingHorizontal: 7,
+    borderRadius: 6,
+    paddingHorizontal: 6,
     paddingVertical: 2,
-    backgroundColor: Colors.achieverBg,
+    backgroundColor: '#FFB05A',
   },
   badgeLabel: {
     fontFamily: Fonts.bodyBold,
-    fontSize: 8.5,
-    letterSpacing: 0.6,
-    color: Colors.achieverText,
+    fontSize: 9.5,
+    letterSpacing: 1,
+    color: '#2a1206',
   },
 });

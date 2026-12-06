@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -8,15 +7,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MetricPickerSheet } from '@/components/fitness/metric-picker-sheet';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { FlameLogo } from '@/components/ui/flame-logo';
+import { Icon, type IconName } from '@/components/ui/icon';
 import { V2, V2_EMBER_GRADIENT } from '@/components/v2/tokens';
-import { Fonts } from '@/constants/theme';
+import { Colors, Fonts } from '@/constants/theme';
 import { useMetricCatalog, useMetricLeaderboard } from '@/hooks/use-metric-leaderboard';
 import { usePublicLoadouts } from '@/hooks/use-public-loadouts';
 import { usePresence } from '@/hooks/use-presence';
+import { fetchUniversityShortNames } from '@/lib/api/groups';
+import { fetchMyWeek } from '@/lib/api/home';
 import { fetchMyProgram } from '@/lib/api/house';
 import { rankVisibilityOf } from '@/lib/api/privacy';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useCompetition } from '@/lib/competition';
+import { formatSessionDuration } from '@/lib/format';
 import { formatMetricValue } from '@/lib/stats/format';
 import type { MetricCatalogRow, MetricLeaderboardRow, MyProgramRow } from '@/types/house';
 
@@ -27,14 +30,17 @@ import { XpRow } from './xp-row';
 // is gone, so (tabs)/leaderboards.tsx draws this whatever UI_V2 says.
 //
 // PURE XP. Progression is lifetime XP and nothing else: no tier, no division, no ladder, no season.
-// The number on the left of a row is just the place on this list; the dock's "#8 of 35 · Campus"
-// is that place and the size of the list.
+// The number on the left of a row is just the place on this list; the line above the rows ("You're
+// #8 of 35 at Laurier this week", B1 §2) is that place and the size of the list.
 //
-//   • XP | Hours | Fitness pick the METRIC. They all draw the same XpRow list. Fitness is one more
+//   • XP | Hours | Fitness pick the METRIC. They all draw the same XpRow list. XP is THIS WEEK's XP
+//     (user_metric 'xp' over 'week'), so a new week gives everyone a fresh race. Fitness is one more
 //     metric, with a chip to pick which fitness stat (run km, gym time, a lift).
-//   • Campus | Program | Friends → get_metric_leaderboard's my_uni / my_program / friends. The wider
-//     two stay opt-in exactly as before (rank is personal by default; useCompetition is the one
-//     switch), and the privacy dial is honoured. Everyone in scope is listed (0276 includeUnranked),
+//   • Campus | Program | Friends → get_metric_leaderboard's my_uni / my_program / friends. Campus is
+//     the default (B1 §2); a ?scope= link still wins. The wider two stay opt-in exactly as before
+//     (useCompetition is the one switch), and the privacy dial is honoured.
+//   • Tiny boards (B1 §2) swap the "#1 of 1" line for an empty-state card: an invite on Friends,
+//     your own week on Campus/Program. Everyone in scope is listed (0276 includeUnranked),
 //     so the list size is the real member count. The server only boards campus-VERIFIED members.
 //   • "Locked in right now": friends → get_people_active_now; campus/program → the in-scope rows
 //     whose presence says locked_in, so the count matches the board you're on.
@@ -69,13 +75,26 @@ const DEFAULT_FITNESS_KEY = 'run_distance_30d';
 /** Places above/below your row where the list stops centring and just clamps to an end. */
 const WINDOW_EDGE = 4;
 
-function pickXp(catalog: MetricCatalogRow[]): MetricCatalogRow | null {
-  return (
-    catalog.find((r) => r.key === 'lifetime_xp') ??
-    catalog.find((r) => r.unit === 'xp' && r.metric_window === 'all' && r.key !== 'season_xp') ??
-    null
-  );
-}
+/** Below these sizes a board is "just you so far" and gets the empty-state card (B1 §2). */
+const SMALL_BOARD: Record<V2Scope, number> = { friends: 3, my_uni: 10, my_program: 3 };
+
+// The XP board is this week's XP. user_metric has served 'xp' over 'week' since 0258, so this
+// needs no catalog row; it's a constant so the board never waits on the catalog to start.
+const WEEK_XP: MetricCatalogRow = {
+  key: 'week_xp',
+  group_key: 'standing',
+  group_label: 'Standing',
+  label: 'XP this week',
+  emoji: '',
+  metric: 'xp',
+  metric_window: 'week',
+  unit: 'xp',
+  challengeable: false,
+  duel_metric: 'xp',
+  duel_goal_type: null,
+  fitness: false,
+  sort: 0,
+};
 
 function pickHours(catalog: MetricCatalogRow[]): MetricCatalogRow | null {
   const timed = catalog.filter((r) => r.unit === 'seconds' && !r.fitness);
@@ -88,12 +107,30 @@ function pickHours(catalog: MetricCatalogRow[]): MetricCatalogRow | null {
   );
 }
 
-function windowCaption(row: MetricCatalogRow): string | null {
-  if (row.unit === 'xp') return 'XP';
-  if (row.metric.startsWith('ex:')) return 'est 1RM';
-  if (row.metric_window === '30d') return 'last 30 days';
-  if (row.metric_window === 'week') return 'this week';
-  return null;
+/** The tail of the header line: "this week" / "over the last 30 days" / nothing for all-time. */
+function windowPhrase(row: MetricCatalogRow | null): string {
+  if (!row || row.metric_window === 'week') return 'this week';
+  if (row.metric_window === '30d') return 'over the last 30 days';
+  return '';
+}
+
+// Short school names ("Laurier") change about once a year; one read per process.
+let shortNamesCache: Record<string, string> | null = null;
+
+function useUniversityShortNames(): Record<string, string> {
+  const [names, setNames] = useState<Record<string, string>>(shortNamesCache ?? {});
+  useEffect(() => {
+    if (shortNamesCache) return;
+    fetchUniversityShortNames()
+      .then((n) => {
+        shortNamesCache = n;
+        setNames(n);
+      })
+      .catch(() => {
+        // The full name reads fine; a failed fetch shouldn't block the board.
+      });
+  }, []);
+  return names;
 }
 
 function groupDigits(n: number): string {
@@ -110,7 +147,8 @@ export function BoardV2() {
   const { scope: linkedScope, board: linkedBoard } = useLocalSearchParams<{ scope?: string; board?: string }>();
 
   const [board, setBoard] = useState<Board>('xp');
-  const [pickedScope, setPickedScope] = useState<V2Scope | null>(null);
+  // Seeded from the link so a deep-linked first paint doesn't fetch Campus and then jump.
+  const [pickedScope, setPickedScope] = useState<V2Scope | null>(() => (linkedScope ? (LINKED_SCOPE[linkedScope] ?? null) : null));
   // Follow a push/deep link's params, which change while the tab stays mounted.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the route param
@@ -120,8 +158,9 @@ export function BoardV2() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the route param
     if (linkedBoard === 'fitness' || linkedBoard === 'hours' || linkedBoard === 'xp') setBoard(linkedBoard);
   }, [linkedBoard]);
-  // Someone who opted into standings lands on Campus (the design's default); everyone else on Friends.
-  const scope: V2Scope = pickedScope ?? (competition.on && dial === 'public' ? 'my_uni' : 'friends');
+  // Campus is the default (B1 §2). A friends-only dial is an explicit choice to stay off the wider
+  // boards, so it lands on Friends instead of a locked notice every visit.
+  const scope: V2Scope = pickedScope ?? (dial === 'friends' ? 'friends' : 'my_uni');
 
   const { catalog } = useMetricCatalog();
   const [fitnessKey, setFitnessKey] = useState<string | null>(null);
@@ -132,7 +171,7 @@ export function BoardV2() {
     fitnessStats.find((r) => r.key === DEFAULT_FITNESS_KEY) ??
     fitnessStats[0] ??
     null;
-  const xpStat = pickXp(catalog);
+  const xpStat = WEEK_XP;
   const hoursStat = pickHours(catalog);
   const stat = board === 'hours' ? hoursStat : board === 'fitness' ? fitnessStat : xpStat;
 
@@ -172,7 +211,24 @@ export function BoardV2() {
   const loadouts = usePublicLoadouts(rows.map((r) => r.user_id));
   const me = useMemo(() => rows.find((r) => r.is_me) ?? null, [rows]);
   const meIndex = rows.findIndex((r) => r.is_me);
-  const scopeLabel = isPrivate ? 'Just you' : (SCOPES.find((s) => s.key === scope)?.label ?? '');
+  const shortNames = useUniversityShortNames();
+  const school = profile?.university ?? me?.university ?? null;
+  const campusName = school ? (shortNames[school] ?? school) : null;
+
+  // Your own week for the small-board card: minutes from get_my_week_vs_last, XP from your row.
+  const [weekSeconds, setWeekSeconds] = useState<number | null>(null);
+  const [weekTick, setWeekTick] = useState(0); // pull-to-refresh bumps it
+  useEffect(() => {
+    let live = true;
+    fetchMyWeek()
+      .then((w) => {
+        if (live) setWeekSeconds(w?.thisWeekSeconds ?? 0);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [weekTick]);
 
   // Campus/Program: the live strip is the in-scope rows that are locked in right now.
   const scopedLive: LivePerson[] | undefined =
@@ -183,11 +239,10 @@ export function BoardV2() {
           .map((r) => ({ userId: r.user_id, name: r.display_name, avatarUrl: r.avatar_url }));
 
   const bigValue = (r: MetricLeaderboardRow) => {
-    if (!stat || stat.unit === 'xp') return groupDigits(r.value);
+    if (!stat || stat.unit === 'xp') return `${groupDigits(r.value)} XP`;
     if (r.rank == null) return '–';
     return formatMetricValue(stat.unit, r.value);
   };
-  const caption = stat ? windowCaption(stat) : 'XP';
 
   function openProfile(userId: string, isMe: boolean) {
     if (isMe) router.push('/profile');
@@ -219,13 +274,13 @@ export function BoardV2() {
     notice =
       dial === 'friends' ? (
         <Notice
-          icon="lock-closed"
+          icon="lock"
           title="Your board is friends-only"
           body="Your board visibility is set to friends. Change it in Settings → Privacy to see Campus and Program."
         />
       ) : (
         <Notice
-          icon="people"
+          icon="friends"
           title="See your campus board"
           body="Boards beyond your friends are opt-in. Turn them on to see Campus and Program."
           action={competition.saving ? 'Turning on…' : 'Show me the campus board'}
@@ -235,7 +290,7 @@ export function BoardV2() {
   } else if (gate !== 'none') {
     notice = (
       <Notice
-        icon="school"
+        icon="campus"
         title={gate === 'no_program' ? 'Pick your program' : gate === 'no_school' ? 'Add your school' : 'Verify your campus email'}
         body={
           gate === 'no_program'
@@ -250,6 +305,72 @@ export function BoardV2() {
     );
   }
 
+  // The header line / small-board card only describe a board that has finished loading.
+  const ready = !held && !loading && !error && !isPrivate;
+  const small = ready && rows.length < SMALL_BOARD[effectiveScope];
+  const where =
+    effectiveScope === 'my_uni'
+      ? campusName
+        ? `at ${campusName}`
+        : 'on campus'
+      : effectiveScope === 'my_program'
+        ? `in ${program?.name ?? 'your program'}`
+        : 'among your friends';
+  const when = windowPhrase(stat);
+
+  let standing: React.ReactNode = null;
+  if (small && effectiveScope === 'friends') {
+    standing = (
+      <EmptyCard
+        title="Your board's just you so far"
+        body="Invite a few friends to see who's out-locking who.">
+        <Pressable onPress={() => router.push('/invite')} accessibilityRole="button" style={styles.emberBtnWrap}>
+          <LinearGradient colors={[V2.ember, V2.ember2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.emberBtn}>
+            <Text style={styles.emberBtnText}>Invite friends</Text>
+          </LinearGradient>
+        </Pressable>
+        <Pressable onPress={() => setPickedScope('my_uni')} accessibilityRole="button" hitSlop={6}>
+          <Text style={styles.emberLink}>See where you stand on campus →</Text>
+        </Pressable>
+      </EmptyCard>
+    );
+  } else if (small) {
+    // XP is only known for the week when this is the XP board (your row's value).
+    const weekXp = board === 'xp' ? (me?.value ?? 0) : null;
+    standing = (
+      <EmptyCard
+        title={
+          effectiveScope === 'my_uni'
+            ? 'The campus board fills in as more people join'
+            : "Your program's board fills in as more people join"
+        }
+        body="Your week so far:">
+        <Text style={styles.weekLine}>
+          <Text style={styles.weekNum}>{formatSessionDuration(weekSeconds ?? 0)}</Text> locked in
+          {weekXp != null ? (
+            <>
+              {'  ·  '}
+              <Text style={styles.weekNum}>{groupDigits(weekXp)}</Text> XP
+            </>
+          ) : null}
+        </Text>
+      </EmptyCard>
+    );
+  } else if (ready && me) {
+    standing =
+      me.rank != null ? (
+        <Text style={styles.pos}>
+          You&apos;re <Text style={styles.posRank}>#{me.rank}</Text> of {rows.length} {where}
+          {when ? ` ${when}` : ''}
+        </Text>
+      ) : (
+        <Text style={styles.pos}>
+          Lock in to get on the board {where}
+          {when ? ` ${when}` : ''}
+        </Text>
+      );
+  }
+
   const listHeader = (
     <>
       {board === 'fitness' ? (
@@ -259,14 +380,15 @@ export function BoardV2() {
           accessibilityRole="button"
           accessibilityLabel="Change fitness stat">
           <Text style={styles.metricLabel} numberOfLines={1}>
-            {fitnessStat ? `${fitnessStat.emoji} ${fitnessStat.label}` : 'Loading stats…'}
+            {fitnessStat ? fitnessStat.label : 'Loading stats…'}
           </Text>
-          <Ionicons name="chevron-down" size={14} color={V2.dim} />
+          <Icon name="down" size={14} color={V2.dim} />
         </Pressable>
       ) : null}
+      {standing}
       {isPrivate ? (
         <Notice
-          icon="eye-off"
+          icon="eye"
           title="Your board is private"
           body="Only you are on it. Change it in Settings → Privacy to see your friends and campus."
           compact
@@ -274,7 +396,6 @@ export function BoardV2() {
       ) : (
         <LiveStrip people={scopedLive} onPressPerson={(id) => openProfile(id, false)} />
       )}
-      {effectiveScope === 'my_program' && program ? <Text style={styles.program}>{program.name}</Text> : null}
     </>
   );
 
@@ -326,12 +447,15 @@ export function BoardV2() {
             keyExtractor={(r) => r.user_id}
             ListHeaderComponent={listHeader}
             ListFooterComponent={<View style={{ height: 160 }} />}
-            refreshControl={<RefreshControl refreshing={loading && rows.length > 0} onRefresh={refetch} tintColor={V2.ember} />}
+            refreshControl={<RefreshControl refreshing={loading && rows.length > 0} onRefresh={() => {
+                  void refetch();
+                  setWeekTick((t) => t + 1);
+                }}
+                tintColor={V2.ember} />}
             renderItem={({ item }) => (
               <XpRow
                 row={item}
                 value={bigValue(item)}
-                unitLabel={caption}
                 presence={presence[item.user_id]}
                 loadout={loadouts[item.user_id]}
                 onPress={(r) => openProfile(r.user_id, r.is_me)}
@@ -343,9 +467,9 @@ export function BoardV2() {
             ListEmptyComponent={
               loading || held ? (
                 <ActivityIndicator color={V2.ember} style={styles.loader} />
-              ) : (
+              ) : small ? null : (
                 <Notice
-                  icon={error ? 'cloud-offline' : 'flame'}
+                  icon={error ? 'refresh' : 'flame'}
                   title={error ? "Couldn't load this board" : 'Nobody on this board yet'}
                   body={error ?? "Lock in and you're on it."}
                   action={error ? 'Try again' : undefined}
@@ -358,16 +482,8 @@ export function BoardV2() {
         )}
       </View>
 
-      {/* Pinned: your place on this list, and the one action that moves it. */}
+      {/* Pinned: the one action that moves you up. Your place is the line above the rows. */}
       <View style={styles.dock} pointerEvents="box-none">
-        {me && !notice ? (
-          <View style={styles.mePill} accessibilityLabel={me.rank != null ? `You're number ${me.rank} of ${rows.length}, ${scopeLabel}` : 'Not on this board yet'}>
-            <Text style={styles.meRank}>{me.rank != null ? `#${me.rank}` : '–'}</Text>
-            <Text style={styles.meOf} numberOfLines={1}>
-              {me.rank != null ? `of ${rows.length} · ${scopeLabel}` : scopeLabel}
-            </Text>
-          </View>
-        ) : null}
         <Pressable
           style={styles.ctaWrap}
           onPress={() => router.push('/lockin')}
@@ -406,7 +522,7 @@ function Notice({
   onAction,
   compact,
 }: {
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: IconName;
   title: string;
   body: string;
   action?: string;
@@ -415,7 +531,7 @@ function Notice({
 }) {
   return (
     <View style={[styles.notice, compact && styles.noticeCompact]}>
-      <Ionicons name={icon} size={22} color={V2.ember2} />
+      <Icon name={icon} size={22} color={V2.ember2} />
       <Text style={styles.noticeTitle}>{title}</Text>
       <Text style={styles.noticeBody}>{body}</Text>
       {action && onAction ? (
@@ -423,6 +539,17 @@ function Notice({
           <Text style={styles.noticeBtnText}>{action}</Text>
         </Pressable>
       ) : null}
+    </View>
+  );
+}
+
+// The dashed small-board card (mock .empty): a title, one line, then whatever the scope offers.
+function EmptyCard({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {
+  return (
+    <View style={styles.empty}>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      <Text style={styles.emptyBody}>{body}</Text>
+      {children}
     </View>
   );
 }
@@ -445,18 +572,33 @@ const styles = StyleSheet.create({
   boardBtnOn: { backgroundColor: V2.ember },
   boardText: { color: V2.dim, fontSize: 13, fontFamily: Fonts.bodyBold },
   boardTextOn: { color: V2.ctaInk },
-  scopes: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 12, marginBottom: 12 },
-  scopeBtn: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderRadius: 999,
+  // Mock .chips/.c: quiet pills, the active one inverted to ink.
+  scopes: { flexDirection: 'row', gap: 7, paddingHorizontal: 20, marginTop: 14, marginBottom: 4 },
+  scopeBtn: { paddingVertical: 7, paddingHorizontal: 13, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.06)' },
+  scopeBtnOn: { backgroundColor: V2.ink },
+  scopeText: { color: Colors.muted, fontSize: 12, fontFamily: Fonts.black },
+  scopeTextOn: { color: Colors.bgRadialMid },
+  pos: { marginHorizontal: 20, marginTop: 12, marginBottom: 12, color: '#C9BFE6', fontSize: 13, fontFamily: Fonts.body },
+  posRank: { color: V2.ember2, fontFamily: Fonts.black },
+  empty: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 12,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
-    borderColor: V2.line,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255,255,255,0.14)',
   },
-  scopeBtnOn: { borderColor: V2.ember2, backgroundColor: 'rgba(255,176,90,0.12)' },
-  scopeText: { color: V2.dim, fontSize: 13, fontFamily: Fonts.bodyBold },
-  scopeTextOn: { color: V2.ink },
+  emptyTitle: { color: V2.ink, fontSize: 13, fontFamily: Fonts.black },
+  emptyBody: { color: Colors.muted, fontSize: 12, lineHeight: 17, marginTop: 4, fontFamily: Fonts.body },
+  emberBtnWrap: { marginTop: 10 },
+  emberBtn: { alignItems: 'center', paddingVertical: 9, borderRadius: 14 },
+  emberBtnText: { color: V2.ctaInk, fontSize: 12.5, fontFamily: Fonts.black },
+  emberLink: { textAlign: 'center', marginTop: 9, color: V2.ember2, fontSize: 12.5, fontFamily: Fonts.bodyBold },
+  weekLine: { marginTop: 6, color: Colors.muted, fontSize: 13, fontFamily: Fonts.body },
+  weekNum: { color: V2.ember2, fontFamily: Fonts.black },
   metricChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -472,21 +614,8 @@ const styles = StyleSheet.create({
     borderColor: V2.line,
   },
   metricLabel: { flexShrink: 1, color: V2.ink, fontSize: 13, fontFamily: Fonts.bodyBold },
-  program: { color: V2.gold, fontSize: 12, fontFamily: Fonts.bodyBold, letterSpacing: 0.4, marginHorizontal: 16, marginBottom: 8 },
   loader: { marginTop: 40 },
   dock: { position: 'absolute', left: 16, right: 16, bottom: 12, flexDirection: 'row', alignItems: 'stretch', gap: 10 },
-  mePill: {
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 16,
-    backgroundColor: V2.cardSolid,
-    borderWidth: 1,
-    borderColor: V2.ember,
-    maxWidth: '42%',
-  },
-  meRank: { color: V2.ember2, fontSize: 18, fontFamily: Fonts.black, fontVariant: ['tabular-nums'] },
-  meOf: { color: V2.dim, fontSize: 11.5, fontFamily: Fonts.bodyBold },
   ctaWrap: { flex: 1 },
   cta: {
     flex: 1,

@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { V2, V2_LABEL } from '@/components/v2/tokens';
+import { Fonts } from '@/constants/theme';
 import { useAppActive } from '@/hooks/use-motion-active';
 import { fetchPeopleActiveNow, type PeopleActiveNow } from '@/lib/api/home';
 
@@ -113,12 +114,12 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
   pulse: { width: 8, height: 8, borderRadius: 4, backgroundColor: V2.dim },
   pulseOn: { backgroundColor: V2.ember, shadowColor: V2.ember, shadowOpacity: 0.9, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } },
-  count: { marginLeft: 'auto', color: V2.ember2, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  quiet: { color: V2.dim, fontSize: 13 },
+  count: { marginLeft: 'auto', color: V2.ember2, fontSize: 12, fontFamily: Fonts.black, fontVariant: ['tabular-nums'] },
+  quiet: { color: V2.dim, fontSize: 13, fontFamily: Fonts.body },
   row: { gap: 12 },
   person: { width: 58, alignItems: 'center', gap: 3 },
-  name: { color: V2.ink, fontSize: 11.5, fontWeight: '700' },
-  what: { color: V2.dim, fontSize: 10 },
+  name: { color: V2.ink, fontSize: 11.5, fontFamily: Fonts.bodyBold },
+  what: { color: V2.dim, fontSize: 10, fontFamily: Fonts.body },
   more: {
     width: 46,
     height: 46,
@@ -129,5 +130,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  moreText: { color: V2.dim, fontSize: 13, fontWeight: '800' },
+  moreText: { color: V2.dim, fontSize: 13, fontFamily: Fonts.black },
 });

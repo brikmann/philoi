@@ -24,13 +24,15 @@ import { useAuth } from '@/lib/auth/auth-context';
 import { levelFromXp, SEASON } from '@/lib/economy/forge-pass';
 import { getErrorMessage } from '@/lib/errors';
 import { formatDurationClock, formatSessionDuration } from '@/lib/format';
-import { GOAL_TYPE_META } from '@/lib/goal-types';
+import { sessionLabel } from '@/lib/goal-types';
 import { fireConfirm } from '@/lib/reward-feedback';
-import type { GoalType, MyRank, WorkoutRecap, WorkoutSet } from '@/types/database';
+import type { GoalType, LockInCategory, MyRank, WorkoutRecap, WorkoutSet } from '@/types/database';
 import type { FeedChannel } from '@/types/social';
 
 export type LockInDoneScreenProps = {
   goalType: GoalType;
+  /** Deep Work is goal_type 'custom'; the category is what names it (B2.3). */
+  category?: LockInCategory | null;
   goalDetail: string | null;
   durationSeconds: number;
   checkInId: string;
@@ -106,6 +108,7 @@ export function LockInDoneScreen(props: LockInDoneScreenProps) {
 
 function LockInDoneScreenV1({
   goalType,
+  category,
   goalDetail,
   durationSeconds,
   checkInId,
@@ -234,7 +237,7 @@ function LockInDoneScreenV1({
   const reveal = useSpearPlant(() => setXpCounting(true));
 
   // "DEEP WORK" under the time (mock 316) — the discipline, plus the typed detail when there is one.
-  const goalLabel = `${GOAL_TYPE_META[goalType].label}${goalDetail ? ` · ${goalDetail}` : ''}`;
+  const goalLabel = `${sessionLabel(goalType, category)}${goalDetail ? ` · ${goalDetail}` : ''}`;
 
   const workoutExercises = workoutRecap?.exercises ?? [];
   const prCount = workoutExercises.filter((e) => e.is_pr).length;
@@ -400,9 +403,9 @@ function LockInDoneScreenV1({
               onPress={() => setCaptionOpen(true)}
               disabled={posting}
               accessibilityRole="button"
-              accessibilityLabel={`${GOAL_TYPE_META[goalType].label}, ${formatSessionDuration(durationSeconds)}. ${postSub}`}>
+              accessibilityLabel={`${sessionLabel(goalType, category)}, ${formatSessionDuration(durationSeconds)}. ${postSub}`}>
               <Text style={styles.agoraTitle} numberOfLines={1}>
-                {GOAL_TYPE_META[goalType].label} · {formatSessionDuration(durationSeconds)}
+                {sessionLabel(goalType, category)} · {formatSessionDuration(durationSeconds)}
               </Text>
               <Text style={styles.agoraSub} numberOfLines={1}>
                 {postSub}

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { agoraPhotoUrl } from '@/lib/api/agora';
 import { campfireUrl } from '@/lib/api/discover';
 import { useAuth } from '@/lib/auth/auth-context';
-import { GOAL_TYPE_META } from '@/lib/goal-types';
+import { sessionLabel } from '@/lib/goal-types';
 import { supabase } from '@/lib/supabase';
 import { WEEK_MS, weekStart } from '@/lib/time/week';
 import type { GoalType } from '@/types/database';
@@ -60,7 +60,7 @@ export async function fetchMyMoments(userId: string, fromMs: number, toMs: numbe
   const [lockins, posts] = await Promise.all([
     supabase
       .from('check_ins')
-      .select('id, goal_type, duration_seconds, photo_url, created_at')
+      .select('id, goal_type, category, duration_seconds, photo_url, created_at')
       .eq('user_id', userId)
       .gt('duration_seconds', 0)
       .is('removed_at', null)
@@ -94,7 +94,7 @@ export async function fetchMyMoments(userId: string, fromMs: number, toMs: numbe
       photoUrl: r.photo_url ? (urlByPath.get(r.photo_url) ?? null) : null,
       at: r.created_at,
       place: null,
-      what: GOAL_TYPE_META[r.goal_type as GoalType]?.label ?? null,
+      what: sessionLabel(r.goal_type as GoalType, r.category),
       durationSeconds: r.duration_seconds,
       afterglow: false,
     })),

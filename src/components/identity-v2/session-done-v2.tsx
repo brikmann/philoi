@@ -31,7 +31,7 @@ import { setCheckInCaption } from '@/lib/api/lock-ins';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
 import { formatDurationClock, formatSessionDuration } from '@/lib/format';
-import { GOAL_TYPE_META } from '@/lib/goal-types';
+import { sessionLabel } from '@/lib/goal-types';
 import { fireConfirm } from '@/lib/reward-feedback';
 import type { FeedChannel } from '@/types/social';
 
@@ -59,6 +59,7 @@ export type SessionDoneV2Props = LockInDoneScreenProps & {
 
 export function SessionDoneV2({
   goalType,
+  category,
   goalDetail,
   durationSeconds,
   checkInId,
@@ -120,7 +121,7 @@ export function SessionDoneV2({
   const [error, setError] = useState<string | null>(null);
   const agoraFired = useRef(false);
 
-  const goalLabel = `${GOAL_TYPE_META[goalType].label}${goalDetail ? ` · ${goalDetail}` : ''}`;
+  const goalLabel = `${sessionLabel(goalType, category)}${goalDetail ? ` · ${goalDetail}` : ''}`;
   const exercises = workoutRecap?.exercises ?? [];
   const prCount = exercises.filter((e) => e.is_pr).length;
   const totalSets = exercises.reduce((n, e) => n + e.sets, 0);
@@ -164,8 +165,11 @@ export function SessionDoneV2({
         agoraFired.current = true;
       }
       fireConfirm();
-      // The Log lives at '/'.
-      router.navigate('/');
+      // B2.2: leave through onDone (the lock-in screen's exitToHome, which DISMISSES the
+      // fullScreenModal back to the tabs beneath). A router.navigate('/') from inside the modal
+      // mounted a second Home inside the presentation: a white sheet over a frozen stack, every tap
+      // dead until a relaunch. That was the QA "freeze after turning Afterglow off".
+      onDone();
     } catch (e) {
       setError(getErrorMessage(e, 'Could not add it — try again.'));
     } finally {
@@ -239,7 +243,7 @@ export function SessionDoneV2({
             </View>
             <Pressable style={styles.postText} onPress={() => setCaptionOpen(true)} disabled={posting} accessibilityRole="button">
               <Text style={styles.postTitle} numberOfLines={1}>
-                {GOAL_TYPE_META[goalType].label} · {formatSessionDuration(durationSeconds)}
+                {sessionLabel(goalType, category)} · {formatSessionDuration(durationSeconds)}
               </Text>
               <Text style={styles.postSub} numberOfLines={1}>
                 {note.trim() ? 'Caption added' : 'Add a caption'}

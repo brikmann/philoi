@@ -3,9 +3,9 @@ import { useEffect, useState } from 'react';
 import { fetchUserBoardPosition } from '@/lib/api/leaderboard-social';
 import { useAuth } from '@/lib/auth/auth-context';
 import { formatDistanceKm, formatDurationClock } from '@/lib/format';
-import { GOAL_TYPE_META } from '@/lib/goal-types';
+import { sessionLabel } from '@/lib/goal-types';
 import { supabase } from '@/lib/supabase';
-import type { GoalType } from '@/types/database';
+import type { GoalType, LockInCategory } from '@/types/database';
 
 // Everything the story sticker prints, gathered from RPCs that already exist (get_identity_badges,
 // get_user_board_position) plus the finished session itself. Each fetch fails
@@ -16,6 +16,8 @@ import type { GoalType } from '@/types/database';
 export type StickerSession = {
   checkInId: string;
   goalType: GoalType;
+  /** Deep Work is goal_type 'custom': the category is what names it (B2.3). */
+  category?: LockInCategory | null;
   goalDetail: string | null;
   durationSeconds: number;
   xpEarned: number;
@@ -221,7 +223,7 @@ export function useStickerModel(session: StickerSession | null): { model: Sticke
       handle: profile?.handle ?? null,
       patron: fetched.patron,
       clock: heroClock(session.durationSeconds),
-      goalLabel: session.goalDetail || GOAL_TYPE_META[session.goalType].label,
+      goalLabel: session.goalDetail || sessionLabel(session.goalType, session.category),
       disciplineLine,
       xpEarned: session.xpEarned,
       streakDays: session.streakDays ?? profile?.current_streak ?? 0,

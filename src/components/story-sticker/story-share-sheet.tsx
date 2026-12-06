@@ -252,9 +252,23 @@ function ToggleRow({
   );
 }
 
+// B2.5: sized in measured pixels. A "100%" Svg resolved against the canvas's FIRST layout and never
+// followed it as the sticker preview grew, so the checkerboard stopped short of the bottom.
 function Checker() {
+  const [size, setSize] = useState({ w: 0, h: 0 });
   return (
-    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
+    <View
+      style={StyleSheet.absoluteFill}
+      pointerEvents="none"
+      onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+      {size.w > 0 ? <CheckerSvg w={size.w} h={size.h} /> : null}
+    </View>
+  );
+}
+
+function CheckerSvg({ w, h }: { w: number; h: number }) {
+  return (
+    <Svg width={w} height={h}>
       <Defs>
         <Pattern id="stickerChecker" width={24} height={24} patternUnits="userSpaceOnUse">
           <Rect width={24} height={24} fill="#1A1626" />
@@ -262,7 +276,7 @@ function Checker() {
           <Rect x={12} y={12} width={12} height={12} fill="#2A2438" />
         </Pattern>
       </Defs>
-      <Rect width="100%" height="100%" fill="url(#stickerChecker)" />
+      <Rect width={w} height={h} fill="url(#stickerChecker)" />
     </Svg>
   );
 }

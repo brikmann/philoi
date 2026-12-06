@@ -84,9 +84,17 @@ type Props = {
    * omits it, and the tap opens the comments there, which is what that screen already shows.
    */
   onOpen?: (item: AgoraItem) => void;
+  /**
+   * B1.6: the post above the comments sheet is PLAIN: avatar, name, place · time, then the post. No
+   * card backdrop, halo ring, title or burning name (retired cosmetics).
+   */
+  plain?: boolean;
 };
 
-function AgoraCardInner({ item, loadout, onComment, onMore, onOpen }: Props) {
+const NO_LOADOUT: PublicLoadout = {};
+
+function AgoraCardInner({ item, loadout: equipped, onComment, onMore, onOpen, plain = false }: Props) {
+  const loadout = plain ? NO_LOADOUT : equipped;
   const router = useRouter();
   const { session } = useAuth();
   const [photoFailed, setPhotoFailed] = useState(false);
@@ -122,10 +130,19 @@ function AgoraCardInner({ item, loadout, onComment, onMore, onOpen }: Props) {
     else openPost();
   }
 
+  const time = formatRelativeTime(item.created_at);
+  // B2.4: an explicit label. Left to iOS, the row's label was every child's text concatenated, and
+  // BurningName layers copies of the name for its glow, so VoiceOver read the name over and over.
+  const authorLabel = ['Post by ' + item.display_name, item.place_label, time].filter(Boolean).join(', ');
+
   return (
-    <CardSurface cardId={loadout.card?.id}>
+    <CardSurface cardId={loadout.card?.id} plain={plain}>
       <View style={styles.head}>
-        <Pressable onPress={openAuthor} hitSlop={6} accessibilityRole="button">
+        <Pressable
+          onPress={openAuthor}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={`${item.display_name}'s profile`}>
           {/* A feed scrolls, so the aura holds still here — same rule as the leaderboard rows. */}
           <CosmeticAvatar
             userId={item.user_id}
@@ -137,7 +154,17 @@ function AgoraCardInner({ item, loadout, onComment, onMore, onOpen }: Props) {
           />
         </Pressable>
 
-        <Pressable style={styles.headText} onPress={openAuthor} accessibilityRole="button">
+        {plain ? (
+          <Pressable style={styles.headText} onPress={openAuthor} accessibilityRole="button" accessibilityLabel={authorLabel}>
+            <Text style={styles.plainName} numberOfLines={1}>
+              {item.display_name}
+            </Text>
+            <Text style={styles.plainMeta} numberOfLines={1}>
+              {item.place_label ? `${item.place_label} · ${time}` : time}
+            </Text>
+          </Pressable>
+        ) : (
+        <Pressable style={styles.headText} onPress={openAuthor} accessibilityRole="button" accessibilityLabel={authorLabel}>
           {/* The author line is name · patron · program, plus their one flair (copy/declutter pass).
               No rank — a tier is a personal belt, compared only in opt-in Standings — and no handle
               or campus pill: the profile behind the tap carries both. The house seal stays with the
@@ -148,7 +175,7 @@ function AgoraCardInner({ item, loadout, onComment, onMore, onOpen }: Props) {
           <PublicTitle loadout={loadout} compact />
           <View style={styles.metaRow}>
             <IdentityLine userId={item.user_id} showSchool={false} style={styles.identity} />
-            <Text style={styles.time}>{formatRelativeTime(item.created_at)}</Text>
+            <Text style={styles.time}>{time}</Text>
           </View>
           {/* The tagged campus spot (0308 post meta, e.g. "Athletic Complex"), when the post has one.
               Absent on untagged posts and on a server without 0308, which leaves the identity line alone. */}
@@ -161,6 +188,7 @@ function AgoraCardInner({ item, loadout, onComment, onMore, onOpen }: Props) {
             </View>
           ) : null}
         </Pressable>
+        )}
 
         {auto ? (
           <View style={styles.autoTag} accessibilityLabel="Posted automatically">
@@ -461,7 +489,8 @@ function LiftDetail({ lift }: { lift: AgoraLiftView }) {
  * all twenty rows of a page — expensive, and it would flatten the exact distinction the mock draws,
  * where the flexed card is the one that stands out from plain neighbours.
  */
-function CardSurface({ cardId, children }: { cardId?: string; children: ReactNode }) {
+function CardSurface({ cardId, plain, children }: { cardId?: string; plain?: boolean; children: ReactNode }) {
+  if (plain) return <View>{children}</View>;
   if (!cardId) return <View style={styles.card}>{children}</View>;
   return (
     <EquippedCardBackdrop cardId={cardId} radius={16}>
@@ -492,6 +521,7 @@ export const AgoraCard = memo(
     a.item.comments === b.item.comments &&
     a.item.place_label === b.item.place_label &&
     a.onOpen === b.onOpen &&
+    a.plain === b.plain &&
     a.loadout.halo?.id === b.loadout.halo?.id &&
     a.loadout.card?.id === b.loadout.card?.id &&
     a.loadout.flare?.id === b.loadout.flare?.id &&
@@ -540,6 +570,17 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.bodyBold,
     fontSize: 13,
     color: Colors.ink,
+  },
+  plainName: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 14,
+    color: Colors.ink,
+  },
+  plainMeta: {
+    fontFamily: Fonts.body,
+    fontSize: 11.5,
+    color: '#8A80A8',
+    marginTop: 1,
   },
   identity: {
     flexShrink: 1,

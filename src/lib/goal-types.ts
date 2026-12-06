@@ -94,6 +94,18 @@ export const GOAL_TYPE_META: Record<GoalType, { label: string }> = {
   custom: { label: 'Custom' },
 };
 
+/**
+ * The label a SESSION shows (QA B2.3): the category's when it's set, else the goal_type's. Deep Work
+ * is written goal_type 'custom' on purpose (see goalTypeForChoice), so reading goal_type alone
+ * printed "Custom". Fitness keeps goal_type's label: "Gym" / "Cardio" say more than "Fitness".
+ * Study reads "Study", matching its lock-in tile.
+ */
+export function sessionLabel(goalType: GoalType, category?: LockInCategory | null): string {
+  if (category === 'deep_work') return LOCK_IN_CATEGORY_META.deep_work.label;
+  if (category === 'study') return GOAL_TYPE_META.study.label;
+  return GOAL_TYPE_META[goalType]?.label ?? 'Lock-in';
+}
+
 // The lock-in goal picker's exact set + grid order (design-mocks/07-lockin-goal-picker.html:
 // Gym, Study, Cardio, Job apps, Read, Custom — the mock calls the third one "Run") —
 // social_media stays a legal historical GoalType (old rows) but isn't offered here.
