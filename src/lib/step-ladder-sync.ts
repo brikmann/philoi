@@ -13,7 +13,7 @@
 // touch challenge progress — that path is delta-tracked for a reason and the two must not both be
 // writing the same fact.
 
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from '@/lib/secure-store';
 
 import { FITNESS_SYNC_ENABLED } from '@/constants/feature-flags';
 import { recordStepDays } from '@/lib/api/relics';

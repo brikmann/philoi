@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
@@ -60,7 +60,11 @@ export function PhiloiPlusScreen() {
 
   async function onBuy() {
     if (!isBillingConfigured()) {
-      Alert.alert('Not available yet', 'Philoi+ purchases need the next native build.');
+      if (Platform.OS === 'web') {
+        Alert.alert('Philoi+ is managed in the app', 'Get Philoi+ in the Philoi app on your phone. It works here as soon as it’s on.');
+      } else {
+        Alert.alert('Not available yet', 'Philoi+ purchases need the next native build.');
+      }
       return;
     }
     setBusy(true);

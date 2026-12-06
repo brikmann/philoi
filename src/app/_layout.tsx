@@ -1,3 +1,5 @@
+// Web only: makes Alert.alert real (react-native-web's is a no-op). No-op on native.
+import '@/lib/web/alert-polyfill';
 import { useFonts as useInterFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_900Black } from '@expo-google-fonts/inter';
 import { DefaultTheme, Stack, ThemeProvider, usePathname, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';

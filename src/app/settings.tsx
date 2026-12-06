@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AutoPostSyncedToggle } from '@/components/auto-post-synced-toggle';
 import { DevTools } from '@/components/dev-tools';
@@ -48,6 +48,11 @@ import {
   setSessionAudioEnabled,
 } from '@/lib/reward-settings';
 import type { PhotoVisibility, RankVisibility } from '@/types/database';
+
+// The web build (app.philoi.app) hides what a browser can't do: push (web push comes later), Focus
+// Nudge, haptics, audio ducking, store purchases, and the trackers/integrations whose sign-in hands
+// back to the app's deep link. Native shows everything, as before.
+const IS_WEB = Platform.OS === 'web';
 
 // Settings, reorganised (BUILD_SEQUENCE §2.6 · "settings cleanup").
 //
@@ -429,33 +434,39 @@ function SettingsScreen() {
           <UiGlyph name="forward" size={14} color={Colors.spaceFaint} />
         </SpaceCard>
 
-        <SpaceSection>Notifications</SpaceSection>
+        {!IS_WEB && <SpaceSection>Notifications</SpaceSection>}
         {/* First visit to Settings (CODE_PROMPT_coach_marks.md). The tour's Settings card names two
             must-dos — notifications on, apps connected — and this is the first of them; the ref sits
             on the existing group View, so there is no extra layout node in the list. */}
-        <View ref={settingsCoachRef} collapsable={false} style={styles.group}>
-          <SettingsRow
-            icon={{ nav: 'bell' }}
-            label="Notifications"
-            description="Categories, quiet hours and your daily reminder"
-            onPress={() => router.push('/settings-notifications')}
-          />
-        </View>
+        {!IS_WEB && (
+          <View ref={settingsCoachRef} collapsable={false} style={styles.group}>
+            <SettingsRow
+              icon={{ nav: 'bell' }}
+              label="Notifications"
+              description="Categories, quiet hours and your daily reminder"
+              onPress={() => router.push('/settings-notifications')}
+            />
+          </View>
+        )}
 
         {/* FOCUS NUDGE (APP_BLOCKER_SPEC §A, mock 109 frame 1). Shown on every build, including
             ones without the extensions compiled in and on Android — the screen itself explains
             why it is unavailable there. A settings list that hides the row would leave the #1
             most-requested feature undiscoverable on exactly the devices most likely to be asking
             for it. */}
-        <SpaceSection>Focus</SpaceSection>
-        <View style={styles.group}>
-          <SettingsRow
-            icon={{ set: 'shield' }}
-            label="Focus Nudge"
-            description="A warm pull back when you drift mid-lock-in — never a block"
-            onPress={() => router.push('/focus-nudge')}
-          />
-        </View>
+        {!IS_WEB && (
+          <>
+            <SpaceSection>Focus</SpaceSection>
+            <View style={styles.group}>
+              <SettingsRow
+                icon={{ set: 'shield' }}
+                label="Focus Nudge"
+                description="A warm pull back when you drift mid-lock-in — never a block"
+                onPress={() => router.push('/focus-nudge')}
+              />
+            </View>
+          </>
+        )}
 
         {/* AUDIO — mock 164 panel 1. The session-audio switch is the one that matters: the ambient
             loop plays over your own music, and at the gym that made the app unusable rather than
@@ -476,20 +487,24 @@ function SettingsScreen() {
             value={rewardSfxEnabled}
             onValueChange={handleToggleRewardSfx}
           />
-          <SettingsToggleRow
-            icon={{ set: 'headphones' }}
-            label="Duck to my music"
-            description="Lower the ambient when your music is playing, instead of stopping it"
-            value={duckToMusic}
-            onValueChange={handleToggleDuckToMusic}
-          />
-          <SettingsToggleRow
-            icon={{ set: 'phone' }}
-            label="Haptics"
-            description="Buzz on rewards and rank-ups"
-            value={hapticsEnabled}
-            onValueChange={handleToggleHaptics}
-          />
+          {!IS_WEB && (
+            <SettingsToggleRow
+              icon={{ set: 'headphones' }}
+              label="Duck to my music"
+              description="Lower the ambient when your music is playing, instead of stopping it"
+              value={duckToMusic}
+              onValueChange={handleToggleDuckToMusic}
+            />
+          )}
+          {!IS_WEB && (
+            <SettingsToggleRow
+              icon={{ set: 'phone' }}
+              label="Haptics"
+              description="Buzz on rewards and rank-ups"
+              value={hapticsEnabled}
+              onValueChange={handleToggleHaptics}
+            />
+          )}
         </View>
         <Text style={styles.sectionHint}>
           Turn session audio off and Philoi stays quiet — your own music keeps playing.
@@ -671,8 +686,12 @@ function SettingsScreen() {
             description="Turns steps into kilometres, and lets Cindy score a lift against your own bodyweight. Private, and never used to hand out rewards."
             onPress={() => router.push('/body-metrics')}
           />
-          <SettingsRow icon={{ set: 'heart' }} label="Fitness trackers" onPress={() => router.push('/fitness-trackers')} />
-          <SettingsRow icon={{ set: 'link' }} label="Integrations" onPress={() => router.push('/connected-apps')} />
+          {!IS_WEB && (
+            <SettingsRow icon={{ set: 'heart' }} label="Fitness trackers" onPress={() => router.push('/fitness-trackers')} />
+          )}
+          {!IS_WEB && (
+            <SettingsRow icon={{ set: 'link' }} label="Integrations" onPress={() => router.push('/connected-apps')} />
+          )}
           {/* Campus verification state (UNI_VERIFICATION_SPEC.md §6) — the value column is the
               whole story: verified, or the reason it isn't. */}
           <SettingsRow
@@ -798,11 +817,15 @@ function SettingsScreen() {
         </View>
 
         <SpaceSection>Purchases</SpaceSection>
-        <View style={styles.group}>
-          {/* Apple REQUIRES this to be reachable for any app selling a non-consumable, and Settings
-              is where users look for it. The paywall carries a second copy. */}
-          <SettingsRow icon={{ ui: 'refresh' }} label="Restore purchases" chevron={false} onPress={handleRestore} />
-        </View>
+        {IS_WEB ? (
+          <Text style={styles.sectionHint}>Philoi+ is managed in the app. Your membership works here too.</Text>
+        ) : (
+          <View style={styles.group}>
+            {/* Apple REQUIRES this to be reachable for any app selling a non-consumable, and Settings
+                is where users look for it. The paywall carries a second copy. */}
+            <SettingsRow icon={{ ui: 'refresh' }} label="Restore purchases" chevron={false} onPress={handleRestore} />
+          </View>
+        )}
 
         <SpaceSection>Account</SpaceSection>
         <View style={styles.group}>

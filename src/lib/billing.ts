@@ -47,6 +47,9 @@ let sdkCache: PurchasesSdk | null | undefined;
 
 function sdk(): PurchasesSdk | null {
   if (sdkCache !== undefined) return sdkCache;
+  // Web: no store to charge through (Philoi+ on web is managed in the app for now; RevenueCat Web
+  // Billing is the later path). Don't even load the native SDK's JS.
+  if (Platform.OS === 'web') return (sdkCache = null);
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('react-native-purchases') as PurchasesSdk & { default?: PurchasesSdk['default'] };
@@ -75,6 +78,7 @@ function sdk(): PurchasesSdk | null {
 
 /** The public SDK key for this platform, or null when it hasn't been provisioned yet. */
 function apiKey(): string | null {
+  if (Platform.OS === 'web') return null;
   const key = Platform.OS === 'ios' ? revenueCatIosKey : revenueCatAndroidKey;
   return typeof key === 'string' && key.length > 0 ? key : null;
 }
