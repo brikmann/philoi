@@ -121,6 +121,13 @@
       "ios": {
         "ascAppId": "6790697786"
       }
+    },
+    "play-internal": {
+      "android": {
+        "serviceAccountKeyPath": "./service-account-play.json",
+        "track": "internal",
+        "releaseStatus": "completed"
+      }
     }
   }
 }
