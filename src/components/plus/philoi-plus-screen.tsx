@@ -157,7 +157,7 @@ export function PhiloiPlusScreen() {
       switch (outcome.status) {
         case 'granted':
           await refresh();
-          router.replace('/plus-success');
+          router.replace({ pathname: '/plus-success', params: { plan: plan.key } });
           return;
         case 'pending':
           Alert.alert('Almost there', 'Your purchase is pending. Philoi+ turns on as soon as it clears.');
