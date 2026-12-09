@@ -79,6 +79,7 @@ export function ChatComposer({
   onSendText,
   onSent,
   v2,
+  initialDraft,
 }: {
   scope: ChatScope;
   /** The DM thread id / forest id. Null while it resolves — the composer stays dark. */
@@ -93,6 +94,8 @@ export function ChatComposer({
   bottomInset: number;
   /** The pre-0284 send (dm_send). Required wherever `rich` can be false. */
   onSendText?: (body: string) => Promise<void>;
+  /** Pre-fills the field once, on mount (a friend's "Lock in together" invite). Never auto-sent. */
+  initialDraft?: string;
   /** After a send landed — the caller refetches so the bubble shows even if the socket is asleep. */
   onSent: () => Promise<void> | void;
   /**
@@ -103,7 +106,7 @@ export function ChatComposer({
   v2?: { onChallenge?: () => void };
 }) {
   const router = useRouter();
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(initialDraft ?? '');
   const [staged, setStaged] = useState<Staged[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);

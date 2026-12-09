@@ -90,7 +90,7 @@ function formatRelativeTime(isoDate: string) {
  */
 export default function DmThreadScreen() {
   const router = useRouter();
-  const { friendId } = useLocalSearchParams<{ friendId: string }>();
+  const { friendId, draft } = useLocalSearchParams<{ friendId: string; draft?: string }>();
   const { profile: myProfile } = useAuth();
   const myUserId = myProfile?.id;
 
@@ -405,6 +405,7 @@ export default function DmThreadScreen() {
               userId={myUserId}
               rich={rich}
               placeholder={`Message ${name}…`}
+              initialDraft={typeof draft === 'string' ? draft.slice(0, 500) : undefined}
               bottomInset={insets.bottom}
               onSendText={sendText}
               // The realtime INSERT is the sender's own echo and arrives on the same channel, but a

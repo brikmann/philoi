@@ -17,6 +17,7 @@ import { setLiveStatusPrefs, type LiveStatusPrefs } from '@/lib/api/presence';
 import { rankVisibilityOf, setRankVisibility } from '@/lib/api/privacy';
 import { setMyPhotoVisibility } from '@/lib/api/profile';
 import { track } from '@/lib/analytics';
+import { fetchMyPatternsShare, setMyPatternsShare, type PatternsShare } from '@/lib/api/friend-patterns';
 import { useAuth } from '@/lib/auth/auth-context';
 import { revokeAppleSignInBestEffort } from '@/lib/auth/providers';
 import { isSpotifySupported } from '@/lib/spotify';
@@ -101,6 +102,11 @@ const RANK_OPTIONS: { value: RankVisibility; label: string }[] = [
   { value: 'public', label: 'Everyone' },
   { value: 'friends', label: 'Friends' },
   { value: 'private', label: 'Just me' },
+];
+
+const PATTERNS_OPTIONS: { value: PatternsShare; label: string }[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'friends', label: 'Friends' },
 ];
 
 const DELETE_CONFIRM_WORD = 'DELETE';
@@ -251,6 +257,20 @@ export function SettingsV2() {
     };
   }, []);
 
+  // PLUS §3f (F3) · Who can see my patterns. Off by default; sharing is free, seeing needs Plus.
+  const [patternsShare, setPatternsShareState] = useState<PatternsShare>('off');
+  useEffect(() => {
+    const uid = session?.user.id;
+    if (!uid) return;
+    let live = true;
+    fetchMyPatternsShare(uid)
+      .then((v) => live && setPatternsShareState(v))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [session?.user.id]);
+
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteText, setDeleteText] = useState('');
@@ -275,6 +295,16 @@ export function SettingsV2() {
     setRankVisibility(next)
       .then(() => refreshProfile?.())
       .catch(() => setRankVisibilityState(prev));
+  }
+
+  function handlePatternsShare(next: PatternsShare) {
+    if (next === patternsShare) return;
+    const prev = patternsShare;
+    setPatternsShareState(next);
+    setMyPatternsShare(next).catch(() => {
+      setPatternsShareState(prev);
+      Alert.alert('Couldn’t save that', 'Your patterns setting didn’t change. Try again in a moment.');
+    });
   }
 
   function handleLivePref(key: keyof LiveStatusPrefs, value: boolean) {
@@ -428,6 +458,19 @@ export function SettingsV2() {
               value={rankVisibility}
               onChange={handleRank}
             />
+            <Divider />
+            <Segmented
+              icon="analytics"
+              label="Who can see my patterns"
+              sub="Friends who have Philoi+ can compare with you."
+              options={PATTERNS_OPTIONS}
+              value={patternsShare}
+              onChange={handlePatternsShare}
+            />
+            <Text style={styles.patternsNote}>
+              If on, friends see: your term grid, total hours, study vs training split and your best focus time. Never
+              shared: where you lock in, anything synced from Strava, health data, your calendar, or today’s live activity.
+            </Text>
           </View>
 
           {/* ② YOUR STUFF — Archive first. */}
@@ -624,6 +667,7 @@ const styles = StyleSheet.create({
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: V2.line, marginLeft: 44 },
 
   segBlock: { paddingVertical: 11, gap: 10 },
+  patternsNote: { color: V2.faint, fontFamily: Fonts.body, fontSize: 11.5, lineHeight: 16, paddingBottom: 10 },
   segHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   seg: {
     flexDirection: 'row',

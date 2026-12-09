@@ -31,6 +31,8 @@ export const PLUS_BENEFITS: PlusBenefit[] = [
   { key: 'peak-hours', bucket: 'patterns', label: 'When you focus best', icon: 'clock', shipped: true },
   // Needs 0316 (check_in_places) live in prod before it can flip.
   { key: 'places', bucket: 'patterns', label: 'Where you lock in best', icon: 'pin', shipped: false },
+  // Flip to shipped once 0316 (friend_patterns) is live in prod — Noah confirms.
+  { key: 'friends', bucket: 'patterns', label: 'Compare with friends who share', icon: 'friends', shipped: false },
   { key: 'archive', bucket: 'patterns', label: 'Your whole degree in the Archive', icon: 'notes', shipped: true },
   // ── MAKE IT YOURS ──
   { key: 'cosmetics', bucket: 'yours', label: 'Flame colours, flares & card tints', icon: 'flame', shipped: true },

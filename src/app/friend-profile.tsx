@@ -14,8 +14,10 @@ import { ShowcaseWall, useShowcaseData } from '@/components/profile/showcase-wal
 import { useTrophyHall } from '@/hooks/use-trophy-hall';
 import { ReportBlockSheet } from '@/components/report-block-sheet';
 import { SocialGlyph } from '@/components/ui/glyphs-social';
+import { Icon } from '@/components/ui/icon';
 import { SpaceHeader, SpaceIconButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { usePresenceOf } from '@/hooks/use-presence';
 import { usePublicLoadout } from '@/hooks/use-public-loadouts';
@@ -278,6 +280,18 @@ export default function FriendProfileScreen() {
           <Text style={styles.actVersusText}>Head to head</Text>
           <Text style={styles.actVersusSub}>Compare any stats</Text>
         </Pressable>
+        {/* PLUS §3f (F1/F2) · their patterns beside yours. Friends only; the screen itself tells
+            "private" (no paywall) from "locked" (Philoi+) via friend_shares_patterns. */}
+        {UI_V2 && relationship === 'friends' && (
+          <Pressable
+            style={styles.actVersus}
+            onPress={() => router.push({ pathname: '/friend-patterns', params: { userId, name: profile.display_name } })}
+            accessibilityLabel={`${profile.display_name}'s patterns`}>
+            <Icon name="chart" size={15} color={Colors.legend} />
+            <Text style={styles.actVersusText}>Patterns</Text>
+            <Text style={styles.actVersusSub}>Side by side</Text>
+          </Pressable>
+        )}
 
         {/* 0170 · Private mode. A non-friend sees "Rank muted" where the hexagon, the XP bar and
             the board position would be. The name, handle and avatar above are untouched. */}

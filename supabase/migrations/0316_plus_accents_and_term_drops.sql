@@ -1,4 +1,4 @@
--- 0316 — Philoi+ name accents + Term drops + where you lock in (PHILOI_PLUS_SPEC §5b, §5c, §3e)
+-- 0316 — Philoi+ name accents + Term drops + where you lock in + friends' patterns (PHILOI_PLUS_SPEC §5b, §5c, §3e, §3f)
 --
 -- Philoi+ never touches XP, rank, Board standing, challenges or rewards. Nothing here writes to any
 -- of those: it adds one cosmetic profile column, one catalog table, two cosmetic grant paths, and one
@@ -226,6 +226,150 @@ create trigger on_check_in_stamp_place
   after insert on public.check_ins
   for each row execute function public.check_in_stamp_place();
 
+-- ─────────────────────────────── 2c. Friends' patterns (§3f, mocks F1–F3) ───────────────────────────────
+-- Consent first. profiles.patterns_share is 'off' (default) or 'friends'. SHARING IS FREE; SEEING NEEDS
+-- PLUS, and paying never gets past someone's setting:
+--   friend_shares_patterns(friend)  true only for an accepted, unblocked friend whose setting is 'friends'.
+--                                   The client uses it to tell "private" (false: plain line, no paywall)
+--                                   from "locked" (true but not Plus: blurred preview + Philoi+).
+--   friend_patterns(friend, from, to)  rows only when friend_shares_patterns AND is_philoi_plus(caller).
+--                                   Per local day: total minutes and minutes by domain, plus the peak band
+--                                   over the range (repeated on every row). UP TO YESTERDAY in the friend's
+--                                   zone, never live. Excludes source='strava' (Strava's API terms) and
+--                                   removed rows. Never places (check_in_places is not read), never Health
+--                                   detail beyond the minutes, never calendar data.
+-- NO VIEW LOGGING: neither function writes anything, and nothing records who looked.
+-- Never on the Board: nothing here is read by any board, rank or challenge path.
+
+alter table public.profiles add column if not exists patterns_share text not null default 'off';
+alter table public.profiles drop constraint if exists profiles_patterns_share_allowed;
+alter table public.profiles add constraint profiles_patterns_share_allowed check (patterns_share in ('off', 'friends'));
+
+create or replace function public.set_patterns_share(p_share text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+volatile
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  if p_share is null or p_share not in ('off', 'friends') then
+    raise exception 'Unknown patterns setting.' using errcode = '22023';
+  end if;
+  update profiles set patterns_share = p_share where id = auth.uid();
+  return p_share;
+end;
+$$;
+
+revoke execute on function public.set_patterns_share(text) from public, anon;
+grant execute on function public.set_patterns_share(text) to authenticated;
+
+create or replace function public.friend_shares_patterns(p_friend uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select auth.uid() is not null
+     and p_friend is not null
+     and p_friend <> auth.uid()
+     and is_friend_of(p_friend)
+     and not is_blocked_either_way(p_friend)
+     and exists (select 1 from profiles p where p.id = p_friend and p.patterns_share = 'friends'
+                   and not coalesce(p.is_disabled, false));
+$$;
+
+revoke execute on function public.friend_shares_patterns(uuid) from public, anon;
+grant execute on function public.friend_shares_patterns(uuid) to authenticated;
+
+create or replace function public.friend_patterns(p_friend uuid, p_from date, p_to date)
+returns table (
+  day date,
+  minutes integer,
+  study_minutes integer,
+  training_minutes integer,
+  other_minutes integer,
+  -- 0–5 into the client's BANDS (Early … Late); null below 5 sessions in the range.
+  peak_band integer,
+  -- 0 = Monday … 6 = Sunday, the strongest weekday inside peak_band.
+  peak_weekday integer
+)
+language plpgsql
+security definer
+set search_path = public
+stable
+as $$
+#variable_conflict use_column
+declare
+  v_tz text;
+  v_to date;
+begin
+  if not friend_shares_patterns(p_friend) or not is_philoi_plus(auth.uid()) then
+    return;
+  end if;
+
+  select coalesce((select nullif(btrim(p.timezone), '') from profiles p where p.id = p_friend
+                    and nullif(btrim(p.timezone), '') in (select name from pg_timezone_names)), 'America/Toronto')
+    into v_tz;
+  -- Up to YESTERDAY in their zone: today is never shared.
+  v_to := least(p_to, (now() at time zone v_tz)::date - 1);
+  if p_from is null or v_to is null or p_from > v_to or v_to - p_from > 400 then
+    return;
+  end if;
+
+  return query
+    with s as (
+      select (ci.created_at - make_interval(secs => ci.duration_seconds)) at time zone v_tz as st,
+             ci.duration_seconds / 60.0 as mins,
+             case when ci.category in ('study', 'deep_work') then 'study'
+                  when ci.category = 'fitness' then 'training'
+                  when ci.goal_type in ('study', 'read') then 'study'
+                  when ci.goal_type in ('gym', 'run') then 'training'
+                  else 'other' end as dom
+        from check_ins ci
+       where ci.user_id = p_friend
+         and ci.removed_at is null
+         and ci.duration_seconds > 0
+         and coalesce(ci.source, 'manual') <> 'strava'
+         -- created_at is the END; a session is placed at its start, up to a day earlier.
+         and ci.created_at >= (p_from::timestamp at time zone v_tz)
+         and ci.created_at < ((v_to + 2)::timestamp at time zone v_tz)
+    ),
+    b as (
+      select s.st, s.mins, s.dom,
+             case when extract(hour from s.st) >= 6 and extract(hour from s.st) < 9 then 0
+                  when extract(hour from s.st) >= 9 and extract(hour from s.st) < 12 then 1
+                  when extract(hour from s.st) >= 12 and extract(hour from s.st) < 15 then 2
+                  when extract(hour from s.st) >= 15 and extract(hour from s.st) < 18 then 3
+                  when extract(hour from s.st) >= 18 and extract(hour from s.st) < 22 then 4
+                  else 5 end as band,
+             extract(isodow from s.st)::int - 1 as wd
+        from s
+       where s.st::date between p_from and v_to
+    ),
+    pk as (select b.band from b group by b.band order by sum(b.mins) desc, b.band limit 1),
+    pw as (select b.wd from b where b.band = (select pk.band from pk) group by b.wd order by sum(b.mins) desc, b.wd limit 1),
+    n as (select count(*) as c from b)
+    select b.st::date,
+           round(sum(b.mins))::int,
+           coalesce(round(sum(b.mins) filter (where b.dom = 'study')), 0)::int,
+           coalesce(round(sum(b.mins) filter (where b.dom = 'training')), 0)::int,
+           coalesce(round(sum(b.mins) filter (where b.dom = 'other')), 0)::int,
+           case when (select n.c from n) >= 5 then (select pk.band from pk) end,
+           case when (select n.c from n) >= 5 then (select pw.wd from pw) end
+      from b
+     group by b.st::date
+     order by b.st::date;
+end;
+$$;
+
+revoke execute on function public.friend_patterns(uuid, date, date) from public, anon;
+grant execute on function public.friend_patterns(uuid, date, date) to authenticated;
+
 -- ─────────────────────────────── 3. Restated: equip_cosmetic ───────────────────────────────
 
 CREATE OR REPLACE FUNCTION public.equip_cosmetic(p_key text, p_slot text)
@@ -398,6 +542,23 @@ begin
   if (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public' and p.proname in ('equip_cosmetic', 'plus_revert_unowned_equips')) <> 2 then
     raise exception '0316: stray overload of a restated function';
+  end if;
+  -- 2c · Friends' patterns: default off, the readers authenticated-only, nothing anon.
+  if (select column_default from information_schema.columns
+       where table_schema = 'public' and table_name = 'profiles' and column_name = 'patterns_share') <> '''off''::text' then
+    raise exception '0316: patterns_share must default to off';
+  end if;
+  if exists (select 1 from profiles where patterns_share <> 'off') then
+    raise exception '0316: nobody may be opted in to sharing patterns by a migration';
+  end if;
+  if has_function_privilege('anon', 'public.friend_patterns(uuid,date,date)', 'execute')
+     or has_function_privilege('anon', 'public.friend_shares_patterns(uuid)', 'execute')
+     or has_function_privilege('anon', 'public.set_patterns_share(text)', 'execute')
+     or not has_function_privilege('authenticated', 'public.friend_patterns(uuid,date,date)', 'execute') then
+    raise exception '0316: friends-patterns grants drifted';
+  end if;
+  if (select prosrc from pg_proc where oid = 'public.friend_patterns(uuid,date,date)'::regprocedure) ~ 'check_in_places' then
+    raise exception '0316: friend_patterns must never read places';
   end if;
 end
 $assert$;
