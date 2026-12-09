@@ -367,7 +367,7 @@ export default function CindyScreen() {
       // Safety routing takes priority over staying in the chat: when the coach surfaces real
       // support, nothing should sit between the user and that screen.
       if (outcome.route) router.push(outcome.route as never);
-      else if (outcome.sessionId) router.push('/lock-in');
+      else if (outcome.sessionId) router.push('/lock-in/session');
     } finally {
       setBusyAction(null);
     }

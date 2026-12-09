@@ -115,7 +115,7 @@ export function PlaceSheet({
   const lockInHere = () => {
     onClose();
     router.push({
-      pathname: '/lockin',
+      pathname: '/lock-in',
       params: { place: place.place_id, placeName: place.name, placeCategory: place.category },
     });
   };

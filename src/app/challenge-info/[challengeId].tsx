@@ -1002,7 +1002,7 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
             {/* Mock 362 (ShareSpot ss4 §E): on a live lock-in-time race the next move is always the
                 same — go add to it. Opens the Lock In tab, where the discipline is one tap. */}
             {c.status === 'active' && c.race_metric === 'lockin_time' ? (
-              <SpaceButton label="Lock in" onPress={() => router.navigate('/lockin')} style={styles.lockInCta} />
+              <SpaceButton label="Lock in" onPress={() => router.navigate('/lock-in')} style={styles.lockInCta} />
             ) : null}
 
             {settled ? (

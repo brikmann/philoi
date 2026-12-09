@@ -192,7 +192,7 @@ function ProfileScreen() {
             // opted into competition (connection-first). Otherwise the campus is just where you study.
             <Pressable
               disabled={!competing}
-              onPress={() => router.push({ pathname: '/leaderboards', params: { scope: 'uni' } })}>
+              onPress={() => router.push({ pathname: '/board', params: { scope: 'uni' } })}>
               <View style={styles.uniRow}>
                 <Ionicons name="location" size={11} color={Colors.textTertiary} />
                 <Text style={styles.uniText}>{profile.university}</Text>
@@ -238,7 +238,7 @@ function ProfileScreen() {
         {isOwn ? (
           <Pressable
             style={({ pressed }) => [styles.standingsLink, pressed && styles.standingsLinkPressed]}
-            onPress={() => router.push('/leaderboards')}
+            onPress={() => router.push('/board')}
             accessibilityRole="button"
             accessibilityLabel="See your standings, optional">
             <Text style={styles.standingsText}>See your standings</Text>

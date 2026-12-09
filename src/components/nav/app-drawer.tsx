@@ -51,7 +51,7 @@ const GROUPS: NavGroup[] = [
     rows: [
       { key: 'friends', label: 'Friends', icon: 'friends', route: '/friends', match: ['/friends', '/people', '/friend-profile'] },
       { key: 'invite', label: 'Invite friends', icon: 'person-plus', route: '/invite', match: ['/invite', '/add-friend'] },
-      { key: 'leaderboards', label: 'Leaderboards', icon: 'leaderboards', route: '/leaderboards' },
+      { key: 'leaderboards', label: 'Leaderboards', icon: 'leaderboards', route: '/board' },
       { key: 'rooms', label: 'Rooms', icon: 'campfires', route: '/?pane=rooms', match: ['/room', '/campfires'] },
       { key: 'history', label: 'History', icon: 'agora', route: '/lock-in-history' },
     ],

@@ -29,6 +29,7 @@ import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
 import { isStravaSupported } from '@/lib/strava';
 import { supabase } from '@/lib/supabase';
+import { isReservedHandle, RESERVED_HANDLE_MESSAGE } from '@/lib/reserved-handles';
 import { findCachedUniversity, resolveUniversityDomain } from '@/lib/universities';
 
 import { EmberCta, GhostButton, onboardingStyles as os, SectionLabel, StepHeading, V2Field } from './onboarding-kit';
@@ -89,6 +90,11 @@ export function BasicsStep({
     const normalized = normalizeHandle(handle);
     if (normalized.length < 3 || !session) return;
     const timer = setTimeout(() => {
+      // A route name can't be a handle: philoi.app/<handle> would open the route instead.
+      if (isReservedHandle(normalized)) {
+        setLookup({ handle: normalized, taken: true });
+        return;
+      }
       supabase
         .from('profiles')
         .select('id')
@@ -137,6 +143,10 @@ export function BasicsStep({
 
   async function save() {
     if (!session) return;
+    if (isReservedHandle(normalized)) {
+      setError(RESERVED_HANDLE_MESSAGE);
+      return;
+    }
     setSaving(true);
     setError(null);
     const { error: handleError } = await supabase

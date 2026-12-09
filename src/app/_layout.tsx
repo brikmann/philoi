@@ -273,7 +273,7 @@ function RootNavigator() {
       if (data?.type === 'lockin_still_here' && session) {
         try {
           const active = await fetchMyActiveLockInSession(session.user.id);
-          if (active) router.push('/lock-in');
+          if (active) router.push('/lock-in/session');
         } catch (e) {
           console.error('[notifications] failed to resolve active lock-in session:', e);
         }
@@ -284,7 +284,7 @@ function RootNavigator() {
       if (data?.type === 'lock_in_nudge') {
         // The Lock In tab owns starting a session now (nav restructure). Home still forwards a
         // bare /?lockin=1 there too, for the route-carrying copy of this push.
-        router.navigate('/lockin');
+        router.navigate('/lock-in');
         return;
       }
       // Someone wants to change or end a shared challenge (design-mocks/71, migration 0058).
@@ -580,7 +580,7 @@ function RootNavigator() {
             also the gym screen's only non-Stop exit; both modes have a minimize button now.
             Android draws 'modal' and 'fullScreenModal' the same way. */}
         <Stack.Screen
-          name="lock-in/index"
+          name="lock-in/session"
           options={{ presentation: 'fullScreenModal', title: 'Lock in', headerShown: false, freezeOnBlur: false }}
         />
         <Stack.Screen name="lock-in/[checkInId]" options={{ headerShown: false, presentation: 'modal' }} />
@@ -661,6 +661,8 @@ function RootNavigator() {
         <Stack.Screen name="grind-alike/[userId]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="add-friend" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="friend-profile" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        {/* philoi.app/<handle> — a profile by handle (web URLs). Static routes match first. */}
+        <Stack.Screen name="[handle]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* WS3 · the 1:1 thread (MESSAGING_DM_SPEC.md, migration 0206). Keyed on the FRIEND, not on
             the thread, because every way in — the Message button on a profile, the bubble on a
             friend row, a tapped dm_received push — knows who it means and not what thread id that

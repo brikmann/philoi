@@ -341,7 +341,7 @@ export function setGuardedAppIds(ids: string[]): void {
 const BUTTONS: Record<InterceptIntent, { primaryLabel: string; primaryURL: string; secondaryLabel: string }> = {
   reinforce: {
     primaryLabel: 'Back to my session',
-    primaryURL: 'philoi://lock-in?from=shield',
+    primaryURL: 'philoi://lock-in/session?from=shield',
     secondaryLabel: 'Continue anyway',
   },
   // On the caring tones the primary stops being the session and becomes the person: §C-safety

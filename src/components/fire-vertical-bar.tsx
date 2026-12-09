@@ -20,7 +20,7 @@ type FireVerticalBarProps = {
 // still distinguishes this from the rank bar is the coral->amber gradient fill and a soft
 // steady glow once it's genuinely full ("ignited") — same track height/width/radius as the rank
 // bar, no particles, no rings. Completion itself is handled by the done-screen celebration
-// (lock-in/index.tsx's FlameMeterComplete), never an inline takeover here.
+// (lock-in/session.tsx's FlameMeterComplete), never an inline takeover here.
 export function FireVerticalBar({ pct, width = 14, height = 92 }: FireVerticalBarProps) {
   const [reduceMotion, setReduceMotion] = useState(false);
   const glow = useSharedValue(0);

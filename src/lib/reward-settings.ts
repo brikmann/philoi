@@ -10,7 +10,7 @@ import { applyAudioInterruptionMode } from '@/lib/sound';
 // This file is the single definition point for the shared keys named in
 // META_BUILD_ORCHESTRATION rule 4 — `session_audio_enabled`, `keep_screen_awake`,
 // `reward_sfx_enabled`. Settings owns them; the cosmetics layer (`sound.ts`,
-// `equipped-audio.ts`, `lock-in/index.tsx`) reads them. Nothing else should invent its own
+// `equipped-audio.ts`, `lock-in/session.tsx`) reads them. Nothing else should invent its own
 // storage key for these, or the toggle in Settings and the behaviour on the device drift apart.
 //
 // Which is exactly what happened while this was six branches, and why lib/session-prefs.ts no

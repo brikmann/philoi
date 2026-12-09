@@ -2,6 +2,7 @@ import { decode } from 'base64-arraybuffer';
 import { readFileBytes } from '@/lib/file-bytes';
 
 import { supabase } from '@/lib/supabase';
+import { isReservedHandle, RESERVED_HANDLE_MESSAGE } from '@/lib/reserved-handles';
 import type { PhotoVisibility, Profile, RankTierName } from '@/types/database';
 
 const AVATAR_BUCKET = 'avatars';
@@ -121,6 +122,7 @@ export async function updateProfile(
   if (normalizedHandle.length < 3) {
     throw new Error('Handles need at least 3 characters — letters, numbers, or _.');
   }
+  if (isReservedHandle(normalizedHandle)) throw new Error(RESERVED_HANDLE_MESSAGE);
 
   const { error } = await supabase
     .from('profiles')

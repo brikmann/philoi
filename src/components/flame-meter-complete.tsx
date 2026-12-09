@@ -96,7 +96,7 @@ function Spark({
 
 // The once-a-day meter-fill celebration (PHILOI_UI_SPEC.md §13, design-mocks/27) — shown
 // instead of the plain LockInDoneScreen recap when the session that just ended crosses the
-// daily flame meter to 100%. See lock-in/index.tsx's handleStop for the crossing detection and
+// daily flame meter to 100%. See lock-in/session.tsx's handleStop for the crossing detection and
 // the "rank-up wins" queueing rule (§11) that can delay this behind RankUpCelebration.
 //
 // ══════════════════════════════════════════════════════════════════════════════════════════════

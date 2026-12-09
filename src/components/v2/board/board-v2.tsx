@@ -370,7 +370,7 @@ export function BoardV2() {
         ) : null}
         <Pressable
           style={styles.ctaWrap}
-          onPress={() => router.push('/lockin')}
+          onPress={() => router.push('/lock-in')}
           accessibilityRole="button"
           accessibilityLabel="Start a lock-in">
           <LinearGradient colors={[...V2_EMBER_GRADIENT]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.cta}>
