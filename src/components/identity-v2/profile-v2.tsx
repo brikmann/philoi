@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { IdentityLine } from '@/components/house/identity-line';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { ProfileClubs } from '@/components/profile/profile-clubs';
+import { Icon } from '@/components/ui/icon';
 import { Fonts } from '@/constants/theme';
 import { useMyRanks } from '@/hooks/use-my-ranks';
 import { useTrophyHall } from '@/hooks/use-trophy-hall';
@@ -115,6 +116,20 @@ export function ProfileV2Screen() {
             <Stat value={hall ? String(hall.relics.filter((r) => !r.in_progress).length) : '–'} label="Relics" />
             <Stat value={posts ? String(posts.length >= GRID_PREVIEW ? `${GRID_PREVIEW}+` : posts.length) : '–'} label="Posts" />
           </View>
+
+          {/* ④½ Your patterns (PHILOI_PLUS_SPEC §3) — this screen is own-profile only, so is the row. */}
+          <Pressable
+            style={({ pressed }) => [styles.patternsRow, pressed && styles.patternsPressed]}
+            onPress={() => router.push('/patterns' as never)}
+            accessibilityRole="button"
+            accessibilityLabel="Your patterns">
+            <Icon name="chart" size={18} color={V2.ember2} />
+            <View style={styles.flex}>
+              <Text style={styles.patternsTitle}>Your patterns</Text>
+              <Text style={styles.patternsSub}>Your term at a glance, your balance, your best hours</Text>
+            </View>
+            <Icon name="forward" size={16} color={V2.dim} />
+          </Pressable>
 
           {/* ⑤ Your Log grid, Archive tile first */}
           <SectionLabel>Your Log</SectionLabel>
@@ -245,6 +260,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tileBody: { color: V2.dim, fontFamily: Fonts.body, fontSize: 11, lineHeight: 15 },
+  patternsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: V2_RADIUS.card,
+    borderWidth: 1,
+    borderColor: V2.line,
+    backgroundColor: V2.card,
+  },
+  patternsPressed: { opacity: 0.85 },
+  patternsTitle: { color: V2.ink, fontFamily: Fonts.bodyBold, fontSize: 14 },
+  patternsSub: { color: V2.dim, fontFamily: Fonts.body, fontSize: 12, marginTop: 1 },
   archiveTile: { alignItems: 'center', gap: 3, borderWidth: 1, borderColor: V2.gold + '55', backgroundColor: 'rgba(255,209,102,0.07)' },
   archiveText: { color: V2.gold, fontFamily: Fonts.black, fontSize: 13 },
   archiveSub: { color: V2.dim, fontFamily: Fonts.bodySemiBold, fontSize: 9.5, textAlign: 'center' },

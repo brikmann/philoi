@@ -52,6 +52,8 @@ type NavRow = {
 // tiered relic ladders, which is rank language the launch retired. Relics stay counted on Profile.
 const YOU_ROWS: NavRow[] = [
   { key: 'profile', label: 'Profile', icon: 'profile', route: '/profile', match: ['/profile', '/edit-profile'] },
+  // Your own analytics (PHILOI_PLUS_SPEC §3). Self only by construction: /patterns has no ?userId=.
+  { key: 'patterns', label: 'Your patterns', icon: 'profile', glyph: 'chart', route: '/patterns', match: ['/patterns', '/patterns-story'] },
   { key: 'customize', label: 'Customize', icon: 'customize', route: '/loadout', match: ['/loadout', '/inventory', '/cosmetic-gallery'] },
   { key: 'collection', label: 'Collection', icon: 'inventory', route: '/collection' },
   { key: 'plus', label: 'Philoi+', icon: 'philoi-plus', route: '/paywall', match: ['/paywall', '/purchase-success', '/plus-success'] },

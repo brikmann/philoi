@@ -26,9 +26,11 @@ export const PLUS_BUCKET_TITLE: Record<PlusBucket, string> = {
 
 export const PLUS_BENEFITS: PlusBenefit[] = [
   // ── KNOW YOUR PATTERNS ──
-  { key: 'term-heatmap', bucket: 'patterns', label: 'Your term at a glance', icon: 'calendar', shipped: false },
-  { key: 'balance', bucket: 'patterns', label: 'Study vs training balance', icon: 'chart', shipped: false },
-  { key: 'peak-hours', bucket: 'patterns', label: 'When you focus best', icon: 'clock', shipped: false },
+  { key: 'term-heatmap', bucket: 'patterns', label: 'Your term at a glance', icon: 'calendar', shipped: true },
+  { key: 'balance', bucket: 'patterns', label: 'Study vs training balance', icon: 'chart', shipped: true },
+  { key: 'peak-hours', bucket: 'patterns', label: 'When you focus best', icon: 'clock', shipped: true },
+  // Needs 0316 (check_in_places) live in prod before it can flip.
+  { key: 'places', bucket: 'patterns', label: 'Where you lock in best', icon: 'pin', shipped: false },
   { key: 'archive', bucket: 'patterns', label: 'Your whole degree in the Archive', icon: 'notes', shipped: true },
   // ── MAKE IT YOURS ──
   { key: 'cosmetics', bucket: 'yours', label: 'Flame colours, flares & card tints', icon: 'flame', shipped: true },
