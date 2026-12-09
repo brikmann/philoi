@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   interpolate,
@@ -119,6 +119,9 @@ const SIGN_IN_FOR: Record<AccountHintProvider, () => Promise<void>> = {
 };
 
 export default function SignInScreen() {
+  // Web: the front door (components/web/front-door.web.tsx) covers this route and owns sign-in —
+  // email + password only, no Apple / Google on web (WEB-2 §4). Only the background renders here.
+  if (Platform.OS === 'web') return <Screen style={styles.container} />;
   return UI_V2 ? <SignInV2 /> : <SignInScreenV1 />;
 }
 

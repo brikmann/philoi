@@ -30,6 +30,7 @@ import { RankUpWatcher } from '@/components/rank-up-watcher';
 import { CLUBS_ENABLED, ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { RelicUnlockWatcher } from '@/components/relic-unlock-watcher';
 import { CindyHeaderFlame } from '@/components/cindy/cindy-header-flame';
+import { SignedOutFrontDoor } from '@/components/web/front-door';
 import { WebShell } from '@/components/web/web-shell';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useHasAnyCircle } from '@/hooks/use-has-any-circle';
@@ -747,6 +748,11 @@ function RootNavigator() {
 
       {/* Public — the Google OAuth redirect lands here mid-sign-in, before session exists. */}
       <Stack.Screen name="auth/callback" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+
+      {/* Public, web (WEB-2 §4): the email-confirmation link and the password-reset link land here.
+          Outside every guard on purpose — the reset page is reached WITH a (recovery) session. */}
+      <Stack.Screen name="auth/confirm" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+      <Stack.Screen name="reset-password" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
     </Stack>
   );
 }
@@ -784,6 +790,9 @@ function RootLayout() {
             {/* THE footer (ui_pass2 §2) — under the navigator in normal flow, so every screen lays out
                 above it, tabs and drawer screens alike. It decides for itself where it hides. */}
             <GlobalFooter />
+            {/* Web only (WEB-2): philoi.app/ signed out is the front door, covering the /sign-in the guard
+                parks a signed-out visit on. Renders nothing on iOS / Android (front-door.tsx). */}
+            <SignedOutFrontDoor />
             {/* Renders nothing until a rank actually climbs. Mounted here, above the navigator, so
                 a rank earned from server-side XP (Strava/Whoop webhook, challenge payout) still
                 gets the forge no matter which screen the user is on — the done screen can only ever

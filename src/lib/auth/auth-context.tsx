@@ -1,8 +1,17 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
+import { Platform } from 'react-native';
 
 import { identify, track } from '@/lib/analytics';
 import { clearAccountHint, clearResumeToken, getAccountHint, rememberAccount, saveResumeToken } from '@/lib/auth/account-hint';
+import {
+  clearWebResume,
+  forgetWebAccount,
+  isRememberedOnWeb,
+  maskEmail,
+  rememberWebAccount,
+  saveWebResume,
+} from '@/lib/auth/web-accounts';
 import { signOutGoogle } from '@/lib/auth/providers';
 import { configureBilling, resetBilling } from '@/lib/billing';
 import { getErrorMessage } from '@/lib/errors';
@@ -127,6 +136,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void rememberAccount(user, row);
     // A live session needs no resume token — and one kept for a previous account must not linger.
     void clearResumeToken();
+    // Web (WEB-2 §3a): the front door's "Continue as" card, and the same no-lingering-token rule.
+    if (Platform.OS === 'web') {
+      clearWebResume(user.id);
+      if (row.handle && !row.is_disabled && user.email) {
+        rememberWebAccount({
+          userId: row.id,
+          handle: row.handle,
+          displayName: row.display_name,
+          avatarUrl: row.avatar_url ?? null,
+          maskedEmail: maskEmail(user.email),
+          email: user.email.toLowerCase(),
+        });
+      }
+    }
     identify(row.id, { handle: row.handle, university: row.university, display_name: row.display_name });
   }
 
@@ -240,6 +263,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // session is dropped locally only. supabase.auth.signOut() can't do that — even scope:'local'
       // calls the server's logout, which revokes the token the resume needs.
       // "Forget" never keeps one (see account-hint.ts).
+      if (Platform.OS === 'web' && userId) {
+        // Web keeps its own cards (web-accounts.ts): "forget" drops the card, a plain sign-out keeps
+        // that account resumable from it, exactly as the phone does from its keychain.
+        if (options?.forget) forgetWebAccount(userId);
+        else if (await keepResumableOnWeb(userId)) return;
+      }
       if (userId && !options?.forget && (await keepResumable(userId))) return;
       // Callers fire this and forget (there's no confirmation step anymore), so swallow rather
       // than leave an unhandled rejection: the local state above is already gone, which is what
@@ -277,6 +306,24 @@ async function keepResumable(userId: string): Promise<boolean> {
     return true;
   } catch {
     await clearResumeToken();
+    return false;
+  }
+}
+
+/** The web twin of keepResumable: the token goes to web-accounts.ts's per-account slot. */
+async function keepResumableOnWeb(userId: string): Promise<boolean> {
+  if (!isRememberedOnWeb(userId)) return false;
+  const { data } = await supabase.auth.getSession();
+  const refreshToken = data.session?.user.id === userId ? data.session.refresh_token : undefined;
+  if (!refreshToken) return false;
+  const removeSession = (supabase.auth as unknown as { _removeSession?: () => Promise<void> })._removeSession;
+  if (typeof removeSession !== 'function') return false;
+  if (!saveWebResume(userId, refreshToken)) return false;
+  try {
+    await removeSession.call(supabase.auth);
+    return true;
+  } catch {
+    clearWebResume(userId);
     return false;
   }
 }

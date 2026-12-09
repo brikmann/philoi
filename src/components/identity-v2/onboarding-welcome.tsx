@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { Screen } from '@/components/ui/screen';
@@ -223,33 +223,38 @@ export function OnboardingWelcome() {
         {error ? <Text style={os.error}>{error}</Text> : null}
         {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
-        <View style={styles.orRow}>
-          <View style={styles.orLine} />
-          <Text style={styles.orText}>or</Text>
-          <View style={styles.orLine} />
-        </View>
+        {/* No Apple / Google on the web (WEB-2 §4): email + password only there. */}
+        {Platform.OS !== 'web' && (
+          <>
+            <View style={styles.orRow}>
+              <View style={styles.orLine} />
+              <Text style={styles.orText}>or</Text>
+              <View style={styles.orLine} />
+            </View>
 
-        {/* Small, equal-weight social buttons (Guideline 4.8: Apple wherever Google is, at the same
-            size). Apple's own component, as the HIG requires. */}
-        <View style={styles.socialRow}>
-          {appleAvailable ? (
-            <AppleSignInButton
-              kind="continue"
-              cornerRadius={12}
-              style={styles.socialBtn}
-              onPress={() => void social(signInWithApple)}
-            />
-          ) : null}
-          <Pressable
-            style={[styles.socialBtn, styles.googleBtn]}
-            onPress={() => void social(signInWithGoogle)}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Continue with Google">
-            <Ionicons name="logo-google" size={15} color={V2.ink} />
-            <Text style={styles.googleLabel}>Google</Text>
-          </Pressable>
-        </View>
+            {/* Small, equal-weight social buttons (Guideline 4.8: Apple wherever Google is, at the same
+                size). Apple's own component, as the HIG requires. */}
+            <View style={styles.socialRow}>
+              {appleAvailable ? (
+                <AppleSignInButton
+                  kind="continue"
+                  cornerRadius={12}
+                  style={styles.socialBtn}
+                  onPress={() => void social(signInWithApple)}
+                />
+              ) : null}
+              <Pressable
+                style={[styles.socialBtn, styles.googleBtn]}
+                onPress={() => void social(signInWithGoogle)}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel="Continue with Google">
+                <Ionicons name="logo-google" size={15} color={V2.ink} />
+                <Text style={styles.googleLabel}>Google</Text>
+              </Pressable>
+            </View>
+          </>
+        )}
 
         {intent === 'club' ? (
           <Text style={[os.note, styles.clubFooter]}>

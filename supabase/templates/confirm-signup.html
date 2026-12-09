@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Confirm your email</title>
+</head>
+<body style="margin:0;padding:0;background:#0A0716;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0A0716;">
+    <tr>
+      <td align="center" style="padding:40px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:440px;background:#140D26;border:1px solid #2A2140;border-radius:20px;">
+          <tr>
+            <td style="padding:36px 32px 8px 32px;font-family:Inter,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
+              <div style="font-size:26px;font-weight:700;color:#F4F0FF;letter-spacing:-0.3px;">&#128293; Philoi</div>
+              <h1 style="margin:24px 0 8px 0;font-size:20px;line-height:28px;font-weight:600;color:#F4F0FF;">Confirm your email</h1>
+              <p style="margin:0 0 24px 0;font-size:15px;line-height:22px;color:#A99CBD;">Tap below to confirm {{ .Email }} and finish setting up your Philoi account. Open it on the device you signed up on.</p>
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="border-radius:14px;background:#FF7A2F;background-image:linear-gradient(90deg,#FF7A2F,#FFB34D);">
+                    <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#1A0E05;text-decoration:none;border-radius:14px;">Confirm email</a>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:24px 0 0 0;font-size:13px;line-height:19px;color:#857A9C;">Didn&rsquo;t create a Philoi account? Ignore this email and nothing happens.</p>
+              <p style="margin:16px 0 0 0;font-size:12px;line-height:18px;color:#857A9C;word-break:break-all;">Button not working? Paste this into your browser:<br /><a href="{{ .ConfirmationURL }}" style="color:#A99CBD;">{{ .ConfirmationURL }}</a></p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px 32px 32px 32px;font-family:Inter,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:18px;color:#6B6085;">
+              Philoi &middot; <a href="https://philoi.app/support.html" style="color:#857A9C;">Support</a> &middot; <a href="https://philoi.app/privacy.html" style="color:#857A9C;">Privacy</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
