@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ClubHome } from '@/components/clubs/club-home';
 import { HomeFeed } from '@/components/home/home-feed';
+import { VerifyCampusCard } from '@/components/identity-v2/verify-campus-card';
 import { AfterglowModeButton, LogModes } from '@/components/log/log-modes';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { RoomsTab } from '@/components/rooms/rooms-tab';
@@ -63,6 +64,8 @@ export default function HomeScreen() {
     return (
       <SafeAreaView edges={['top']} style={styles.safe}>
         <AppTopBar right={<AfterglowModeButton />} />
+        {/* QA3: campus email verification is offered here, after onboarding — never inside it. */}
+        <VerifyCampusCard />
         <LogModes />
       </SafeAreaView>
     );
@@ -84,6 +87,7 @@ export default function HomeScreen() {
           </Pressable>
         ))}
       </View>
+      <VerifyCampusCard />
       {pane === 'rooms' ? <RoomsTab /> : <HomeFeed key={pane} scope={pane === 'friends' ? 'friends' : 'all'} />}
     </SafeAreaView>
   );

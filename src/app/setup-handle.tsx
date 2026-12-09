@@ -90,6 +90,8 @@ type Availability = 'idle' | 'checking' | 'available' | 'taken';
 // swallowed: 0272 may not be live, and a headline must never hold an account hostage —
 // /edit-identity and the profile's own prompt pick it up later.
 //
+// QA3: step 6 is NO LONGER ENTERED — verification moved out of setup (Home card, Settings → Campus,
+// the Map's gate); its render below is kept only so the change stays a one-line revert. Was:
 // Step 6 is CAMPUS VERIFY (LAUNCH_REDESIGN §2, FIX-D): straight after the school, for a school with a
 // known email domain and an account that isn't verified yet. It is explicit — its own screen, its own
 // "Skip — verify later" — because the Map and the Campus board stay locked until it's done, and setup
@@ -313,11 +315,8 @@ function SetupHandleScreenV1() {
     const rows = resolvedUniversity ? await loadPrograms(resolvedUniversity) : [];
     setProgramStep(resolvedUniversity && rows.length > 0 ? { university: resolvedUniversity, rows } : null);
     setLoading(false);
-    // A verifiable school and an unverified account → the explicit verify step first.
-    if (domain && !profile?.university_email_verified) {
-      setStep(6);
-      return;
-    }
+    // QA3: campus email verification is no longer part of setup — it's offered after it (Home's
+    // VerifyCampusCard, Settings → Campus, the Map's gate). Step 6 below is unreachable from here.
     // No programs at this school → straight to the patron; the patron never depends on a program.
     setStep(rows.length > 0 ? 4 : 5);
   }
