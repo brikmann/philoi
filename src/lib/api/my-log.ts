@@ -14,18 +14,17 @@ export type MyLogPost = {
   createdAt: string;
 };
 
-/** Free keeps ~8 weeks of Archive; Philoi+ keeps everything (PHILOI_v2_DIRECTION §10). */
-export const FREE_ARCHIVE_WEEKS = 8;
-
-export async function fetchMyLogPosts(userId: string, opts: { limit?: number; sinceWeeks?: number | null } = {}): Promise<MyLogPost[]> {
+/** Free keeps the current term (never under 8 weeks, lib/term.ts freeArchiveSince); Philoi+ keeps
+ *  everything (PHILOI_PLUS_SPEC §4). `since` null = no window. A display window, not a deletion. */
+export async function fetchMyLogPosts(userId: string, opts: { limit?: number; since?: Date | null } = {}): Promise<MyLogPost[]> {
   let q = supabase
     .from('agora_posts')
     .select('id, body, photo_path, created_at')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .limit(opts.limit ?? 60);
-  if (opts.sinceWeeks) {
-    q = q.gte('created_at', new Date(Date.now() - opts.sinceWeeks * 7 * 86_400_000).toISOString());
+  if (opts.since) {
+    q = q.gte('created_at', opts.since.toISOString());
   }
   const { data, error } = await q;
   if (error) throw error;

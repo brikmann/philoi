@@ -305,6 +305,26 @@ export async function fetchProductPrices(): Promise<Record<string, string>> {
   return out;
 }
 
+/** A product's store price: the localized string to SHOW, plus the number + currency to compare. */
+export type ProductQuote = { priceString: string; price: number; currencyCode: string };
+
+/**
+ * fetchProductPrices with the numbers kept, for maths on live prices (the Philoi+ "Save N%" badge).
+ * Same keys: the full store id and the base id. Same rule: a missing id has no quote, never a guess.
+ */
+export async function fetchProductQuotes(): Promise<Record<string, ProductQuote>> {
+  const offering = await fetchOffering();
+  if (!offering) return {};
+  const out: Record<string, ProductQuote> = {};
+  for (const pkg of offering.availablePackages) {
+    const p = pkg.product;
+    const quote = { priceString: p.priceString, price: p.price, currencyCode: p.currencyCode };
+    out[p.identifier] = quote;
+    out[baseProductId(p.identifier)] ??= quote;
+  }
+  return out;
+}
+
 /**
  * The store-agnostic product id. Google Play subscriptions come back from RevenueCat as
  * `productId:basePlanId` (`app.philoi.plus.monthly:monthly`); App Store ids and Play one-time

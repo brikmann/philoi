@@ -10,8 +10,12 @@ import { V2, V2_RADIUS } from '@/components/identity-v2/tokens';
 import { UI_V2 } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
 import { useEntitlement } from '@/hooks/use-entitlement';
-import { fetchMyLogPosts, FREE_ARCHIVE_WEEKS, type MyLogPost } from '@/lib/api/my-log';
+import { Icon } from '@/components/ui/icon';
+import { fetchMyLogPosts, type MyLogPost } from '@/lib/api/my-log';
+import { exportMyData, type ExportFormat } from '@/lib/api/my-data-export';
 import { useAuth } from '@/lib/auth/auth-context';
+import { getErrorMessage } from '@/lib/errors';
+import { freeArchiveSince } from '@/lib/term';
 
 // ARCHIVE (agents/15, PHILOI_v2_DIRECTION §6 + §10) — your own history, Instagram-style.
 //
@@ -19,11 +23,13 @@ import { useAuth } from '@/lib/auth/auth-context';
 //   Weekly Logs  — one replayable card per past week, plus an Afterglow card per weekend
 //
 // Private by default: agora_posts is own-rows RLS, so this screen can only ever show your posts.
-// Retention: free keeps the last FREE_ARCHIVE_WEEKS; Philoi+ keeps everything + export. That gate
-// is about keeping MORE history, never about privacy — privacy is the same for everyone.
+// Retention (PHILOI_PLUS_SPEC §4): free shows the current term, never less than 8 weeks back
+// (freeArchiveSince in lib/term.ts); Philoi+ shows your whole degree. That gate is about SEEING more
+// history, never about privacy or deletion: privacy is the same for everyone.
 //
-// Philoi+ has no real entitlement yet (it's a later prompt). useEntitlement().isMember is the
-// closest stand-in — swap it for the Philoi+ check when that exists.
+// Export is FREE for everyone and always exports everything (lib/api/my-data-export.ts).
+//
+// useEntitlement().isMember = usePhiloiPlus() (+ the __DEV__ override for walkthroughs).
 
 type Tab = 'posts' | 'logs';
 
@@ -48,6 +54,9 @@ function ArchiveV2() {
   // Keyed by (user, tier) so a tier flip shows the spinner again without a sync setState reset.
   const fetchKey = `${profile?.id ?? ''}:${isMember ? 'member' : 'free'}`;
   const [result, setResult] = useState<{ key: string; posts: MyLogPost[]; error: boolean } | null>(null);
+  const [exporting, setExporting] = useState(false);
+  // Fixed for the screen's lifetime, so the fetch effect isn't re-run by a fresh Date every render.
+  const [freeSince] = useState(() => freeArchiveSince());
   const posts = result?.key === fetchKey ? result.posts : null;
   const error = result?.key === fetchKey && result.error;
 
@@ -56,25 +65,47 @@ function ArchiveV2() {
     let live = true;
     fetchMyLogPosts(profile.id, {
       limit: isMember ? MEMBER_POST_LIMIT : FREE_POST_LIMIT,
-      sinceWeeks: isMember ? null : FREE_ARCHIVE_WEEKS,
+      since: isMember ? null : freeSince,
     })
       .then((p) => live && setResult({ key: fetchKey, posts: p, error: false }))
       .catch(() => live && setResult({ key: fetchKey, posts: [], error: true }));
     return () => {
       live = false;
     };
-  }, [profile?.id, isMember, fetchKey]);
+  }, [profile?.id, isMember, fetchKey, freeSince]);
 
   // Members: "since you joined" when the profile row carries created_at (not on the Profile type),
-  // else the last 26 weeks. Free: the retention window.
+  // else the last 26 weeks. Free: every week that overlaps the retention window.
   const weeks = useMemo(() => {
-    if (!isMember) return pastWeeks(FREE_ARCHIVE_WEEKS);
+    if (!isMember) return pastWeeks(weeksBack(freeSince));
     const joined = weeksSince((profile as { created_at?: string } | null)?.created_at);
     const n = joined === null ? MEMBER_DEFAULT_WEEKS : Math.min(Math.max(joined, 1), MEMBER_MAX_WEEKS);
     return pastWeeks(n);
-  }, [isMember, profile]);
+  }, [isMember, profile, freeSince]);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  async function runExport(format: ExportFormat) {
+    if (!profile?.id) return;
+    setExporting(true);
+    try {
+      await exportMyData(profile.id, format);
+    } catch (e) {
+      Alert.alert('Couldn’t export', getErrorMessage(e, 'Something went wrong. Try again in a moment.'));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  // Three buttons: Android's Alert drops anything past the third.
+  const onExport = () => {
+    if (exporting) return;
+    Alert.alert('Export your data', 'Every session, post and your profile, as a file you keep.', [
+      { text: 'JSON (everything)', onPress: () => void runExport('json') },
+      { text: 'CSV (spreadsheet)', onPress: () => void runExport('csv') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
 
   const openWeek = (w: ArchiveWeek, afterglow: boolean) =>
     router.push({ pathname: '/weekly-log', params: afterglow ? { week: w.monday, afterglow: '1' } : { week: w.monday } } as never);
@@ -109,26 +140,33 @@ function ArchiveV2() {
             <WeeklyLogs weeks={weeks} onOpen={openWeek} />
           )}
 
-          {isMember ? (
+          {!isMember ? (
             <Pressable
-              style={styles.exportBtn}
+              style={styles.keepCard}
+              onPress={() => router.push('/paywall')}
               accessibilityRole="button"
-              // TODO (Philoi+): real export (posts + Weekly Logs as a zip / share sheet).
-              onPress={() => Alert.alert('Export is coming', 'Soon you can download your whole Archive.')}>
-              <Ionicons name="download-outline" size={16} color={V2.onEmber} />
-              <Text style={styles.exportText}>Export your Archive</Text>
-            </Pressable>
-          ) : (
-            <View style={styles.keepCard}>
+              accessibilityLabel="Keeping this term. Philoi+ keeps your whole degree.">
               <View style={styles.keepIcon}>
-                <Ionicons name="albums" size={16} color={V2.gold} />
+                <Icon name="notes" size={16} color={V2.gold} />
               </View>
               <View style={styles.flex}>
-                <Text style={styles.keepTitle}>Keeping your last {FREE_ARCHIVE_WEEKS} weeks</Text>
-                <Text style={styles.keepSub}>Philoi+ keeps everything + export.</Text>
+                <Text style={styles.keepTitle}>Keeping this term</Text>
+                <Text style={styles.keepSub}>Philoi+ keeps your whole degree.</Text>
               </View>
-            </View>
-          )}
+            </Pressable>
+          ) : null}
+
+          {/* Free for everyone: your data is yours (PHILOI_PLUS_SPEC §4). */}
+          <Pressable
+            style={[styles.exportBtn, exporting && styles.exportBusy]}
+            onPress={onExport}
+            disabled={exporting}
+            accessibilityRole="button"
+            accessibilityLabel="Export your data"
+            accessibilityState={{ busy: exporting, disabled: exporting }}>
+            {exporting ? <ActivityIndicator size="small" color={V2.onEmber} /> : <Icon name="share" size={16} color={V2.onEmber} />}
+            <Text style={styles.exportText}>{exporting ? 'Preparing your file…' : 'Export your data'}</Text>
+          </Pressable>
         </ScrollView>
       </SafeAreaView>
     </View>
@@ -304,4 +342,11 @@ const styles = StyleSheet.create({
     backgroundColor: V2.ember,
   },
   exportText: { color: V2.onEmber, fontFamily: Fonts.black, fontSize: 14 },
+  exportBusy: { opacity: 0.7 },
 });
+
+/** How many whole weeks back (Monday-aligned, before this week) reach the week holding `since`. */
+function weeksBack(since: Date, now: Date = new Date()): number {
+  const thisMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  return Math.max(1, Math.ceil((thisMonday.getTime() - since.getTime()) / (7 * 86_400_000)));
+}

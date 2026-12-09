@@ -20,17 +20,22 @@ import { FLAME_MIRROR_TRANSFORM, FLAME_PATH, FLAME_VIEWBOX } from '@/components/
 import { Icon } from '@/components/ui/icon';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { usePhiloiPlus } from '@/hooks/use-philoi-plus';
-import { fetchProductPrices, isBillingConfigured, purchaseProduct, restorePurchases } from '@/lib/billing';
+import { fetchProductQuotes, isBillingConfigured, purchaseProduct, restorePurchases, type ProductQuote } from '@/lib/billing';
 import { getItem } from '@/lib/economy/catalog';
 import { rampFor, type FlameRamp } from '@/lib/economy/flame-ramp';
-import { PHILOI_PLUS_PLANS, type PhiloiPlusPlan } from '@/lib/economy/iap';
+import { PHILOI_PLUS_PLANS, plusSavingsPercent, type PhiloiPlusPlan } from '@/lib/economy/iap';
 import { getErrorMessage } from '@/lib/errors';
+import { shippedBenefitBuckets } from '@/lib/plus-benefits';
 
 // ── PHILOI+ PAYWALL (B1_DECISIONS §9, mock "9 PAYWALL" in LAUNCH_REDESIGN_v2.html) ──
 //
 // Top to bottom: close X, a flame preview with a colourway carousel (swipe the flame or tap a dot),
-// "Philoi+", three benefits, three plans (Semester preselected), a white Continue, and the fine
-// print (never pay-to-win · restore · terms · privacy).
+// "Philoi+", the two benefit buckets (PHILOI_PLUS_SPEC §2: only SHIPPED lines render, see
+// lib/plus-benefits.ts), three plans (Semester preselected), a white Continue, and the fine print
+// (never pay-to-win · restore · terms · privacy).
+//
+// 🔴 SAVE N%. Worked out from the LIVE store prices of Monthly vs the plan (rounded down), and hidden
+// whenever either price is missing: a fallback list price never backs a savings claim.
 //
 // 🔴 OPAQUE. `paywall` is an iOS native modal, which is NOT layered over the root ScreenBackground —
 // a transparent screen shows the modal's default white under white text (QA B2.1). This screen
@@ -75,15 +80,19 @@ const COLOURWAYS: Colourway[] = [
   }),
 ];
 
-const BENEFITS = ['Flame colours & flares', 'Card tints & custom app icons', 'A bigger archive'];
+const BENEFIT_BUCKETS = shippedBenefitBuckets();
 
-type PriceState = { status: 'loading' | 'done'; prices: Record<string, string> };
+type PriceState = { status: 'loading' | 'done'; prices: Record<string, ProductQuote> };
 
-/** The store's price for a plan. Android subscription ids can come back as `productId:basePlan`. */
-function storePrice(prices: Record<string, string>, productId: string): string | undefined {
+/** The store's quote for a plan. Android subscription ids can come back as `productId:basePlan`. */
+function storeQuote(prices: Record<string, ProductQuote>, productId: string): ProductQuote | undefined {
   if (prices[productId]) return prices[productId];
   const key = Object.keys(prices).find((k) => k.startsWith(`${productId}:`));
   return key ? prices[key] : undefined;
+}
+
+function storePrice(prices: Record<string, ProductQuote>, productId: string): string | undefined {
+  return storeQuote(prices, productId)?.priceString;
 }
 
 function useStorePrices(): PriceState {
@@ -98,7 +107,7 @@ function useStorePrices(): PriceState {
     const timer = setTimeout(() => {
       if (!cancelled) setState((s) => (s.status === 'loading' ? { status: 'done', prices: {} } : s));
     }, PRICE_TIMEOUT_MS);
-    fetchProductPrices()
+    fetchProductQuotes()
       .then((p) => {
         if (!cancelled) setState({ status: 'done', prices: p });
       })
@@ -128,6 +137,7 @@ export function PhiloiPlusScreen() {
   const plan = PHILOI_PLUS_PLANS.find((p) => p.key === selected) ?? PHILOI_PLUS_PLANS[1];
   const loading = priceStatus === 'loading';
   const usingFallback = !loading && PHILOI_PLUS_PLANS.some((p) => !storePrice(prices, p.productId));
+  const quotes = Object.fromEntries(PHILOI_PLUS_PLANS.map((p) => [p.productId, storeQuote(prices, p.productId)]));
 
   function close() {
     if (router.canGoBack()) router.back();
@@ -202,10 +212,18 @@ export function PhiloiPlusScreen() {
         </Text>
 
         <View style={styles.benefits}>
-          {BENEFITS.map((b) => (
-            <Text key={b} style={styles.benefit}>
-              {b}
-            </Text>
+          {BENEFIT_BUCKETS.map((g) => (
+            <View key={g.bucket} style={styles.bucket}>
+              <Text style={styles.bucketTitle} accessibilityRole="header">
+                {g.title.toUpperCase()}
+              </Text>
+              {g.items.map((b) => (
+                <View key={b.key} style={styles.benefitRow}>
+                  <Icon name={b.icon} size={15} color={SEL} />
+                  <Text style={styles.benefit}>{b.label}</Text>
+                </View>
+              ))}
+            </View>
           ))}
         </View>
 
@@ -216,6 +234,8 @@ export function PhiloiPlusScreen() {
             {PHILOI_PLUS_PLANS.map((p) => {
               const on = p.key === selected;
               const price = storePrice(prices, p.productId) ?? (loading ? null : p.listPrice);
+              const save = plusSavingsPercent(p, quotes);
+              const badge = save ? `Save ${save}%` : null;
               return (
                 <Pressable
                   key={p.key}
@@ -226,14 +246,17 @@ export function PhiloiPlusScreen() {
                   style={({ pressed }) => [styles.plan, on && styles.planSel, pressed && !on && styles.planPressed]}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${p.label}${p.tag ? `, ${p.tag}` : ''}${price ? `, ${price} ${p.period}` : ''}`}>
+                  accessibilityLabel={[p.label, badge, p.caption, price ? `${price} ${p.period}` : null].filter(Boolean).join(', ')}>
                   <View style={styles.planLeft}>
-                    <Text style={styles.planLabel}>{p.label}</Text>
-                    {p.tag ? (
-                      <View style={styles.badge}>
-                        <Text style={styles.badgeText}>{p.tag}</Text>
-                      </View>
-                    ) : null}
+                    <View style={styles.planTop}>
+                      <Text style={styles.planLabel}>{p.label}</Text>
+                      {badge ? (
+                        <View style={styles.badge}>
+                          <Text style={styles.badgeText}>{badge}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    {p.caption ? <Text style={styles.caption}>{p.caption}</Text> : null}
                   </View>
                   {price ? (
                     <Text style={styles.planPrice}>{price}</Text>
@@ -259,7 +282,7 @@ export function PhiloiPlusScreen() {
         ) : (
           <WhiteButton label="Continue" onPress={() => void onContinue()} busy={busy} />
         )}
-        <Text style={styles.fine}>Never pay-to-win. Cancel anytime.</Text>
+        <Text style={styles.fine}>Never pay-to-win. Rank, XP and the Board are the same for everyone.</Text>
         <View style={styles.links}>
           <Text style={styles.link} onPress={() => void onRestore()} accessibilityRole="button">
             {restoring ? 'Restoring…' : 'Restore purchases'}
@@ -415,8 +438,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 12,
   },
-  benefits: { marginTop: 12, marginBottom: 14, marginHorizontal: 30 },
-  benefit: { color: BEN, fontFamily: Fonts.bodySemiBold, fontSize: 14, lineHeight: 25 },
+  benefits: { marginTop: 12, marginBottom: 14, marginHorizontal: 30, gap: 12 },
+  bucket: { gap: 2 },
+  bucketTitle: { color: Colors.spaceDim, fontFamily: Fonts.black, fontSize: 10.5, letterSpacing: 1.2, marginBottom: 2 },
+  benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  benefit: { color: BEN, fontFamily: Fonts.bodySemiBold, fontSize: 14, lineHeight: 25, flexShrink: 1 },
   member: {
     color: BEN,
     fontFamily: Fonts.bodySemiBold,
@@ -440,7 +466,9 @@ const styles = StyleSheet.create({
   },
   planSel: { borderColor: SEL, backgroundColor: 'rgba(255,176,90,0.10)' },
   planPressed: { backgroundColor: 'rgba(255,255,255,0.04)' },
-  planLeft: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 },
+  planLeft: { flexShrink: 1 },
+  planTop: { flexDirection: 'row', alignItems: 'center' },
+  caption: { color: Colors.spaceDim, fontFamily: Fonts.body, fontSize: 11.5, marginTop: 2 },
   planLabel: { color: Colors.ink, fontFamily: Fonts.bodyBold, fontSize: 14.5 },
   badge: { backgroundColor: SEL, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, marginLeft: 6 },
   badgeText: { color: '#2a1206', fontFamily: Fonts.black, fontSize: 10 },

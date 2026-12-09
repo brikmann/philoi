@@ -8,6 +8,7 @@ import { Platform } from 'react-native';
 
 import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { EMBER_PACKS, EMBER_PACK_BY_PRODUCT, type EmberPack } from '@/lib/economy/forge-pass';
+import { savingsPercent, type PlanQuote } from '@/lib/economy/plus-savings';
 
 /**
  * The RevenueCat entitlement that means "this account owns the current season's Forge Pass".
@@ -71,25 +72,37 @@ export type PhiloiPlusPlan = {
   key: 'monthly' | 'semester' | 'annual';
   productId: string;
   label: string;
-  /** The direction's list price, for COPY ONLY ("less than lunch"). Never shown as the charge —
-   *  the store's localized priceString is the only price the tiles render. */
+  /** Fallback list price (PHILOI_PLUS_SPEC §1). Shown ONLY when the store can't answer for this
+   *  plan, beside "Prices confirmed at checkout"; the store's localized priceString wins otherwise. */
   listPrice: string;
   period: string;
-  tag?: string;
+  /** Months one purchase covers, for the "Save N%" badge (vs paying Monthly that long). */
+  months: number;
+  /** A fixed line under the label. The savings badge is NOT a field: plusSavingsPercent works it
+   *  out from live store prices and it is hidden when they're missing. */
+  caption?: string;
 };
 
 export const PHILOI_PLUS_PLANS: PhiloiPlusPlan[] = [
-  { key: 'monthly', productId: 'app.philoi.plus.monthly', label: 'Monthly', listPrice: '$3.99', period: 'a month' },
+  { key: 'monthly', productId: 'app.philoi.plus.monthly', label: 'Monthly', listPrice: '$4.99', period: 'a month', months: 1 },
   {
     key: 'semester',
     productId: 'app.philoi.plus.semester',
-    label: 'Semester',
+    label: 'Semester · 4 mo',
     listPrice: '$14.99',
     period: 'a semester',
-    tag: 'Best for students',
+    months: 4,
+    caption: 'Best for students',
   },
-  { key: 'annual', productId: 'app.philoi.plus.annual', label: 'Annual', listPrice: '$24.99', period: 'a year' },
+  { key: 'annual', productId: 'app.philoi.plus.annual', label: 'Annual', listPrice: '$29.99', period: 'a year', months: 12 },
 ];
+
+/** "Save N%" for a plan from LIVE store quotes (keyed by base product id); null hides the badge. */
+export function plusSavingsPercent(plan: PhiloiPlusPlan, quotes: Record<string, PlanQuote | undefined>): number | null {
+  const monthly = PHILOI_PLUS_PLANS.find((p) => p.key === 'monthly');
+  if (!monthly || plan.key === 'monthly') return null;
+  return savingsPercent(quotes[monthly.productId], quotes[plan.productId], plan.months);
+}
 
 export function isPhiloiPlusProduct(productId: string): boolean {
   return PHILOI_PLUS_PLANS.some((p) => p.productId === productId);
