@@ -95,8 +95,8 @@ export const RELIC_LADDERS: RelicLadder[] = [
     // as did the legacy flat custom / job_applications rows from old builds.
     family: 'deep_work',
     relicKey: 'relic-daedalus-blueprint',
-    label: 'Deep Work',
-    short: 'Deep Work',
+    label: 'Assignments',
+    short: 'Assignments',
     unit: 'h',
     // 0203 (WS7). Same fifth rung as Socrates' Scroll above — 600 h / mythic, four rungs below
     // it untouched.

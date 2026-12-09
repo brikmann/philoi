@@ -94,7 +94,7 @@ export async function fetchFriendsLockedIn(): Promise<FriendLockedIn[]> {
  * spliced into sentences ("· Study · 42m in"), so a glyph belongs to the caller's row, not the string. */
 export function friendActivityLabel(f: Pick<FriendLockedIn, 'live' | 'goalType' | 'category' | 'activity'>): string {
   if (!f.live) return 'Not locked in';
-  if (f.category === 'deep_work') return 'Deep Work';
+  if (f.category === 'deep_work') return 'Assignments';
   if (f.category === 'study') return GOAL_TYPE_META.study.label;
   if (f.category === 'fitness' && f.activity === 'cardio') return GOAL_TYPE_META.run.label;
   if (f.category === 'fitness') return GOAL_TYPE_META.gym.label;

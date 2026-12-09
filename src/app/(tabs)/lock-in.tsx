@@ -54,7 +54,7 @@ type Discipline = {
 };
 
 const DISCIPLINES: Discipline[] = [
-  { key: 'deep_work', label: 'Deep Work', glyph: 'brain', category: 'deep_work' },
+  { key: 'deep_work', label: 'Assignments', glyph: 'brain', category: 'deep_work' },
   { key: 'study', label: 'Study', glyph: 'book', category: 'study' },
   { key: 'gym', label: 'Gym', glyph: 'dumbbell', category: 'fitness', activity: 'strength' },
   { key: 'cardio', label: 'Cardio', glyph: 'lungs', category: 'fitness', activity: 'cardio' },

@@ -338,7 +338,7 @@ type BackerRow = {
   out_at: string;
 };
 
-/** "Deep Work", "Studying", "Gym" — the activity word, or null when it is masked. */
+/** "Assignments", "Studying", "Gym" — the activity word, or null when it is masked. */
 function activityWord(goalType: string | null, category: string | null, activity: string | null): string | null {
   if (!goalType && !category) return null;
   const label = friendActivityLabel({ live: true, goalType: goalType as GoalType | null, category, activity });

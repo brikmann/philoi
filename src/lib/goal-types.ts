@@ -20,7 +20,7 @@ import type { Challenge, ChallengeType, FitnessActivity, GoalType, LockInCategor
 // list the difference has to be on the card, not discovered after the tap.
 export const LOCK_IN_CATEGORY_META: Record<LockInCategory, { label: string; sub: string; glyph: DisciplineIconName }> = {
   study: { label: 'Studying', sub: 'For a course — material and practice problems', glyph: 'study' },
-  deep_work: { label: 'Deep Work', sub: 'On a project — assignments, builds, your own work', glyph: 'jobs' },
+  deep_work: { label: 'Assignments', sub: 'Assignments, projects, builds — your own work', glyph: 'jobs' },
   fitness: { label: 'Fitness', sub: 'Cardio or Strength', glyph: 'gym' },
 };
 
