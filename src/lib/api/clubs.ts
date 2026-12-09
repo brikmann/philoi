@@ -1,6 +1,6 @@
 import { decode } from 'base64-arraybuffer';
 import * as Crypto from 'expo-crypto';
-import { File } from 'expo-file-system';
+import { readFileBytes } from '@/lib/file-bytes';
 
 import { supabase } from '@/lib/supabase';
 
@@ -158,7 +158,7 @@ const LOGO_BUCKET = 'club-logos';
  * require it) and returns its public URL, ready for createClub/updateClub. */
 export async function uploadClubLogo(userId: string, imageUri: string): Promise<string> {
   const path = `${userId}/${Crypto.randomUUID()}.jpg`;
-  const base64 = await new File(imageUri).base64();
+  const { base64 } = await readFileBytes(imageUri);
   const { error } = await supabase.storage.from(LOGO_BUCKET).upload(path, decode(base64), { contentType: 'image/jpeg', upsert: false });
   if (error) throw error;
   return supabase.storage.from(LOGO_BUCKET).getPublicUrl(path).data.publicUrl;

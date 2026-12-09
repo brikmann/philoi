@@ -2,9 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Colors, Fonts } from '@/constants/theme';
+import { downloadImageWeb } from '@/lib/web/share-image';
 
 type PhotoViewerProps = {
   visible: boolean;
@@ -43,6 +44,24 @@ export function PhotoViewer({ visible, uri, uris, initialIndex = 0, onClose }: P
     if (!current) return;
     setSaving(true);
     setSaved(false);
+    if (Platform.OS === 'web') {
+      // Web: no camera roll. Download it. The photo is on another origin (storage), where an
+      // <a download> is ignored, so fetch it into a same-origin blob first; if that's refused, open
+      // it in a tab where the browser's own save works.
+      try {
+        const blob = await (await fetch(current)).blob();
+        const objectUrl = URL.createObjectURL(blob);
+        downloadImageWeb(objectUrl, blob.type === 'image/png' ? 'philoi-photo.png' : 'philoi-photo.jpg');
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1800);
+      } catch {
+        window.open(current, '_blank', 'noopener');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     try {
       // expo-media-library resolves its native binding at import time, same as expo-audio
       // (see sound.ts's preloadRewardSounds comment) — deferred into this try/catch rather

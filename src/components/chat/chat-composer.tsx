@@ -202,6 +202,11 @@ export function ChatComposer({
   }
 
   function chooseVideoSource() {
+    // Web: clips are compressed and uploaded by react-native-compressor, which has no browser build.
+    if (Platform.OS === 'web') {
+      Alert.alert('Videos post from the app', 'Send videos from the Philoi app on your phone. Photos work here.');
+      return;
+    }
     // Exactly three buttons: Android's Alert silently drops a fourth.
     Alert.alert('Send a video', `Up to ${AGORA_VIDEO_MAX_SECONDS} seconds.`, [
       { text: 'Record', onPress: () => void pickVideo('camera') },

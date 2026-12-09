@@ -1,6 +1,6 @@
 import { decode } from 'base64-arraybuffer';
 import * as Crypto from 'expo-crypto';
-import { File } from 'expo-file-system';
+import { readFileBytes } from '@/lib/file-bytes';
 
 import { track } from '@/lib/analytics';
 import { supabase } from '@/lib/supabase';
@@ -104,7 +104,7 @@ export async function stopLockInSession(input: {
     try {
       await Promise.all(
         photoUris.map(async (uri, index) => {
-          const base64 = await new File(uri).base64();
+          const { base64 } = await readFileBytes(uri);
           const { error: uploadError } = await supabase.storage
             .from(PHOTO_BUCKET)
             .upload(photoPaths[index], decode(base64), { contentType: 'image/jpeg', upsert: false });

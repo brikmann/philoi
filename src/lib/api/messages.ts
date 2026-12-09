@@ -1,5 +1,5 @@
 import * as Crypto from 'expo-crypto';
-import { File } from 'expo-file-system';
+import { readFileBytes } from '@/lib/file-bytes';
 import { decode } from 'base64-arraybuffer';
 
 import { supabase } from '@/lib/supabase';
@@ -49,7 +49,7 @@ export function campfirePhotoUrl(path: string): string {
  */
 export async function uploadCampfirePhoto(userId: string, photoUri: string): Promise<string> {
   const path = `${userId}/${Crypto.randomUUID()}.jpg`;
-  const base64 = await new File(photoUri).base64();
+  const { base64 } = await readFileBytes(photoUri);
   const { error } = await supabase.storage
     .from(PHOTO_BUCKET)
     .upload(path, decode(base64), { contentType: 'image/jpeg', upsert: false });
@@ -71,7 +71,7 @@ export async function uploadCampfirePhoto(userId: string, photoUri: string): Pro
  */
 export async function uploadCampfireClip(userId: string, videoUri: string): Promise<string> {
   const path = `${userId}/${Crypto.randomUUID()}.mp4`;
-  const base64 = await new File(videoUri).base64();
+  const { base64 } = await readFileBytes(videoUri);
   const { error } = await supabase.storage
     .from(PHOTO_BUCKET)
     .upload(path, decode(base64), { contentType: 'video/mp4', upsert: false });

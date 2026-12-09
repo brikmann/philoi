@@ -1,4 +1,4 @@
-import { File } from 'expo-file-system';
+import { readFileBytes } from '@/lib/file-bytes';
 import { decode } from 'base64-arraybuffer';
 import * as Crypto from 'expo-crypto';
 
@@ -88,7 +88,7 @@ export async function fetchAgoraItem(
  */
 export async function uploadAgoraPhoto(userId: string, photoUri: string): Promise<string> {
   const path = `${userId}/${Crypto.randomUUID()}.jpg`;
-  const base64 = await new File(photoUri).base64();
+  const { base64 } = await readFileBytes(photoUri);
   const { error } = await supabase.storage
     .from(PHOTO_BUCKET)
     .upload(path, decode(base64), { contentType: 'image/jpeg', upsert: false });

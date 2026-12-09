@@ -1,5 +1,5 @@
 import { decode } from 'base64-arraybuffer';
-import { File } from 'expo-file-system';
+import { readFileBytes } from '@/lib/file-bytes';
 
 import { supabase } from '@/lib/supabase';
 import type { PhotoVisibility, Profile, RankTierName } from '@/types/database';
@@ -136,7 +136,7 @@ export async function updateProfile(
 // schema.sql) — upsert:true means re-uploading just overwrites, no old-avatar cleanup needed.
 export async function uploadAvatar(userId: string, photoUri: string): Promise<string> {
   const path = `${userId}.jpg`;
-  const base64 = await new File(photoUri).base64();
+  const { base64 } = await readFileBytes(photoUri);
 
   const { error: uploadError } = await supabase.storage
     .from(AVATAR_BUCKET)

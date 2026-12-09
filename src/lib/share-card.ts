@@ -1,5 +1,7 @@
 import type { RefObject } from 'react';
-import type { View } from 'react-native';
+import { Platform, type View } from 'react-native';
+
+import { shareImageWeb } from '@/lib/web/share-image';
 
 // Generic off-screen-card capture + native share sheet hand-off — used by both the fire-complete
 // story card (fire-share-card.ts) and the rank-up share card (rank-up-share-card.tsx). Both
@@ -14,6 +16,11 @@ export async function shareCardImage(cardRef: RefObject<View | null>, dialogTitl
     const { captureRef } = require('react-native-view-shot') as typeof import('react-native-view-shot');
     const Sharing = require('expo-sharing') as typeof import('expo-sharing');
     const uri = await captureRef(cardRef, { format: 'png', quality: 1 });
+    // Web: captureRef returns a data: URI and expo-sharing can't hand a file over. Web Share or download.
+    if (Platform.OS === 'web') {
+      await shareImageWeb(uri, dialogTitle);
+      return;
+    }
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle });
     }

@@ -1,7 +1,7 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import { decode } from 'base64-arraybuffer';
 import * as Crypto from 'expo-crypto';
-import { File } from 'expo-file-system';
+import { readFileBytes } from '@/lib/file-bytes';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 import type { IconName } from '@/components/ui/icon';
@@ -226,11 +226,10 @@ export async function uploadChatImage(
   const rendered = await ctx.renderAsync();
   const saved = await rendered.saveAsync({ compress: 0.75, format: SaveFormat.JPEG });
 
-  const file = new File(saved.uri);
-  if (file.size > CHAT_MEDIA_MAX_BYTES) throw new Error('That photo is too large to send (20 MB max).');
+  const { base64, size } = await readFileBytes(saved.uri);
+  if (size > CHAT_MEDIA_MAX_BYTES) throw new Error('That photo is too large to send (20 MB max).');
 
   const key = `${scope}/${roomId.toLowerCase()}/${userId.toLowerCase()}/${Crypto.randomUUID().toLowerCase()}.jpg`;
-  const base64 = await file.base64();
   const { error } = await supabase.storage
     .from(CHAT_MEDIA_BUCKET)
     .upload(key, decode(base64), { contentType: 'image/jpeg', upsert: false });
@@ -252,10 +251,9 @@ export async function uploadChatFile(
   uri: string,
   type: { ext: string; mime: string }
 ): Promise<string> {
-  const file = new File(uri);
-  if (file.size > CHAT_MEDIA_MAX_BYTES) throw new Error('That file is too large to send (20 MB max).');
+  const { base64, size } = await readFileBytes(uri);
+  if (size > CHAT_MEDIA_MAX_BYTES) throw new Error('That file is too large to send (20 MB max).');
   const key = `${scope}/${roomId.toLowerCase()}/${userId.toLowerCase()}/${Crypto.randomUUID().toLowerCase()}.${type.ext}`;
-  const base64 = await file.base64();
   const { error } = await supabase.storage
     .from(CHAT_MEDIA_BUCKET)
     .upload(key, decode(base64), { contentType: type.mime, upsert: false });

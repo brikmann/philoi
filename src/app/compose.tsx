@@ -170,8 +170,13 @@ export default function ComposeScreen() {
     Alert.alert('Add to your post', undefined, [
       { text: 'Take photo', onPress: () => void pickPhoto('camera') },
       { text: 'Photo library', onPress: () => void pickPhoto('library') },
-      { text: 'Record video', onPress: () => void pickVideo('camera') },
-      { text: 'Video library', onPress: () => void pickVideo('library') },
+      // Web: no video (react-native-compressor has no browser build). Photos only.
+      ...(Platform.OS === 'web'
+        ? []
+        : [
+            { text: 'Record video', onPress: () => void pickVideo('camera') },
+            { text: 'Video library', onPress: () => void pickVideo('library') },
+          ]),
     ]);
   }
 

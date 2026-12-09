@@ -1,6 +1,8 @@
 import Constants from 'expo-constants';
 import type { RefObject } from 'react';
-import { Alert, type View } from 'react-native';
+import { Alert, Platform, type View } from 'react-native';
+
+import { downloadImageWeb, shareImageWeb } from '@/lib/web/share-image';
 
 import StoryShare from '../../../modules/philoi-story-share';
 
@@ -57,6 +59,11 @@ export async function shareStickerToInstagram(uri: string): Promise<boolean> {
 
 /** The fallback for TikTok, Snap and everything else — the system share sheet. */
 export async function shareStickerSystem(uri: string, dialogTitle = 'Share your lock-in'): Promise<void> {
+  // Web: expo-sharing can't hand a file to the browser. Web Share with the PNG, else a download.
+  if (Platform.OS === 'web') {
+    await shareImageWeb(uri, dialogTitle);
+    return;
+  }
   try {
     const Sharing = require('expo-sharing') as typeof import('expo-sharing');
     if (await Sharing.isAvailableAsync()) {
@@ -69,6 +76,11 @@ export async function shareStickerSystem(uri: string, dialogTitle = 'Share your 
 
 /** Writes the PNG to the camera roll. Resolves true once it is saved. */
 export async function saveStickerToLibrary(uri: string): Promise<boolean> {
+  // Web: there is no camera roll; "save" is a download of the PNG.
+  if (Platform.OS === 'web') {
+    downloadImageWeb(uri, 'philoi.png');
+    return true;
+  }
   try {
     const MediaLibrary = require('expo-media-library') as typeof import('expo-media-library');
     const permission = await MediaLibrary.requestPermissionsAsync(true);
