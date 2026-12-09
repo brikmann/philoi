@@ -27,6 +27,7 @@ import { setMyPatron, type Patron } from '@/lib/api/patrons';
 import { campfireUrl } from '@/lib/api/rooms';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
+import { isSpotifySupported } from '@/lib/spotify';
 import { isStravaSupported } from '@/lib/strava';
 import { supabase } from '@/lib/supabase';
 import { findCachedUniversity, resolveUniversityDomain } from '@/lib/universities';
@@ -500,13 +501,17 @@ export function IntegrationsStep({ onNext }: StepProps) {
           }
           onConnect={() => void run('strava', strava.connect)}
         />
-        <IntegrationRow
-          icon="musical-notes"
-          tint="#1db954"
-          name="Spotify"
-          blurb="A listening-now chip and your lock-in anthem."
-          state="soon"
-        />
+        {/* Spotify is in development mode (5 allowlisted users): the row exists only in builds that
+            carry SPOTIFY_CLIENT_ID, never as a dead "soon" for everyone else. */}
+        {isSpotifySupported() ? (
+          <IntegrationRow
+            icon="musical-notes"
+            tint="#1db954"
+            name="Spotify"
+            blurb="A listening-now chip and your lock-in anthem."
+            state="soon"
+          />
+        ) : null}
         <IntegrationRow
           icon="heart"
           tint="#ff5fa2"

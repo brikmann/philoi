@@ -19,6 +19,7 @@ import { setMyPhotoVisibility } from '@/lib/api/profile';
 import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth/auth-context';
 import { revokeAppleSignInBestEffort } from '@/lib/auth/providers';
+import { isSpotifySupported } from '@/lib/spotify';
 import { restorePurchases } from '@/lib/billing';
 import { resetCoachMarks } from '@/lib/coach-marks';
 import { getErrorMessage } from '@/lib/errors';
@@ -463,7 +464,7 @@ export function SettingsV2() {
               onPress={() => router.push('/settings-notifications')}
             />
             <Divider />
-            <NavRow icon="link" label="Integrations" sub="Strava, Spotify, calendar" onPress={() => router.push('/connected-apps')} />
+            <NavRow icon="link" label="Integrations" sub={isSpotifySupported() ? 'Strava, Spotify, calendar' : 'Strava, health, calendar'} onPress={() => router.push('/connected-apps')} />
             <Divider />
             <NavRow icon="heart" label="Fitness trackers" onPress={() => router.push('/fitness-trackers')} />
             <Divider />

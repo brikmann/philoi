@@ -149,7 +149,9 @@ Deno.serve(async (req) => {
   const eventId = event.id as string;
   const eventType = String(event.type ?? '');
   const appUserId = String(event.app_user_id ?? '');
-  const productId = String(event.product_id ?? '');
+  // Google Play subscriptions arrive as `productId:basePlanId` (app.philoi.plus.monthly:monthly).
+  // Every table below is keyed by the base id, so strip the base plan; App Store ids have no colon.
+  const productId = String(event.product_id ?? '').split(':')[0];
   // "SANDBOX" | "PRODUCTION". StoreKit/Play sandbox purchases (TestFlight, internal testing, license
   // testers) fire real webhooks before an IAP is ever approved for sale — and they cost nothing. If
   // we grant on those, anyone on a test build gets the Flame Pass and every ember pack for free. We

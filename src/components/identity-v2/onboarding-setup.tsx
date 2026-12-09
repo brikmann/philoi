@@ -16,7 +16,7 @@ import { markOnboardingDone } from '@/lib/onboarding';
 import { supabase } from '@/lib/supabase';
 import { markTutorialDone } from '@/lib/tutorial';
 
-import { EmberCta, onboardingStyles as os, StepHeading, StepIndicator } from './onboarding-kit';
+import { EmberCta, ONBOARDING_TOTAL_STEPS, onboardingStyles as os, StepHeading, StepIndicator } from './onboarding-kit';
 import { OnboardingRadar, type RadarBlip } from './onboarding-radar';
 import { BasicsStep, ContactsStep, IntegrationsStep, InterestsStep, PatronStep } from './onboarding-steps';
 import { V2 } from './tokens';
@@ -96,10 +96,10 @@ export function OnboardingSetup() {
           <View style={styles.backBtn} />
         )}
         <View style={styles.flex}>
-          <StepIndicator current={step} />
+          <StepIndicator current={step - 1} />
         </View>
         <Text style={styles.count}>
-          {step}/7
+          {step - 1}/{ONBOARDING_TOTAL_STEPS}
         </Text>
       </View>
 

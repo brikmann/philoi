@@ -233,7 +233,7 @@ function diagnoseOffering(offering: PurchasesOffering | null): void {
         'is marked Current, or the one that is has no products the store will serve yet.'
     );
   } else {
-    const live = new Set(offering.availablePackages.map((pkg) => pkg.product.identifier));
+    const live = new Set(offering.availablePackages.map((pkg) => baseProductId(pkg.product.identifier)));
     const missing = ALL_PRODUCT_IDS.filter((id) => !live.has(id));
     const unknown = [...live].filter((id) => !ALL_PRODUCT_IDS.includes(id));
 
@@ -299,15 +299,35 @@ export async function fetchProductPrices(): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const pkg of offering.availablePackages) {
     out[pkg.product.identifier] = pkg.product.priceString;
+    // Keyed by the base id too, so `prices['app.philoi.plus.monthly']` finds a Play subscription.
+    out[baseProductId(pkg.product.identifier)] ??= pkg.product.priceString;
   }
   return out;
 }
 
-/** Find a package by its store product id within the current offering. */
+/**
+ * The store-agnostic product id. Google Play subscriptions come back from RevenueCat as
+ * `productId:basePlanId` (`app.philoi.plus.monthly:monthly`); App Store ids and Play one-time
+ * products have no suffix. The app names products by the base id on both stores.
+ */
+export function baseProductId(identifier: string): string {
+  const colon = identifier.indexOf(':');
+  return colon === -1 ? identifier : identifier.slice(0, colon);
+}
+
+/**
+ * Find a package within the current offering by the app's product id. An exact match wins (iOS,
+ * Play one-time products); otherwise a Play subscription whose base id matches.
+ */
 export async function findPackage(productId: string): Promise<PurchasesPackage | null> {
   const offering = await fetchOffering();
   if (!offering) return null;
-  return offering.availablePackages.find((p) => p.product.identifier === productId) ?? null;
+  const pkgs = offering.availablePackages;
+  return (
+    pkgs.find((p) => p.product.identifier === productId) ??
+    pkgs.find((p) => baseProductId(p.product.identifier) === productId) ??
+    null
+  );
 }
 
 /**
