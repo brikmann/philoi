@@ -14,14 +14,12 @@ import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { usePublicLoadout } from '@/hooks/use-public-loadouts';
 import { useTrophyHall } from '@/hooks/use-trophy-hall';
 import { track } from '@/lib/analytics';
-import { fetchUserBoardPosition } from '@/lib/api/leaderboard-social';
-import { fetchProfileById, fetchUserRank, type UserRank } from '@/lib/api/profile';
+import { fetchProfileById } from '@/lib/api/profile';
 import { fetchPublicCollection, setProfileItemHidden } from '@/lib/api/trophy-hall';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getItem, type CatalogItem, type EquipSlot } from '@/lib/economy/catalog';
 import { RARITIES, RARITY_COLOR, RARITY_LABEL, RARITY_ORDER, rarityGlow, type Rarity } from '@/lib/economy/rarity';
 import { ladderEarnMetric } from '@/lib/economy/relic-ladders';
-import { formatRankTier, RANK_TIER_METAL } from '@/lib/rank-tiers';
 import type { CollectionItem, Profile, PublicCollection } from '@/types/database';
 
 // §7 — someone's collection, premium (mock 264, punchlist #12).
@@ -64,8 +62,6 @@ export default function CollectionScreen() {
   const hall = useTrophyHall(userId);
   const [collection, setCollection] = useState<PublicCollection | null>(null);
   const [owner, setOwner] = useState<Profile | null>(null);
-  const [rank, setRank] = useState<UserRank | null>(null);
-  const [boardPosition, setBoardPosition] = useState<{ board: 'My uni' | 'Global'; rank: number } | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -78,21 +74,11 @@ export default function CollectionScreen() {
       .catch(() => {
         if (current) setError(true);
       });
-    // The hero's reads are each optional: a missing rank or uni seat drops its pill/stat, never the
+    // The hero's reads are each optional: a missing uni seat drops its pill, never the
     // screen.
     fetchProfileById(userId)
       .then((p) => {
         if (current) setOwner(p);
-      })
-      .catch(() => {});
-    fetchUserRank(userId)
-      .then((r) => {
-        if (current) setRank(r);
-      })
-      .catch(() => {});
-    fetchUserBoardPosition(userId)
-      .then((b) => {
-        if (current) setBoardPosition(b);
       })
       .catch(() => {});
     return () => {
@@ -185,14 +171,7 @@ export default function CollectionScreen() {
     stats.push({ value: String(mythicCount), label: 'MYTHIC' });
   }
   if (trophyCount !== null) stats.push({ value: String(trophyCount), label: 'TROPHIES' });
-  if (boardPosition) {
-    stats.push({
-      value: `#${boardPosition.rank.toLocaleString()}`,
-      label: boardPosition.board === 'My uni' ? 'MY UNI' : 'GLOBAL',
-    });
-  }
-
-  const metal = rank && !rank.muted ? RANK_TIER_METAL[rank.tier] : null;
+  // QA3 · no rank pill and no board placement on a profile surface.
 
   return (
     // No ScreenBackground of its own any more: the root paints the space ground, screens stay clear.
@@ -229,15 +208,8 @@ export default function CollectionScreen() {
               <PublicTitle loadout={loadout} />
             </View>
 
-            {metal || owner?.university ? (
+            {owner?.university ? (
               <View style={styles.meta}>
-                {metal && rank && !rank.muted ? (
-                  <View style={[styles.rankPill, { backgroundColor: metal.inner, borderColor: metal.outer }]}>
-                    <Text style={[styles.rankPillText, { color: metal.numeral }]}>
-                      ◆ {formatRankTier(rank.tier, rank.division).toUpperCase()}
-                    </Text>
-                  </View>
-                ) : null}
                 {owner?.university ? (
                   <View style={styles.uniPill}>
                     <Text style={styles.uniPillText} numberOfLines={1}>
@@ -428,17 +400,6 @@ const styles = StyleSheet.create({
     gap: 7,
     marginTop: 10,
     maxWidth: '100%',
-  },
-  rankPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-  },
-  rankPillText: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 10,
-    letterSpacing: 0.6,
   },
   uniPill: {
     flexShrink: 1,

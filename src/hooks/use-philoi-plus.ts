@@ -20,11 +20,16 @@ type UntypedRpc = (
   args: Record<string, unknown>,
 ) => PromiseLike<{ data: unknown; error: PostgrestError | null; status: number }>;
 
-type Snapshot = { isPlus: boolean; loading: boolean };
+/** isPlus = store OR server (what the self-facing extras draw from). serverPlus = the server's own
+ *  record alone (plus_memberships via my_philoi_plus) — the ONLY one equip_cosmetic /
+ *  set_name_accent / claim_term_drop honour. They differ while a store purchase has not reached the
+ *  webhook yet, or when the webhook dropped it (a sandbox purchase on a play-internal / TestFlight
+ *  build by a non-tester, QA3 6b). Anything that calls a Plus-gated RPC must gate on serverPlus. */
+type Snapshot = { isPlus: boolean; serverPlus: boolean; loading: boolean };
 
 let storeActive = false;
 let serverActive = false;
-let snapshot: Snapshot = { isPlus: false, loading: true };
+let snapshot: Snapshot = { isPlus: false, serverPlus: false, loading: true };
 /** The user the current answer belongs to. undefined = never checked. */
 let currentUserId: string | null | undefined;
 /** Bumped per refresh, so a slow answer for a previous user (or an older refresh) is dropped. */
@@ -35,8 +40,9 @@ const listeners = new Set<() => void>();
 function emit(next: Partial<Snapshot>) {
   const isPlus = storeActive || serverActive;
   const loading = next.loading ?? snapshot.loading;
-  if (snapshot.isPlus === isPlus && snapshot.loading === loading) return;
-  snapshot = { isPlus, loading };
+  const serverPlus = serverActive;
+  if (snapshot.isPlus === isPlus && snapshot.serverPlus === serverPlus && snapshot.loading === loading) return;
+  snapshot = { isPlus, serverPlus, loading };
   for (const l of listeners) l();
 }
 
@@ -94,14 +100,14 @@ function getSnapshot(): Snapshot {
   return snapshot;
 }
 
-export function usePhiloiPlus(): { isPlus: boolean; loading: boolean; refresh: () => Promise<void> } {
+export function usePhiloiPlus(): { isPlus: boolean; serverPlus: boolean; loading: boolean; refresh: () => Promise<void> } {
   const { profile } = useAuth();
   const userId = profile?.id ?? null;
-  const { isPlus, loading } = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const { isPlus, serverPlus, loading } = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
     setUser(userId);
   }, [userId]);
 
-  return { isPlus, loading, refresh: refreshPlus };
+  return { isPlus, serverPlus, loading, refresh: refreshPlus };
 }

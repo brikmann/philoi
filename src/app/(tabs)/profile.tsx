@@ -8,7 +8,7 @@ import { ScreenBackground } from '@/components/ui/screen-background';
 
 import { useAuraTier } from '@/components/economy/applied-art';
 import { useFlareSurge } from '@/components/economy/flare-border';
-import { HeroRankStrip, ProfileHero } from '@/components/economy/profile-hero';
+import { ProfileHero } from '@/components/economy/profile-hero';
 import { ClaimHouseCard } from '@/components/house/claim-house-card';
 import { IdentityAbout, WorkingToward } from '@/components/identity/identity-card';
 import { useProfileIdentity } from '@/components/identity/use-profile-identity';
@@ -22,16 +22,13 @@ import { useLoadout } from '@/lib/economy/loadout';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
-import { useMyRanks } from '@/hooks/use-my-ranks';
-import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth/auth-context';
 import { competitionOptedIn } from '@/lib/competition';
 import { fetchMyProgram } from '@/lib/api/house';
-import { RankMuted } from '@/components/rank-muted';
 import { ProfileV2Screen } from '@/components/identity-v2/profile-v2';
 import { UI_V2 } from '@/constants/feature-flags';
-import { fetchProfileById, fetchUserRank, type UserRank } from '@/lib/api/profile';
-import type { MyRank, Profile } from '@/types/database';
+import { fetchProfileById } from '@/lib/api/profile';
+import type { Profile } from '@/types/database';
 import type { MyProgramRow } from '@/types/house';
 
 // The avatar's own diameter — which is exactly what EquippedAvatarHalo's `size` means. It adds
@@ -53,8 +50,8 @@ export default function ProfileRoute() {
 // Showcase → Trophy Hall → (opt-in) Standings.
 //
 // IDENTITY-FIRST (Phase 8.5, mock 338): who you are and what you're chasing lead; the effort is
-// personal (hours, streak, relics — none ranked against anyone). Rank — the hero's tier hex, a
-// season placement tile — only draws for a viewer who opted into competition, and Standings is a
+// personal (hours, streak, relics — none ranked against anyone). No rank on a profile (QA3);
+// a season placement tile only draws for a viewer who opted into competition, and Standings is a
 // quiet dashed link at the very bottom, not a button beside Edit. No About/Stats/Showcase tabs, and nothing that makes it a settings hub: grind-alikes
 // live in the drawer and search, trackers in their own prompts, the loadout behind ✎ Edit.
 //
@@ -65,7 +62,6 @@ function ProfileScreen() {
   const router = useRouter();
   const { userId: userIdParam } = useLocalSearchParams<{ userId?: string }>();
   const { profile: myProfile } = useAuth();
-  const { ranks: myRanks } = useMyRanks();
 
   const isOwn = !userIdParam || userIdParam === myProfile?.id;
   const viewingUserId = isOwn ? myProfile?.id : userIdParam;
@@ -94,7 +90,6 @@ function ProfileScreen() {
   const showcase = useShowcaseData(viewingUserId, isOwn);
 
   const [otherProfile, setOtherProfile] = useState<Profile | null>(null);
-  const [otherRank, setOtherRank] = useState<UserRank | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   // Your own house (0257). `undefined` = not known — loading, or the read failed (0264 not live,
   // offline) — and renders nothing; only a SUCCESSFUL "no program" (null) offers the claim card, so
@@ -102,7 +97,6 @@ function ProfileScreen() {
   const [myProgram, setMyProgram] = useState<MyProgramRow | null | undefined>(undefined);
 
   const profile = isOwn ? myProfile : otherProfile;
-  const universalRank: MyRank | UserRank | undefined = isOwn ? myRanks.find((r) => r.scope === 'universal') : (otherRank ?? undefined);
 
   // On focus, not mount: the change-program screen is pushed over this tab, and coming back from it
   // has to show the new house without a pull-to-refresh.
@@ -130,29 +124,12 @@ function ProfileScreen() {
       .catch(() => {
         // A missing/unreadable profile just leaves the screen showing nothing below the header.
       });
-    fetchUserRank(userIdParam).then(setOtherRank).catch(() => {});
   }, [isOwn, userIdParam]);
-
-  useEffect(() => {
-    if (isOwn && universalRank) track('rank_viewed', { tier: universalRank.tier, division: universalRank.division });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once per mount when the rank first loads, not on every refetch
-  }, [isOwn, Boolean(universalRank)]);
 
   if (!profile) return null;
 
   // Phase 8.5 · the VIEWER's switch decides whether any rank draws here, on anyone's profile.
   const competing = competitionOptedIn(myProfile);
-
-  // The rank the strip draws, or null when there is none to draw (not loaded, or muted to you).
-  const visibleRank =
-    universalRank && !('muted' in universalRank && universalRank.muted) && universalRank.tier !== null
-      ? {
-          tier: universalRank.tier,
-          division: universalRank.division ?? 0,
-          xp_into_tier: universalRank.xp_into_tier ?? 0,
-          xp_for_next_tier: universalRank.xp_for_next_tier ?? 0,
-        }
-      : null;
 
   return (
     // Profile is the one tab that never went through <Screen>, so it is wrapped for the deep-purple
@@ -173,7 +150,7 @@ function ProfileScreen() {
       <ScrollView contentContainerStyle={styles.container}>
         {/* ① THE IDENTITY CARD (mocks 248 + 325) — flare border, banner mat, card, the person ringed
             by their halo, the name in its flame, @handle, "Heir to {Patron} · {Program}", campus,
-            and the earned rank hex. No title on this line any more (§14): what someone bought is
+            and no rank (QA3). No title on this line any more (§14): what someone bought is
             not what they want to be, so titles live in the Trophy Hall. */}
         <ProfileHero
           userId={viewingUserId}
@@ -184,9 +161,8 @@ function ProfileScreen() {
           avatarSize={AVATAR_SIZE}
           auraTier={auraTier}
           flareSurge={flareSurge}
-          houseLine
-          // 0170 · Private mode — a muted rank renders RankMuted under the card instead.
-          footer={visibleRank && competing ? <HeroRankStrip rank={visibleRank} /> : null}>
+          // QA3 · no rank strip on any profile (tier, division, XP-to-next) — competition switch or not.
+          houseLine>
           {profile.university && (
             // Your school's board is Standings' My Uni scope (ui_pass2 §8) — but only for someone who
             // opted into competition (connection-first). Otherwise the campus is just where you study.
@@ -210,7 +186,6 @@ function ProfileScreen() {
             </Pressable>
           </View>
         ) : null}
-        {competing && universalRank && 'muted' in universalRank && universalRank.muted && <RankMuted />}
 
         {/* No patron chosen yet → the "Pick your patron" prompt (Phase 9; it hides itself once picked). */}
         {isOwn ? <ClaimHouseCard /> : null}

@@ -35,8 +35,13 @@ import { V2, V2_RADIUS } from './tokens';
 // the instant you tap, and a grid of mini-avatar previews — each tile is you, wearing that item.
 //
 //   owned, or Philoi+ and you're a member  → tap to equip (✓ when on)
-//   Philoi+ and you're not a member        → 🔒, routes to the paywall
-//   earned and not yet earned              → says how it's earned
+//   Philoi+ and you're not a member        → lock, routes to the paywall
+//   Philoi+ bought, server not caught up   → lock, "Activating…" — says so instead of failing
+//
+// "A member" means the SERVER's record (serverPlus), not the store receipt: equip_cosmetic checks
+// plus_memberships, so drawing a Plus item as wearable off RevenueCat alone is exactly the
+// "You do not own this item" tester report (QA3 6b). Items that were only ever earned through the
+// retired shop/earn economy are not shown at all unless you own them (QA3 7).
 //
 // No prices, no boxes, no embers, never random (launch economy decision). The forge-pass-S1 set is
 // shown only to people who own it — it was sold as never re-issued. Every item you already own stays
@@ -71,15 +76,16 @@ const RAIL: Category[] = NAME_ACCENT_ON ? [...CATEGORIES, { key: 'name', label: 
 
 type Tile =
   | { kind: 'wear'; item: CatalogItem; plus: boolean; term?: string }
-  | { kind: 'plus-locked'; item: CatalogItem; term?: string }
-  | { kind: 'earn'; item: CatalogItem }
+  | { kind: 'plus-locked'; item: CatalogItem; term?: string; activating?: boolean }
   | { kind: 'none' };
 
 export function LockerV2Screen() {
   const router = useRouter();
   const { profile } = useAuth();
   const { owned, loading, refetch } = useInventory();
-  const { isPlus } = usePhiloiPlus();
+  const { isPlus, serverPlus, refresh: refreshPlus } = usePhiloiPlus();
+  // Paid in the store, but the server has no membership row yet — every Plus-gated RPC would refuse.
+  const activating = isPlus && !serverPlus;
   const store = useLoadout();
   const [cat, setCat] = useState<Category>(CATEGORIES[0]);
   // The optimistic layer: slot → the item just tapped (null = just taken off). Cleared per slot
@@ -127,24 +133,38 @@ export function LockerV2Screen() {
       // A term drop: only once claimed (the shelf is the only way in), wearable while Plus.
       const drop = dropById.get(item.id);
       if (drop) {
-        if (mine) out.push(isPlus ? { kind: 'wear', item, plus: true, term: drop.term_key } : { kind: 'plus-locked', item, term: drop.term_key });
+        if (mine)
+          out.push(
+            serverPlus
+              ? { kind: 'wear', item, plus: true, term: drop.term_key }
+              : { kind: 'plus-locked', item, term: drop.term_key, activating }
+          );
         continue;
       }
       const plus = isPlusCosmetic(item);
       if (mine) out.push({ kind: 'wear', item, plus });
-      else if (plus) out.push(isPlus ? { kind: 'wear', item, plus } : { kind: 'plus-locked', item });
-      else if (item.acquisition === 'earned') out.push({ kind: 'earn', item });
-      // forge-pass-S1 you don't own, and starter items (everyone owns those): not shown.
+      else if (plus) out.push(serverPlus ? { kind: 'wear', item, plus } : { kind: 'plus-locked', item, activating });
+      // Not owned and not Philoi+: earned-only items (the retired shop/earn economy), forge-pass-S1
+      // you don't own, and starter items (everyone owns those) — none are shown.
     }
     return out;
-  }, [owned, cat, isPlus, dropById]);
+  }, [owned, cat, serverPlus, activating, dropById]);
+
+  function explainActivating() {
+    Alert.alert(
+      'Philoi+ is still activating',
+      "Your purchase went through, but your account hasn't caught up yet. Give it a minute and try again."
+    );
+    void refreshPlus();
+  }
 
   const ownedIds = useMemo(() => new Set(owned.map((o) => o.id)), [owned]);
   const open = useMemo(() => openDrops(drops), [drops]);
 
   async function onAccent(key: NameAccentKey | null) {
-    if (key && !isPlus) {
-      router.push('/paywall');
+    if (key && !serverPlus) {
+      if (activating) explainActivating();
+      else router.push('/paywall');
       return;
     }
     if (!profile?.id || accentBusy || (myAccent ?? null) === key) return;
@@ -159,8 +179,9 @@ export function LockerV2Screen() {
   }
 
   async function onClaim(drop: TermDrop) {
-    if (!isPlus) {
-      router.push('/paywall');
+    if (!serverPlus) {
+      if (activating) explainActivating();
+      else router.push('/paywall');
       return;
     }
     if (claiming || ownedIds.has(drop.item_id)) return;
@@ -203,11 +224,8 @@ export function LockerV2Screen() {
 
   function onTile(t: Tile) {
     if (t.kind === 'plus-locked') {
-      router.push('/paywall');
-      return;
-    }
-    if (t.kind === 'earn') {
-      Alert.alert(t.item.name, `${t.item.lore}\n\nHow it's earned: ${t.item.howToGet ?? 'by showing up — keep locking in.'}`);
+      if (t.activating) explainActivating();
+      else router.push('/paywall');
       return;
     }
     const item = t.kind === 'none' ? null : t.item;
@@ -287,7 +305,7 @@ export function LockerV2Screen() {
           <ScrollView style={styles.flex} contentContainerStyle={styles.grid}>
             {showSpinner ? <ActivityIndicator color={V2.ember} style={{ marginTop: 24 }} /> : null}
             {open.length > 0 && cat.type !== null ? (
-              <DropShelf drops={open} ownedIds={ownedIds} isPlus={isPlus} claiming={claiming} onClaim={(d) => void onClaim(d)} />
+              <DropShelf drops={open} ownedIds={ownedIds} isPlus={serverPlus} claiming={claiming} onClaim={(d) => void onClaim(d)} />
             ) : null}
             {cat.key === 'name' ? (
               <>
@@ -307,7 +325,7 @@ export function LockerV2Screen() {
                     color={a.color}
                     name={profile?.display_name ?? 'You'}
                     on={myAccent === a.key}
-                    locked={!isPlus}
+                    locked={!serverPlus}
                     busy={accentBusy === a.key}
                     onPress={() => void onAccent(a.key)}
                   />
@@ -422,7 +440,7 @@ function ItemTile({
   onPress: () => void;
 }) {
   const item = tile.kind === 'none' ? null : tile.item;
-  const locked = tile.kind === 'plus-locked' || tile.kind === 'earn';
+  const locked = tile.kind === 'plus-locked';
   // The preview is YOU wearing this one item over everything else you have on.
   const wearing: Loadout = { ...live };
   if (item) wearing[slot] = { ...item, seasonStamp: null };
@@ -434,27 +452,27 @@ function ItemTile({
     : busy
       ? 'Equipping…'
       : tile.kind === 'plus-locked'
-        ? tile.term
-          ? `${tile.term} · Philoi+`
-          : 'Philoi+'
-        : tile.kind === 'earn'
-          ? 'Earned'
-          : tile.kind === 'none'
-            ? 'No aura'
-            : item?.type === 'FLARE'
-              ? (FLARE_BEHAVIORS.find((b) => b.key === flareBehaviorFor(item))?.label ?? 'Glow')
-              : tile.kind === 'wear' && tile.term
-                ? tile.term
-                : tile.kind === 'wear' && tile.plus
-                  ? 'Philoi+'
-                  : 'Yours';
+        ? tile.activating
+          ? 'Activating…'
+          : tile.term
+            ? `${tile.term} · Philoi+`
+            : 'Philoi+'
+        : tile.kind === 'none'
+          ? 'No aura'
+          : item?.type === 'FLARE'
+            ? (FLARE_BEHAVIORS.find((b) => b.key === flareBehaviorFor(item))?.label ?? 'Glow')
+            : tile.kind === 'wear' && tile.term
+              ? tile.term
+              : tile.kind === 'wear' && tile.plus
+                ? 'Philoi+'
+                : 'Yours';
 
   return (
     <Pressable
       onPress={onPress}
       style={[styles.tile, on && styles.tileOn, locked && styles.tileLocked]}
       accessibilityRole="button"
-      accessibilityLabel={`${item?.name ?? 'No flare'}${on ? ', equipped' : tile.kind === 'plus-locked' ? ', Philoi+' : tile.kind === 'earn' ? ', locked' : ''}`}>
+      accessibilityLabel={`${item?.name ?? 'No flare'}${on ? ', equipped' : tile.kind === 'plus-locked' ? ', Philoi+' : ''}`}>
       <View style={styles.tileArt}>
         {slot === 'card' ? (
           <View style={styles.cardSwatch}>

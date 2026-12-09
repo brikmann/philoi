@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { ActiveChallengeMarkerChip } from '@/components/active-challenge-marker-chip';
-import { HeroRankStrip, ProfileHero } from '@/components/economy/profile-hero';
+import { ProfileHero } from '@/components/economy/profile-hero';
 import { IdentityAbout, WorkingToward } from '@/components/identity/identity-card';
 import { useProfileIdentity } from '@/components/identity/use-profile-identity';
 import { LiveStatusBadge } from '@/components/live-status-badge';
@@ -25,9 +25,8 @@ import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth/auth-context';
 import { competitionOptedIn } from '@/lib/competition';
 import { respondFriendRequest, sendFriendRequest } from '@/lib/api/friend-requests';
-import { fetchActiveChallengeMarker, fetchRelationshipWith, fetchUserBoardPosition } from '@/lib/api/leaderboard-social';
-import { RankMuted } from '@/components/rank-muted';
-import { fetchProfileById, fetchUserRank, type UserRank } from '@/lib/api/profile';
+import { fetchActiveChallengeMarker, fetchRelationshipWith } from '@/lib/api/leaderboard-social';
+import { fetchProfileById } from '@/lib/api/profile';
 import { blockUser } from '@/lib/api/agora';
 import { getErrorMessage } from '@/lib/errors';
 import type { ActiveChallengeMarker, Profile, ProfileRelationship } from '@/types/database';
@@ -108,20 +107,16 @@ export function FriendProfileView({ userId }: { userId: string }) {
   const showcase = useShowcaseData(userId === myProfile?.id ? null : userId, false);
 
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [rank, setRank] = useState<UserRank | null>(null);
   const [relationship, setRelationship] = useState<ProfileRelationship>('none');
   const [marker, setMarker] = useState<ActiveChallengeMarker | null>(null);
-  const [boardPosition, setBoardPosition] = useState<{ board: 'My uni' | 'Global'; rank: number } | null>(null);
   const [relationshipBusy, setRelationshipBusy] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     if (!userId || userId === myProfile?.id) return;
     fetchProfileById(userId).then(setProfile).catch(() => {});
-    fetchUserRank(userId).then(setRank).catch(() => {});
     fetchRelationshipWith(userId).then(setRelationship).catch(() => {});
     fetchActiveChallengeMarker(userId).then(setMarker).catch(() => {});
-    fetchUserBoardPosition(userId).then(setBoardPosition).catch(() => {});
   }, [userId, myProfile?.id]);
 
   useEffect(() => {
@@ -217,7 +212,7 @@ export function FriendProfileView({ userId }: { userId: string }) {
             where someone's whole loadout lands at once — mock 248's composite, the SAME component
             your own profile draws (ProfileHero): their Flare as the card's border, their Banner as
             the mat, their Card behind it, THEM (photo or initial, never a flame) ringed by their
-            Halo, the burning name, their Title, and the rank strip with the season chip. One
+            Halo, the burning name and their Title. One
             component is what keeps the two profiles from drifting again — this screen once drew no
             card at all, so a card was a flex only its owner could see. */}
         <ProfileHero
@@ -226,16 +221,9 @@ export function FriendProfileView({ userId }: { userId: string }) {
           handle={profile.handle}
           avatarUrl={profile.avatar_url}
           loadout={loadout}
-          avatarSize={66}
-          // Phase 8.5 · rank and board position draw only for a viewer who opted into competition.
-          footer={
-            rank && !rank.muted && competitionOptedIn(myProfile) ? (
-              <HeroRankStrip
-                rank={rank}
-                sub={boardPosition ? `#${boardPosition.rank.toLocaleString()} on ${boardPosition.board}` : null}
-              />
-            ) : null
-          }>
+          avatarSize={66}>
+          {/* QA3 · no rank strip on a profile — tier, division and board position stay off every
+              profile, competition switch or not. Standings is where a placement lives. */}
           {profile.university || relationship === 'friends' ? (
             <View style={styles.metaRow}>
               {relationship === 'friends' && (
@@ -297,10 +285,6 @@ export function FriendProfileView({ userId }: { userId: string }) {
             <Text style={styles.actVersusSub}>Side by side</Text>
           </Pressable>
         )}
-
-        {/* 0170 · Private mode. A non-friend sees "Rank muted" where the hexagon, the XP bar and
-            the board position would be. The name, handle and avatar above are untouched. */}
-        {rank?.muted && competitionOptedIn(myProfile) && <RankMuted />}
 
         {marker && (
           <View style={styles.markerRow}>
