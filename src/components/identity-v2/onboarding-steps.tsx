@@ -11,6 +11,7 @@ import { Icon } from '@/components/ui/icon';
 import { FITNESS_SYNC_ENABLED } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
 import { useFitnessConnection } from '@/hooks/use-fitness-connection';
+import { useSpotifyConnection } from '@/hooks/use-spotify-connection';
 import { useStravaConnection } from '@/hooks/use-strava-connection';
 import { fetchUniversities } from '@/lib/api/groups';
 import {
@@ -27,7 +28,6 @@ import { setMyPatron, type Patron } from '@/lib/api/patrons';
 import { campfireUrl } from '@/lib/api/rooms';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
-import { isSpotifySupported } from '@/lib/spotify';
 import { isStravaSupported } from '@/lib/strava';
 import { supabase } from '@/lib/supabase';
 import { findCachedUniversity, resolveUniversityDomain } from '@/lib/universities';
@@ -465,13 +465,14 @@ function IntegrationRow({
 
 export function IntegrationsStep({ onNext }: StepProps) {
   const strava = useStravaConnection();
+  const spotify = useSpotifyConnection();
   const fitness = useFitnessConnection();
-  const [busy, setBusy] = useState<'strava' | 'health' | null>(null);
+  const [busy, setBusy] = useState<'strava' | 'spotify' | 'health' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const healthName = Platform.OS === 'ios' ? 'Apple Health' : 'Health Connect';
   const healthSupported = FITNESS_SYNC_ENABLED && (Platform.OS === 'ios' || Platform.OS === 'android');
 
-  async function run(which: 'strava' | 'health', fn: () => Promise<boolean>) {
+  async function run(which: 'strava' | 'spotify' | 'health', fn: () => Promise<boolean>) {
     setBusy(which);
     setError(null);
     try {
@@ -501,15 +502,15 @@ export function IntegrationsStep({ onNext }: StepProps) {
           }
           onConnect={() => void run('strava', strava.connect)}
         />
-        {/* Spotify is in development mode (5 allowlisted users): the row exists only in builds that
-            carry SPOTIFY_CLIENT_ID, never as a dead "soon" for everyone else. */}
-        {isSpotifySupported() ? (
+        {/* The row exists only in builds that carry SPOTIFY_CLIENT_ID (src/lib/spotify.ts). */}
+        {spotify.supported ? (
           <IntegrationRow
             icon="musical-notes"
             tint="#1db954"
             name="Spotify"
             blurb="A listening-now chip and your lock-in anthem."
-            state="soon"
+            state={busy === 'spotify' || spotify.loading ? 'busy' : spotify.connected ? 'connected' : 'idle'}
+            onConnect={() => void run('spotify', spotify.connect)}
           />
         ) : null}
         <IntegrationRow
