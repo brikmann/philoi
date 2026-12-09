@@ -45,7 +45,7 @@ import { XpRow } from './xp-row';
 //   • "Locked in right now": friends → get_people_active_now; campus/program → the in-scope rows
 //     whose presence says locked_in, so the count matches the board you're on.
 //   • A row opens that person's profile (your own row opens yours).
-//   • Start a lock-in → /lockin, the one lock-in start route (agreed with FIX-B).
+//   • Start a lock-in → /lock-in, the one lock-in start route: the 4-tile picker (FIX-B).
 
 type Board = 'xp' | 'hours' | 'fitness';
 type V2Scope = 'my_uni' | 'my_program' | 'friends';
@@ -446,7 +446,7 @@ export function BoardV2() {
             data={held ? [] : rows}
             keyExtractor={(r) => r.user_id}
             ListHeaderComponent={listHeader}
-            ListFooterComponent={<View style={{ height: 160 }} />}
+            ListFooterComponent={<View style={{ height: 16 }} />}
             refreshControl={<RefreshControl refreshing={loading && rows.length > 0} onRefresh={() => {
                   void refetch();
                   setWeekTick((t) => t + 1);
@@ -482,8 +482,11 @@ export function BoardV2() {
         )}
       </View>
 
-      {/* Pinned: the one action that moves you up. Your place is the line above the rows. */}
-      <View style={styles.dock} pointerEvents="box-none">
+      {/* Pinned: the one action that moves you up. Your place is the line above the rows. In the
+          layout flow (not floated over the list) so it reads as the Board's own footer button, not a
+          second "Start a lock-in" screen showing under the board (QA round 3). It opens the one
+          4-tile picker at /lock-in. */}
+      <View style={styles.dock}>
         <Pressable
           style={styles.ctaWrap}
           onPress={() => router.push('/lock-in')}
@@ -615,7 +618,7 @@ const styles = StyleSheet.create({
   },
   metricLabel: { flexShrink: 1, color: V2.ink, fontSize: 13, fontFamily: Fonts.bodyBold },
   loader: { marginTop: 40 },
-  dock: { position: 'absolute', left: 16, right: 16, bottom: 12, flexDirection: 'row', alignItems: 'stretch', gap: 10 },
+  dock: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, flexDirection: 'row', alignItems: 'stretch', gap: 10 },
   ctaWrap: { flex: 1 },
   cta: {
     flex: 1,

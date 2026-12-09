@@ -134,7 +134,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       // like" cannot be the one screenshot that lies.
       cindy: [
         'This is your flame — it *is* you. See the orange Lock in button? Tap it.',
-        "Two taps, that's it. First: what are you doing? Studying is for a course, Deep Work is a project. Tap Studying.",
+        "Two taps, that's it. First: what are you doing? Studying is for a course, Assignments is projects and coursework. Tap Studying.",
         'Then which one — your course, or Custom for anything else. (Fitness goes Cardio or Strength.)',
         "And you're locked in. Embers and XP are already stacking, and your streak is alive. 🔥",
       ],
@@ -152,7 +152,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
           {/* All three real cards, in the real order. Studying-for vs Deep-Work-on is the choice
               people hesitate over, so the tour cannot show a two-card screen that no longer exists. */}
           <MiniRow icon="study" title="Studying" highlight />
-          <MiniRow icon="deep-work" title="Deep Work" />
+          <MiniRow icon="deep-work" title="Assignments" />
           <MiniRow icon="gym" title="Fitness" />
         </MiniScreen>,
         <MiniScreen key="f2">

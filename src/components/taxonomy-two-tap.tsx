@@ -137,7 +137,7 @@ export function TaxonomyTwoTap({
   function confirmRemoveCourse(course: UserCourse) {
     Alert.alert(
       `Remove ${course.code ?? course.title}?`,
-      'It disappears from Studying and Deep Work. Past lock-ins keep their hours.',
+      'It disappears from Studying and Assignments. Past lock-ins keep their hours.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
