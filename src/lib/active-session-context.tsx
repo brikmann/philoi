@@ -19,6 +19,8 @@ export type ActiveSessionMode = 'gym' | 'lockin';
 export type ActiveSession = {
   id: string;
   goalType: GoalType;
+  /** Deep Work is goal_type 'custom'; the category is what names it on screen (QA B2.3). */
+  category: LockInCategory | null;
   goalDetail: string | null;
   circleId: string | null;
   circleName: string | null;
@@ -72,6 +74,7 @@ function fromRow(row: LockInSession, circleName: string | null): ActiveSession {
   return {
     id: row.id,
     goalType: row.goal_type,
+    category: row.category ?? null,
     goalDetail: row.goal_detail,
     circleId: row.circle_id,
     circleName,
@@ -140,6 +143,7 @@ export function ActiveSessionProvider({ children }: { children: ReactNode }) {
   }, [authSession]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the launch fetch of the server's open session; the server is the external system
     refresh();
   }, [refresh]);
 

@@ -129,7 +129,7 @@ export function AfterglowModeButton() {
       accessibilityState={{ checked: on, disabled: !status.open }}
       accessibilityLabel="Afterglow night mode"
       accessibilityHint={status.open ? status.label : status.reason}>
-      <Icon name="moon" size={18} color={on ? '#ff8fc4' : status.open ? '#b98bff' : V2.dim} />
+      <Icon name="moon" size={18} color={on ? '#FFD27A' : status.open ? '#b98bff' : V2.dim} />
     </Pressable>
   );
 }
@@ -165,5 +165,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  moonBtnOn: { borderColor: '#ff8fc4', backgroundColor: 'rgba(185,139,255,.22)' },
+  // Lit (B1_DECISIONS §7): moonlight gold with a soft glow.
+  moonBtnOn: {
+    borderColor: 'rgba(255,210,122,0.55)',
+    backgroundColor: 'rgba(255,210,122,0.12)',
+    shadowColor: '#FFD27A',
+    shadowOpacity: 0.8,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 6,
+  },
 });

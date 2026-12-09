@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
@@ -6,6 +6,7 @@ import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import type { FriendOnMap, LivePlace } from '@/lib/api/presence';
 
 import { V2, V2_CATEGORY } from '../tokens';
+import { estimateTextWidth, inflate, placeLabels, type LabelCandidate, type Rect as Box } from './label-layout';
 
 // The v2 campus map (05 + 06, FIX-E). A STYLIZED basemap drawn from the place registry: the
 // registry is the only thing "the map provider" supplies (direction §7), and every glow, size and
@@ -21,6 +22,9 @@ export type MapMode = 'places' | 'friends';
 type Pt = { x: number; y: number };
 
 const PAD = 44;
+
+/** Words, not a ♥ glyph: no symbol-as-icon on the map (QA round 1). */
+const friendsLabel = (n: number) => `${n} ${n === 1 ? 'friend' : 'friends'}`;
 
 /**
  * Equirectangular fit of the registry into w×h, preserving aspect. `extra` (your own fix, when
@@ -147,6 +151,72 @@ function Pulse({ size, color, active }: { size: number; color: string; active: b
   );
 }
 
+// -- zoom / pan ------------------------------------------------------------------------------------
+// The projection above fits the whole registry; the view transform (k, tx, ty) zooms into it.
+// screen = fitted * k + t. Pins follow the live view every frame; labels are only re-chosen once the
+// view has SETTLED (LABEL_SETTLE_MS after the last change), so a pinch never runs the collision pass
+// per frame.
+
+type View3 = { k: number; tx: number; ty: number };
+const IDENTITY: View3 = { k: 1, tx: 0, ty: 0 };
+const MAX_ZOOM = 4;
+const LABEL_SETTLE_MS = 140;
+
+function clampView(v: View3, w: number, h: number): View3 {
+  const k = Math.min(MAX_ZOOM, Math.max(1, v.k));
+  // keep the fitted box covering the viewport: no panning off into the void
+  const tx = Math.min(0, Math.max(w - w * k, v.tx));
+  const ty = Math.min(0, Math.max(h - h * k, v.ty));
+  return { k, tx, ty };
+}
+
+function sameView(a: View3, b: View3): boolean {
+  return a.k === b.k && a.tx === b.tx && a.ty === b.ty;
+}
+
+type Touch = { pageX: number; pageY: number };
+function touchSpan(t: readonly Touch[]): { fx: number; fy: number; d: number | null } {
+  if (t.length >= 2) {
+    const [a, b] = t;
+    return { fx: (a.pageX + b.pageX) / 2, fy: (a.pageY + b.pageY) / 2, d: Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY) };
+  }
+  return { fx: t[0]?.pageX ?? 0, fy: t[0]?.pageY ?? 0, d: null };
+}
+
+// -- labels ----------------------------------------------------------------------------------------
+
+const LABEL_FONT = 11;
+const LABEL_PAD_X = 7;
+const LABEL_H = 22;
+const LABEL_GAP = 5;
+const LABEL_MAX_W = 168;
+const BUBBLE_LABEL_FONT = 9.5;
+/** Breathing room kept around every reserved zone (chips, pill, banners). */
+const RESERVED_MARGIN = 6;
+const EDGE = 4;
+
+function placeLabelText(p: LivePlace): string {
+  return p.friends_here > 0 ? `${p.name}  ·  ${friendsLabel(p.friends_here)}` : p.name;
+}
+
+/** Right of the pin's head first, then left: where a place's label chip may go. */
+function placeLabelBoxes(p: LivePlace, pt: Pt, selected: boolean): Box[] {
+  const s = selected ? 1.2 : 1;
+  const w = Math.min(LABEL_MAX_W, estimateTextWidth(placeLabelText(p), LABEL_FONT) + LABEL_PAD_X * 2);
+  const y = pt.y - 34 * s + 12.5 * s - LABEL_H / 2; // centred on the pin's round head
+  const half = 13 * s;
+  return [
+    { x: pt.x + half + LABEL_GAP, y, w, h: LABEL_H },
+    { x: pt.x - half - LABEL_GAP - w, y, w, h: LABEL_H },
+  ];
+}
+
+/** The venue name under a friends bubble (bubble 38 + tail 6, starting 52 above the point). */
+function bubbleLabelBox(p: LivePlace, pt: Pt): Box {
+  const w = Math.min(90, estimateTextWidth(p.name, BUBBLE_LABEL_FONT) + 4);
+  return { x: pt.x - w / 2, y: pt.y - 7, w, h: 13 };
+}
+
 export function CampusMap({
   width,
   height,
@@ -156,6 +226,7 @@ export function CampusMap({
   myPlaceId,
   selectedPlaceId,
   me,
+  reserved,
   onPlacePress,
   onFriendsPress,
 }: {
@@ -168,10 +239,68 @@ export function CampusMap({
   selectedPlaceId: string | null;
   /** Your own fix, only when you're on campus. Frames the map and draws your dot. */
   me?: { lat: number; lng: number } | null;
+  /** Overlay rects (in this map's coordinates) no label may sit under: chips, pill, banners. */
+  reserved: Box[];
   onPlacePress: (p: LivePlace) => void;
   onFriendsPress: (atPlace: LivePlace, friends: FriendOnMap[]) => void;
 }) {
-  const project = useProjection(places, width, height, me);
+  const fitted = useProjection(places, width, height, me);
+
+  // live view (every gesture frame) and the settled one the labels are chosen from
+  const [rawView, setRawView] = useState<View3>(IDENTITY);
+  const view = clampView(rawView, width, height);
+  const [settled, setSettled] = useState<View3>(IDENTITY);
+  const { k, tx, ty } = view;
+  useEffect(() => {
+    const t = setTimeout(() => setSettled((s) => (sameView(s, { k, tx, ty }) ? s : { k, tx, ty })), LABEL_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [k, tx, ty]);
+
+  // Gesture plumbing, on the View's own responder props (not PanResponder: building one during
+  // render hands it the refs, which the compiler rejects). Refs are only read inside these handlers.
+  const viewRef = useRef<View3>(view);
+  const originRef = useRef({ x: 0, y: 0 });
+  const touchStartRef = useRef({ x: 0, y: 0 });
+  const boxRef = useRef<View>(null);
+  const gestureRef = useRef<{ n: number; start: View3; fx: number; fy: number; d: number | null } | null>(null);
+  useEffect(() => {
+    viewRef.current = { k, tx, ty };
+  }, [k, tx, ty]);
+
+  const measureOrigin = () =>
+    boxRef.current?.measureInWindow((x, y) => {
+      originRef.current = { x, y };
+    });
+  const beginGesture = (touches: readonly Touch[]) => {
+    gestureRef.current = { n: touches.length, start: viewRef.current, ...touchSpan(touches) };
+  };
+  const moveGesture = (touches: readonly Touch[]) => {
+    const g = gestureRef.current;
+    if (!g || touches.length !== g.n) {
+      beginGesture(touches); // a finger joined or lifted: re-baseline from where the view is now
+      return;
+    }
+    const cur = touchSpan(touches);
+    const o = originRef.current;
+    const k1 = g.d && cur.d ? Math.min(MAX_ZOOM, Math.max(1, g.start.k * (cur.d / g.d))) : g.start.k;
+    // keep the map point that was under the focal point under it
+    const bx = (g.fx - o.x - g.start.tx) / g.start.k;
+    const by = (g.fy - o.y - g.start.ty) / g.start.k;
+    const next = clampView({ k: k1, tx: cur.fx - o.x - bx * k1, ty: cur.fy - o.y - by * k1 }, width, height);
+    viewRef.current = next;
+    setRawView(next);
+  };
+  const endGesture = () => {
+    gestureRef.current = null;
+  };
+
+  const project = useMemo(
+    () => (fitted ? (lat: number, lng: number): Pt => {
+      const b = fitted(lat, lng);
+      return { x: b.x * k + tx, y: b.y * k + ty };
+    } : null),
+    [fitted, k, tx, ty]
+  );
   const mePt = project && me ? project(me.lat, me.lng) : null;
   const pts = useMemo(() => (project ? places.map((p) => project(p.lat, p.lng)) : []), [project, places]);
   const paths = useMemo(() => footpaths(pts), [pts]);
@@ -181,8 +310,63 @@ export function CampusMap({
     return m;
   }, [friends]);
 
+  // B1 §8: which places get a label, chosen against the SETTLED view. Busiest first (the one you
+  // tapped jumps the queue so its name always shows if it can); a label that would overlap one
+  // already placed, a reserved overlay, or the map edge is dropped — its pin and count still draw.
+  const placement = useMemo(() => {
+    if (!fitted || width <= 0 || height <= 0) return new Map<string, number>();
+    const sk = settled.k;
+    const at = (p: LivePlace): Pt => {
+      const b = fitted(p.lat, p.lng);
+      return { x: b.x * sk + settled.tx, y: b.y * sk + settled.ty };
+    };
+    const candidates: LabelCandidate[] =
+      mode === 'places'
+        ? places.map((p) => ({
+            id: p.place_id,
+            priority: (p.place_id === selectedPlaceId ? 1e9 : 0) + (p.live_count ?? 0) * 1000 + p.friends_here,
+            boxes: placeLabelBoxes(p, at(p), p.place_id === selectedPlaceId),
+          }))
+        : places
+            .filter((p) => friendsByPlace.has(p.place_id))
+            .map((p) => ({
+              id: p.place_id,
+              priority: friendsByPlace.get(p.place_id)?.length ?? 0,
+              boxes: [bubbleLabelBox(p, at(p))],
+            }));
+    return placeLabels(
+      candidates,
+      { x: EDGE, y: EDGE, w: width - EDGE * 2, h: height - EDGE * 2 },
+      reserved.map((r) => inflate(r, RESERVED_MARGIN))
+    );
+  }, [fitted, settled, width, height, mode, places, selectedPlaceId, friendsByPlace, reserved]);
+
+  const grounds = { x: (PAD / 2) * k + tx, y: (PAD / 2) * k + ty, w: (width - PAD) * k, h: (height - PAD) * k };
+
   return (
-    <View style={{ width, height }}>
+    <View
+      ref={boxRef}
+      style={{ width, height }}
+      onLayout={measureOrigin}
+      onTouchStart={(e) => {
+        const t = e.nativeEvent.touches[0];
+        if (t) touchStartRef.current = { x: t.pageX, y: t.pageY };
+      }}
+      // Capture so a pinch that starts on a pin still zooms; a one-finger drag only pans once zoomed.
+      onMoveShouldSetResponderCapture={(e) => {
+        const t = e.nativeEvent.touches;
+        if (t.length >= 2) return true;
+        const s0 = touchStartRef.current;
+        return viewRef.current.k > 1.01 && t.length === 1 && Math.abs(t[0].pageX - s0.x) + Math.abs(t[0].pageY - s0.y) > 8;
+      }}
+      onResponderGrant={(e) => {
+        measureOrigin();
+        beginGesture(e.nativeEvent.touches);
+      }}
+      onResponderMove={(e) => moveGesture(e.nativeEvent.touches)}
+      onResponderRelease={endGesture}
+      onResponderTerminate={endGesture}
+      onResponderTerminationRequest={() => false}>
       <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
         <Defs>
           <RadialGradient id="ground" cx="50%" cy="45%" r="70%">
@@ -199,11 +383,11 @@ export function CampusMap({
         <Rect x={0} y={0} width={width} height={height} fill="url(#ground)" />
         {/* campus grounds: a soft rounded plate under the venues */}
         <Rect
-          x={PAD / 2}
-          y={PAD / 2}
-          width={width - PAD}
-          height={height - PAD}
-          rx={34}
+          x={grounds.x}
+          y={grounds.y}
+          width={grounds.w}
+          height={grounds.h}
+          rx={34 * k}
           fill="#17102c"
           stroke={V2.line}
           strokeWidth={1}
@@ -283,9 +467,11 @@ export function CampusMap({
                 ) : null}
               </View>
               <View style={[styles.tail, { borderTopColor: tint }]} />
-              <Text style={styles.bubbleLabel} numberOfLines={1}>
-                {p.name}
-              </Text>
+              {placement.has(p.place_id) ? (
+                <Text style={styles.bubbleLabel} numberOfLines={1}>
+                  {p.name}
+                </Text>
+              ) : null}
             </Pressable>
           );
         }
@@ -293,25 +479,42 @@ export function CampusMap({
         const sel = p.place_id === selectedPlaceId;
         const mine = p.place_id === myPlaceId;
         const size = glowRadius(p);
+        const s = sel ? 1.2 : 1;
+        const side = placement.get(p.place_id);
+        // Box from the settled pass, re-anchored to the live point so it rides along mid-gesture.
+        const box = side != null ? placeLabelBoxes(p, pt, sel)[side] : null;
         return (
-          <Pressable
-            key={p.place_id}
-            accessibilityRole="button"
-            accessibilityLabel={`${p.name}, ${p.live_count == null ? 'quiet' : `${p.live_count} here`}`}
-            onPress={() => onPlacePress(p)}
-            hitSlop={10}
-            style={[styles.pinWrap, { left: pt.x - 60, top: pt.y - 34 * (sel ? 1.2 : 1) }]}>
-            <View style={styles.pinCore}>
-              <View style={styles.pulseAt}>
-                <Pulse size={size * 1.6} color={tint} active={p.level !== 'quiet'} />
+          <Fragment key={p.place_id}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${p.name}, ${p.live_count == null ? 'quiet' : `${p.live_count} here`}`}
+              onPress={() => onPlacePress(p)}
+              hitSlop={10}
+              style={[styles.pinWrap, { left: pt.x - 13 * s, top: pt.y - 34 * s, width: 26 * s }]}>
+              <View style={styles.pinCore}>
+                <View style={styles.pulseAt}>
+                  <Pulse size={size * 1.6} color={tint} active={p.level !== 'quiet'} />
+                </View>
+                <TeardropPin tint={tint} count={p.live_count} mine={mine} selected={sel} />
               </View>
-              <TeardropPin tint={tint} count={p.live_count} mine={mine} selected={sel} />
-            </View>
-            <Text style={[styles.pinLabel, sel && { color: V2.ink }]} numberOfLines={1}>
-              {p.name}
-              {p.friends_here > 0 ? <Text style={{ color: tint }}>{`  ·  ${p.friends_here}♥`}</Text> : null}
-            </Text>
-          </Pressable>
+            </Pressable>
+            {box ? (
+              <Pressable
+                accessible={false}
+                onPress={() => onPlacePress(p)}
+                style={[
+                  styles.labelSlot,
+                  { left: box.x, top: box.y, width: box.w, height: box.h, alignItems: side === 0 ? 'flex-start' : 'flex-end' },
+                ]}>
+                <View style={[styles.labelChip, sel && { borderColor: tint }]}>
+                  <Text style={[styles.pinLabel, sel && { color: V2.ink }]} numberOfLines={1}>
+                    {p.name}
+                    {p.friends_here > 0 ? <Text style={{ color: tint }}>{`  ·  ${friendsLabel(p.friends_here)}`}</Text> : null}
+                  </Text>
+                </View>
+              </Pressable>
+            ) : null}
+          </Fragment>
         );
       })}
 
@@ -321,7 +524,19 @@ export function CampusMap({
 }
 
 const styles = StyleSheet.create({
-  pinWrap: { position: 'absolute', width: 120, alignItems: 'center' },
+  pinWrap: { position: 'absolute', alignItems: 'center' },
+  labelSlot: { position: 'absolute', justifyContent: 'center' },
+  // mock 8 .lbl: a dark chip so a label stays legible over glows and footpaths
+  labelChip: {
+    maxWidth: '100%',
+    height: LABEL_H,
+    justifyContent: 'center',
+    paddingHorizontal: LABEL_PAD_X,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    backgroundColor: 'rgba(14,10,28,0.85)',
+  },
   pinCore: { alignItems: 'center', justifyContent: 'flex-end' },
   // The pulse rings the pin's TIP — the venue's actual point.
   pulseAt: { position: 'absolute', bottom: -20, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
@@ -344,12 +559,9 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   pinLabel: {
-    marginTop: 3,
-    color: V2.dim,
-    fontSize: 10.5,
-    fontWeight: '700',
-    textShadowColor: '#000',
-    textShadowRadius: 4,
+    color: V2.ink,
+    fontSize: LABEL_FONT,
+    fontWeight: '800',
   },
   ghostPin: { position: 'absolute', width: 6, height: 6, borderRadius: 3, backgroundColor: '#3b2f62' },
   bubbleWrap: { position: 'absolute', width: 60, alignItems: 'center' },

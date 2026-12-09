@@ -1,12 +1,29 @@
-import { useId } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 
-// THE AFTERGLOW NIGHT LAYER (FEED_AND_NAV §5): a starfield and a low purple/pink glow, laid over the
-// screen background while Afterglow mode is on. Decorative only — pointerEvents none, no motion
-// (it sits behind every screen, so a twinkle would be a battery cost on every frame).
+// THE AFTERGLOW NIGHTSCAPE (B1_DECISIONS §7). Laid over every ScreenBackground while Afterglow mode
+// is on: a deep indigo gradient (#05030C → #120A2A) and a sparse starfield, so the app reads as one
+// night sky. Decorative only (pointerEvents none).
+//
+// Low density on purpose: at most 40 stars per screen. The twinkle is three slow phase groups (one
+// animated opacity each), not a value per star, so a screen costs three UI-thread loops at most.
+// Reduce Motion holds every star still.
 //
 // Stars are deterministic (a small LCG seeded once) so they don't jump between screens or renders.
+
+const STAR_COUNT = 40;
+const GROUPS = 3;
 
 function makeStars(n: number) {
   let s = 1337;
@@ -14,42 +31,67 @@ function makeStars(n: number) {
     s = (s * 1103515245 + 12345) % 2147483648;
     return s / 2147483648;
   };
-  return Array.from({ length: n }, () => ({
+  return Array.from({ length: n }, (_, i) => ({
     x: rnd(),
     // Denser near the top, the way a night sky reads above a horizon of content.
-    y: Math.pow(rnd(), 1.6),
-    r: 0.5 + rnd() * 1.1,
-    o: 0.25 + rnd() * 0.6,
+    y: Math.pow(rnd(), 1.5),
+    size: rnd() < 0.25 ? 2 : 1.4,
+    o: 0.35 + rnd() * 0.55,
+    tint: rnd() < 0.3 ? '#E6D4FF' : '#FFFFFF',
+    group: i % GROUPS,
   }));
 }
 
-const STARS = makeStars(70);
+const STARS = makeStars(STAR_COUNT);
 
 export function NightSky({ width, height }: { width: number; height: number }) {
-  const uid = useId();
-  const top = `nightTop-${uid}`;
-  const low = `nightLow-${uid}`;
   if (width <= 0 || height <= 0) return null;
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Svg width={width} height={height}>
-        <Defs>
-          <RadialGradient id={top} cx="50%" cy="0%" rx="90%" ry="55%">
-            <Stop offset="0" stopColor="#3a1f6e" stopOpacity="0.85" />
-            <Stop offset="1" stopColor="#0b0718" stopOpacity="0" />
-          </RadialGradient>
-          <RadialGradient id={low} cx="50%" cy="100%" rx="80%" ry="35%">
-            <Stop offset="0" stopColor="#ff8fc4" stopOpacity="0.16" />
-            <Stop offset="1" stopColor="#ff8fc4" stopOpacity="0" />
-          </RadialGradient>
-        </Defs>
-        <Rect x="0" y="0" width={width} height={height} fill="#0b0718" opacity={0.55} />
-        <Rect x="0" y="0" width={width} height={height} fill={`url(#${top})`} />
-        <Rect x="0" y="0" width={width} height={height} fill={`url(#${low})`} />
-        {STARS.map((st, i) => (
-          <Circle key={i} cx={st.x * width} cy={st.y * height} r={st.r} fill="#f4f0ff" opacity={st.o} />
-        ))}
-      </Svg>
+      <LinearGradient colors={['#05030C', '#120A2A']} style={StyleSheet.absoluteFill} />
+      {Array.from({ length: GROUPS }, (_, g) => (
+        <StarGroup key={g} group={g} width={width} height={height} />
+      ))}
     </View>
+  );
+}
+
+function StarGroup({ group, width, height }: { group: number; width: number; height: number }) {
+  const reduceMotion = useReducedMotion();
+  const twinkle = useSharedValue(1);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      twinkle.value = 1;
+      return;
+    }
+    // 4–6s per breath, offset per group, dipping only to 45%: a gentle shimmer, never a blink.
+    twinkle.value = withDelay(
+      group * 1300,
+      withRepeat(withTiming(0.45, { duration: 4200 + group * 900, easing: Easing.inOut(Easing.sin) }), -1, true)
+    );
+    return () => cancelAnimation(twinkle);
+  }, [group, reduceMotion, twinkle]);
+
+  const style = useAnimatedStyle(() => ({ opacity: twinkle.value }));
+
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, style]}>
+      {STARS.filter((st) => st.group === group).map((st, i) => (
+        <View
+          key={i}
+          style={{
+            position: 'absolute',
+            left: st.x * width,
+            top: st.y * height,
+            width: st.size,
+            height: st.size,
+            borderRadius: st.size,
+            backgroundColor: st.tint,
+            opacity: st.o,
+          }}
+        />
+      ))}
+    </Animated.View>
   );
 }

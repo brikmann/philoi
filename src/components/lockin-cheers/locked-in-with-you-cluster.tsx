@@ -44,18 +44,18 @@ export function LockedInWithYouCluster({
   );
 }
 
-/** "🔥 3 cheers" under the timer — nothing until the first one lands. The flame is the bespoke
- * glyph now; the row is an Animated.View so the glyph and the line fade in as one. */
+/** Who cheered you on, under the timer: names only, never a count (QA round 1: no cheer counts
+ * anywhere). Nothing until the first one lands. The row is an Animated.View so the glyph and the
+ * line fade in as one. */
 export function CheerTally({ cheers }: { cheers: ReceivedCheer[] }) {
   if (cheers.length === 0) return null;
-  const names = cheers.map((c) => c.name.split(/\s+/)[0]);
-  const who =
-    names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} & ${names[1]}` : `${names[0]} & ${names.length - 1} more`;
+  const names = [...new Set(cheers.map((c) => c.name.split(/\s+/)[0]))];
+  const who = names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} & ${names[1]}` : `${names[0]} & friends`;
   return (
     <Animated.View entering={FadeIn.duration(300)} style={styles.tallyRow}>
       <NavGlyph name="flame" size={12} color={Colors.gold} />
       <Text style={styles.tally} numberOfLines={1}>
-        {cheers.length} {cheers.length === 1 ? 'cheer' : 'cheers'} · {who}
+        {who} cheered you on
       </Text>
     </Animated.View>
   );

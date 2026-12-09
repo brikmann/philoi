@@ -137,10 +137,13 @@ function useCountUp(target: number | null, enabled: boolean): number | null {
 export function LockInPresencePill({
   presence,
   compact = false,
+  plain = false,
 }: {
   presence: LockInPresence | null;
   /** Gym's header rail, where the flame is a background layer and space is tight. */
   compact?: boolean;
+  /** The lock-in screen (B1_DECISIONS §4): presence as plain text under the timer, not a pill. */
+  plain?: boolean;
 }) {
   const reduceMotion = useReduceMotion();
   const target = presence?.display === 'count' ? presence.count : null;
@@ -154,6 +157,18 @@ export function LockInPresencePill({
       ? lineFor({ ...presence, count: shownCount })
       : lineFor(presence);
   if (!line) return null;
+
+  if (plain) {
+    return (
+      <Animated.Text
+        entering={reduceMotion ? undefined : FadeIn.duration(320)}
+        style={styles.plainText}
+        numberOfLines={1}
+        accessibilityRole="text">
+        {line}
+      </Animated.Text>
+    );
+  }
 
   return (
     <Animated.View
@@ -178,6 +193,12 @@ export function LockInPresencePill({
 }
 
 const styles = StyleSheet.create({
+  plainText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12.5,
+    color: '#C9BFE6',
+    textAlign: 'center',
+  },
   // Matches the focus-nudge pill on the same screen — they are siblings in the same stack and a
   // second pill shape here would read as a second kind of thing.
   pill: {

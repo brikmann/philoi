@@ -3,6 +3,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { NavGlyph, type NavGlyphName } from '@/components/ui/nav-glyph';
 import { Colors, Fonts } from '@/constants/theme';
+import { useAfterglowMode } from '@/lib/afterglow-mode';
 
 // THE v2 BOTTOM BAR (FEED_AND_NAV §4): Log · Map · [Lock in] · Board · Chat.
 //
@@ -61,9 +62,17 @@ export function BottomBarV2({
   bottomInset: number;
   onSelect: (key: V2SlotKey) => void;
 }) {
+  // Afterglow (B1_DECISIONS §7): the bar goes translucent over the root night sky, so the screen and
+  // the tab bar are one continuous sky. The gradient stays mounted and just hides, so turning the
+  // mode off restores the bar in place.
+  const night = useAfterglowMode().on;
   return (
-    <View style={[styles.wrap, { paddingBottom: Math.max(bottomInset, 10) }]}>
-      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
+    <View style={[styles.wrap, night && styles.wrapNight, { paddingBottom: Math.max(bottomInset, 10) }]}>
+      <Svg
+        style={[StyleSheet.absoluteFill, night && styles.hidden]}
+        width="100%"
+        height="100%"
+        preserveAspectRatio="none">
         <Defs>
           <LinearGradient id="v2Bar" x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor={BAR_TOP} />
@@ -85,7 +94,7 @@ export function BottomBarV2({
                 accessibilityRole="tab"
                 accessibilityState={{ selected: lit }}
                 accessibilityLabel={club ? 'Broadcast an event' : sessionLive ? `${slot.label}, lock-in running` : slot.label}>
-                <View style={[styles.ring, lit && styles.ringLit]}>
+                <View style={[styles.ring, night && styles.ringNight, lit && styles.ringLit]}>
                   <View style={styles.plus}>
                     <Svg width={PLUS} height={PLUS} style={StyleSheet.absoluteFill}>
                       <Defs>
@@ -135,6 +144,11 @@ const styles = StyleSheet.create({
     borderTopColor: Colors.spaceLine,
     backgroundColor: BAR_BOTTOM,
   },
+  wrapNight: {
+    backgroundColor: 'rgba(5,3,12,0.55)',
+    borderTopColor: 'rgba(185,170,255,0.12)',
+  },
+  hidden: { opacity: 0 },
   bar: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -161,6 +175,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   ringLit: { backgroundColor: '#2a1640' },
+  ringNight: { backgroundColor: '#0b0718' },
   centerLabel: { marginTop: 2 },
   liveDotCenter: { top: 2, right: 2, borderColor: '#120B22' },
   plus: {

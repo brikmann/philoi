@@ -4,18 +4,17 @@ import { IconText, type IconName } from '@/components/ui/icon';
 import { Colors, Fonts } from '@/constants/theme';
 import { formatDeltaChip, weekHeadline, type MyWeek } from '@/lib/api/home';
 import { formatSessionDuration } from '@/lib/format';
-import { formatRankTier, RANK_TIER_COLOR } from '@/lib/rank-tiers';
 
 /**
  * Home §1 — YOUR WEEK (mock 318). Ipsative: you against your own last week, never against anyone
- * else. A headline, the time delta, and three tiles (locked in · streak · rank). Mock 328 dropped
- * the "vs last" bar — the headline and the ▲ chip already say ahead / not yet.
+ * else. A headline, the time delta, and two tiles (this week · streak). Mock 328 dropped the
+ * "vs last" bar — the headline and the ▲ chip already say ahead / not yet.
  *
  * Only good news gets a chip. A slower week shows the number with no "▼" beside it — the headline
  * stays encouraging (weekHeadline), and there's no deficit to stare at.
  *
- * The tier tile is a belt, not a seat (copy/declutter pass): "Diamond III · ▲ reached" the week you
- * reach it, the bare tier otherwise — never "climbed" or "holding", which read as a place on a board.
+ * No tier tile: ranks/tiers are retired (B1_DECISIONS §5). "This week" (minutes locked in) sits
+ * next to the streak instead.
  */
 export function YourWeekCard({ week }: { week: MyWeek }) {
   const headline = weekHeadline(week);
@@ -34,14 +33,8 @@ export function YourWeekCard({ week }: { week: MyWeek }) {
       <Text style={[styles.sub, headline.ahead && styles.subAhead]}>{headline.sub}</Text>
 
       <View style={styles.tiles}>
-        <Tile value={formatSessionDuration(week.thisWeekSeconds)} chip={timeChip} label="LOCKED IN" />
+        <Tile value={formatSessionDuration(week.thisWeekSeconds)} chip={timeChip} label="THIS WEEK" />
         <Tile value={String(week.currentStreak)} icon="streak" chip={streakBest ? '▲ best' : null} label="STREAK" />
-        <Tile
-          value={formatRankTier(week.tier, week.division)}
-          valueColor={RANK_TIER_COLOR[week.tier]}
-          chip={week.climbedThisWeek ? '▲ reached' : null}
-          label="TIER"
-        />
       </View>
     </View>
   );
@@ -50,7 +43,6 @@ export function YourWeekCard({ week }: { week: MyWeek }) {
 function Tile({
   value,
   icon,
-  valueColor,
   chip,
   quiet,
   label,
@@ -58,7 +50,6 @@ function Tile({
   value: string;
   /** A glyph beside the value (the streak's flame). */
   icon?: IconName;
-  valueColor?: string;
   chip: string | null;
   /** A neutral word in the chip's slot when there's no good news to show. */
   quiet?: string | null;
@@ -67,11 +58,11 @@ function Tile({
   return (
     <View style={styles.tile}>
       {icon ? (
-        <IconText icon={icon} style={[styles.tileValue, valueColor ? { color: valueColor } : null]} iconColor={Colors.amber} numberOfLines={1}>
+        <IconText icon={icon} style={styles.tileValue} iconColor={Colors.amber} numberOfLines={1}>
           {value}
         </IconText>
       ) : (
-        <Text style={[styles.tileValue, valueColor ? { color: valueColor } : null]} numberOfLines={1} adjustsFontSizeToFit>
+        <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
           {value}
         </Text>
       )}

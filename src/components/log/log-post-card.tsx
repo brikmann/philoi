@@ -11,6 +11,7 @@ import { resolveCosmetics } from '@/components/identity-v2/equipped';
 import { Icon } from '@/components/ui/icon';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { Colors, Fonts } from '@/constants/theme';
+import { useAfterglowMode } from '@/lib/afterglow-mode';
 import { agoraPhotoUrl } from '@/lib/api/agora';
 import { itemVideo } from '@/lib/api/agora-video';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -152,12 +153,13 @@ function Actions({ item, saved, onComment, onToggleSave }: CardProps) {
 export const LogPostCard = memo(function LogPostCard(props: CardProps) {
   const { item } = props;
   const router = useRouter();
+  const night = useAfterglowMode().on;
   const video = itemVideo(item);
   const img = video ? null : feedCardImage(item);
   const open = () => router.push({ pathname: '/agora/[id]', params: { id: item.id, type: item.item_type } });
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, night && styles.cardNight]}>
       <Author item={item} loadout={props.loadout} />
       {video ? (
         <AgoraVideoTile postId={item.id} video={video} />
@@ -230,6 +232,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(26,18,48,.5)',
     borderWidth: 1,
     borderColor: Colors.spaceLine,
+  },
+  // Afterglow (B1_DECISIONS §7): cooler, more transparent glass over the night sky. Ink is unchanged.
+  cardNight: {
+    backgroundColor: 'rgba(40,36,90,0.42)',
+    borderColor: 'rgba(185,170,255,0.18)',
   },
   author: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
   authorCard: { opacity: 0.45 },

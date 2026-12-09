@@ -9,6 +9,7 @@ import { logKindOf, LogPostCard, StudyMoment } from '@/components/log/log-post-c
 import { StoryRail } from '@/components/log/story-rail';
 import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { useAfterglowMode } from '@/lib/afterglow-mode';
 import { fetchAgoraFeed } from '@/lib/api/agora';
 import { fetchFriendsOnMap } from '@/lib/api/presence';
 import { getErrorMessage } from '@/lib/errors';
@@ -45,6 +46,25 @@ function leadWithMedia(items: AgoraItem[]): AgoraItem[] {
   const firstMedia = items.findIndex((i) => logKindOf(i) === 'media');
   if (firstMedia <= 0) return items;
   return [items[firstMedia], ...items.slice(0, firstMedia), ...items.slice(firstMedia + 1)];
+}
+
+/** When tonight began: 20:00 local today, or yesterday's 20:00 before 4am (the Afterglow window). */
+function tonightStartMs(now = new Date()): number {
+  const start = new Date(now);
+  if (now.getHours() < 4) start.setDate(start.getDate() - 1);
+  start.setHours(20, 0, 0, 0);
+  return start.getTime();
+}
+
+/**
+ * Afterglow (B1_DECISIONS §7): tonight's posts (since 8pm local) rise to the top of the Friends feed.
+ * A stable partition, so each half keeps its own order; there are no per-post tags.
+ */
+function tonightFirst(items: AgoraItem[]): AgoraItem[] {
+  const since = tonightStartMs();
+  const tonight = items.filter((i) => Date.parse(i.created_at) >= since);
+  if (tonight.length === 0 || tonight.length === items.length) return items;
+  return [...tonight, ...items.filter((i) => Date.parse(i.created_at) < since)];
 }
 
 export function DailyLog() {
@@ -108,7 +128,11 @@ export function DailyLog() {
   }, [items, usedScope, loadingMore]);
 
   // The cursor pages off the server's order, so `items` stays chronological; only the view reorders.
-  const shown = useMemo(() => leadWithMedia(items ?? []), [items]);
+  const night = useAfterglowMode().on;
+  const shown = useMemo(() => {
+    const ordered = leadWithMedia(items ?? []);
+    return night ? tonightFirst(ordered) : ordered;
+  }, [items, night]);
   // One batched read of every author's public loadout (FIX-J: flare/flame/card on feed posts).
   const authorIds = useMemo(() => (items ?? []).map((i) => i.user_id), [items]);
   const loadouts = usePublicLoadouts(authorIds);

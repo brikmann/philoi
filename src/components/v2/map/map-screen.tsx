@@ -1,7 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppTopBar } from '@/components/nav/app-top-bar';
@@ -28,6 +39,7 @@ import {
 
 import { V2, V2_CATEGORY, V2_CATEGORY_LABEL } from '../tokens';
 import { CampusMap, type MapMode } from './campus-map';
+import type { Rect } from './label-layout';
 import { FriendQuickCard } from './friend-card';
 import { PlaceSheet } from './place-sheet';
 
@@ -46,6 +58,26 @@ import { PlaceSheet } from './place-sheet';
 // check-in still work, under a "turn on location" prompt.
 
 const REFRESH_MS = 60_000;
+
+// B1 §8 overlay placement, in the map area's own coordinates. The header (AppTopBar) sits above the
+// map area in normal flow and the GlobalFooter sits below the whole screen in normal flow, so the
+// map area's top edge IS the header's bottom and nothing here needs the inset or tab-bar height.
+/** The location chip: top-right, directly under the header. */
+const CHIP_TOP = 8;
+const CHIP_RIGHT = 16;
+/** The Friends/Places pill: bottom-centre, 16px above whatever sits under the map. */
+const PILL_BOTTOM = 16;
+const PILL_FALLBACK_H = 40;
+
+/** An overlay's frame, from its own onLayout (it's absolutely positioned in the map area). */
+function useOverlayRect(): [Rect | null, (e: LayoutChangeEvent) => void] {
+  const [rect, setRect] = useState<Rect | null>(null);
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    const { x, y, width, height } = e.nativeEvent.layout;
+    setRect((r) => (r && r.x === x && r.y === y && r.w === width && r.h === height ? r : { x, y, w: width, h: height }));
+  }, []);
+  return [rect, onLayout];
+}
 
 export function MapScreenV2() {
   const router = useRouter();
@@ -79,6 +111,10 @@ export function MapScreenV2() {
   const [picking, setPicking] = useState(false);
   const [card, setCard] = useState<{ friend: FriendOnMap; nearby: FriendOnMap[] } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(true);
+  const [chipRect, onChipLayout] = useOverlayRect();
+  const [pillRect, onPillLayout] = useOverlayRect();
+  const [bannerRect, onBannerLayout] = useOverlayRect();
+  const [hintRect, onHintLayout] = useOverlayRect();
 
   const load = useCallback(async () => {
     if (!userId || !verified) {
@@ -179,6 +215,23 @@ export function MapScreenV2() {
   const locOff =
     location.status === 'denied' || location.status === 'unavailable' || location.status === 'undetermined';
 
+  const showChip = !loading && places.length > 0;
+  const showBanner = showChip && locOff;
+  const showHint = mode === 'friends' && showChip && friends.length === 0;
+  // banners stack above the pill, never under it
+  const aboveBottom = PILL_BOTTOM + (pillRect?.h ?? PILL_FALLBACK_H) + 8;
+  const reserved = useMemo(() => {
+    // The pill and the hint are measured inside full-width, bottom-anchored rows: x/w come from their
+    // own layout, y from the map box minus the row's bottom offset.
+    const fromBottom = (r: Rect | null, bottom: number): Rect | null => (r ? { ...r, y: box.h - bottom - r.h } : null);
+    return [
+      fromBottom(pillRect, PILL_BOTTOM),
+      showChip ? chipRect : null,
+      showBanner ? bannerRect : null,
+      showHint ? fromBottom(hintRect, aboveBottom) : null,
+    ].filter((r): r is Rect => r != null);
+  }, [pillRect, box.h, chipRect, bannerRect, hintRect, showChip, showBanner, showHint, aboveBottom]);
+
   const checkInHere = () =>
     run(async () => {
       if (!onCampusFix) return;
@@ -234,6 +287,7 @@ export function MapScreenV2() {
             myPlaceId={me?.place_id ?? null}
             selectedPlaceId={selected}
             me={onCampusFix}
+            reserved={reserved}
             onPlacePress={(p) => {
               setSelected(p.place_id);
               setSheetPlace(p.place_id);
@@ -241,15 +295,15 @@ export function MapScreenV2() {
             onFriendsPress={(_, list) => setCard({ friend: list[0], nearby: friends })}
           />
         )}
-        {mode === 'friends' && !loading && places.length > 0 && friends.length === 0 ? (
-          <View style={styles.hint} pointerEvents="none">
-            <Text style={styles.hintText}>
+        {showHint ? (
+          <View style={[styles.hint, { bottom: aboveBottom }]} pointerEvents="none">
+            <Text style={styles.hintText} onLayout={onHintLayout}>
               {ghost ? "You're ghosted. Friends are hidden while you are." : 'No friends checked in right now.'}
             </Text>
           </View>
         ) : null}
-        <View style={styles.toggleWrap}>
-          <View style={styles.toggle}>
+        <View style={styles.toggleWrap} pointerEvents="box-none">
+          <View style={styles.toggle} onLayout={onPillLayout}>
             {(['friends', 'places'] as const).map((m) => (
               <Pressable
                 key={m}
@@ -266,8 +320,9 @@ export function MapScreenV2() {
         </View>
 
         {/* location chip: Precise / Approximate / Off campus / Location off */}
-        {!loading && places.length > 0 ? (
+        {showChip ? (
           <Pressable
+            onLayout={onChipLayout}
             onPress={locOff ? location.request : undefined}
             disabled={!locOff || location.status === 'unavailable'}
             style={styles.locChip}
@@ -294,8 +349,8 @@ export function MapScreenV2() {
         ) : null}
 
         {/* denied: never a dead screen; the list and manual check-in below still work */}
-        {!loading && places.length > 0 && locOff ? (
-          <View style={styles.locBanner}>
+        {showBanner ? (
+          <View style={[styles.locBanner, { bottom: aboveBottom }]} onLayout={onBannerLayout}>
             <Ionicons name="navigate" size={15} color={V2.ember2} />
             <Text style={styles.locBannerText}>Turn on location to see yourself and who&apos;s nearby.</Text>
             {location.status !== 'unavailable' ? (
@@ -481,7 +536,7 @@ export function MapScreenV2() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: V2.bg },
-  toggleWrap: { position: 'absolute', top: 10, left: 0, right: 0, alignItems: 'center', zIndex: 5 },
+  toggleWrap: { position: 'absolute', bottom: PILL_BOTTOM, left: 0, right: 0, alignItems: 'center', zIndex: 5 },
   toggle: {
     flexDirection: 'row',
     backgroundColor: 'rgba(14,10,28,0.85)',
@@ -498,7 +553,7 @@ const styles = StyleSheet.create({
   emptyMap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 32 },
   emptyTitle: { color: V2.ink, fontSize: 16, fontWeight: '800', textAlign: 'center' },
   emptyBody: { color: V2.dim, fontSize: 13, textAlign: 'center', lineHeight: 19 },
-  hint: { position: 'absolute', bottom: 12, left: 0, right: 0, alignItems: 'center' },
+  hint: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   hintText: {
     color: V2.dim,
     fontSize: 12,
@@ -558,8 +613,8 @@ const styles = StyleSheet.create({
   checkInText: { color: V2.ctaInk, fontSize: 12, fontWeight: '900' },
   locChip: {
     position: 'absolute',
-    top: 10,
-    right: 12,
+    top: CHIP_TOP,
+    right: CHIP_RIGHT,
     zIndex: 6,
     flexDirection: 'row',
     alignItems: 'center',
@@ -577,7 +632,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 12,
     right: 12,
-    bottom: 12,
     zIndex: 6,
     flexDirection: 'row',
     alignItems: 'center',

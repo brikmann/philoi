@@ -3,7 +3,7 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   interpolateColor,
@@ -14,7 +14,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { BodyDoubleStrip, BodyDoubleStripCollapsed } from '@/components/body-double-strip';
 import { CindyBubble } from '@/components/cindy/cindy-bubble';
@@ -36,7 +36,6 @@ import { useKeepScreenAwakePref } from '@/lib/reward-settings';
 import { FireShareCard } from '@/components/fire-share-card';
 import { FlameMeterComplete } from '@/components/flame-meter-complete';
 import { LockInDoneScreen } from '@/components/lockin-done-screen';
-import { PeopleLockedInNudge } from '@/components/lockin-hub/people-locked-in-nudge';
 import { LockInPresencePill } from '@/components/lockin-presence-pill';
 import { CheerTally, LockedInWithYouCluster, LockInCheerBannerView } from '@/components/lockin-cheers/locked-in-with-you-cluster';
 import { LockInCheersSheet } from '@/components/lockin-cheers/lockin-cheers-sheet';
@@ -72,7 +71,8 @@ import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
 import { formatDurationClock } from '@/lib/format';
 import { shareFireCompleteStory } from '@/lib/fire-share-card';
-import { GOAL_TYPE_META } from '@/lib/goal-types';
+import { GOAL_TYPE_META, LOCK_IN_CATEGORY_META, sessionLabel } from '@/lib/goal-types';
+import { fetchPeopleActiveNow } from '@/lib/api/home';
 import { SessionAudioSheet } from '@/components/economy/session-audio-sheet';
 import { clearSessionAudioChoice, playEquippedSfx, stopEquippedAmbient } from '@/lib/economy/equipped-audio';
 import { fireIgnite } from '@/lib/reward-feedback';
@@ -139,6 +139,71 @@ function GymScrim() {
         <Rect x={0} y={0} width="100%" height="100%" fill="url(#gymScrim)" />
       </Svg>
     </View>
+  );
+}
+
+function isLockInCategory(value: string | undefined): value is LockInCategory {
+  return value != null && Object.prototype.hasOwnProperty.call(LOCK_IN_CATEGORY_META, value);
+}
+
+// LAUNCH_REDESIGN §4 `.halo` — a soft radial ember glow behind the flame, 260px. Sits a little
+// below the flame's centre, where the fire's body is, rather than around its tip.
+const HALO_SIZE = 260;
+function FlameHalo() {
+  return (
+    <View style={styles.halo} pointerEvents="none">
+      <Svg width={HALO_SIZE} height={HALO_SIZE}>
+        <Defs>
+          <RadialGradient id="lockInHalo" cx="50%" cy="50%" r="50%">
+            <Stop offset="0" stopColor="rgb(255,140,60)" stopOpacity={0.38} />
+            <Stop offset="0.45" stopColor="rgb(255,122,47)" stopOpacity={0.1} />
+            <Stop offset="0.7" stopColor="rgb(255,122,47)" stopOpacity={0} />
+            <Stop offset="1" stopColor="rgb(255,122,47)" stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Circle cx={HALO_SIZE / 2} cy={HALO_SIZE / 2} r={HALO_SIZE / 2} fill="url(#lockInHalo)" />
+      </Svg>
+    </View>
+  );
+}
+
+/** How often the "your people" count is re-read mid-session (same cadence as PeopleLockedInNudge). */
+const PEOPLE_POLL_MS = 60_000;
+
+/**
+ * LAUNCH_REDESIGN §4 `.pres` — presence as plain text under the timer, not a pill. Same source and
+ * rules as PeopleLockedInNudge (your people, get_people_active_now; reciprocal hide; polls only
+ * while `active`), drawn as a line. When none of your people are live it draws `fallback`, the
+ * app-wide presence line.
+ */
+function PresenceLine({ active, fallback }: { active: boolean; fallback: ReactNode }) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    // Per-run flag, read only by THIS run's own callbacks — a dep change starts a fresh run with
+    // its own flag, so nothing here gates work that should still land.
+    let live = true;
+    const load = () =>
+      fetchPeopleActiveNow()
+        .then((n) => {
+          if (live) setCount(n && !n.youHidden ? n.count : 0);
+        })
+        .catch(() => {});
+    void load();
+    const t = setInterval(load, PEOPLE_POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [active]);
+
+  if (!active || count <= 0) return <>{fallback}</>;
+  return (
+    <Text style={styles.presenceText} accessibilityRole="text">
+      {count === 1
+        ? '1 of your people is locked in right now'
+        : `${count.toLocaleString('en-US')} of your people are locked in right now`}
+    </Text>
   );
 }
 
@@ -443,6 +508,11 @@ function LockInScreen() {
   // The live workout log (PHILOI_UI_SPEC.md §23). `mode` on the active session already routes
   // gym here (see active-session-context.tsx) — this is the logger that hook was reserved for.
   const isGym = activeSession?.goalType === 'gym';
+  // B2.3 — the session's two-tap category, off the session row (so re-entry after minimize still
+  // says "Deep Work"); the start param covers the first frame before the row lands.
+  const activeCategory: LockInCategory | null =
+    activeSession?.category ??
+    (isLockInCategory(categoryParam) ? categoryParam : null);
   const {
     workout,
     loading: workoutLoading,
@@ -885,6 +955,7 @@ function LockInScreen() {
         <LockInDoneScreen
           goalType={postedCheckIn.goal_type}
           goalDetail={postedCheckIn.goal_detail}
+          category={postedCheckIn.category}
           durationSeconds={postedCheckIn.duration_seconds ?? 0}
           checkInId={postedCheckIn.id}
           xpEarned={postedCheckIn.xp_earned}
@@ -907,6 +978,7 @@ function LockInScreen() {
             checkInId: postedCheckIn.id,
             goalType: postedCheckIn.goal_type,
             goalDetail: postedCheckIn.goal_detail,
+            category: postedCheckIn.category,
             durationSeconds: postedCheckIn.duration_seconds ?? 0,
             xpEarned: postedCheckIn.xp_earned,
             distanceM: postedCheckIn.distance_m,
@@ -1162,18 +1234,19 @@ function LockInScreen() {
       <DriftingEmbers />
       <LockInCheerBannerView banner={cheerBanners[0]} onDone={dismissCheerBanner} />
 
-      {/* TOP — just minimize, parked top-right. The activity + campfire name moved under the
-          flame (LAUNCH_REDESIGN §4). */}
+      {/* TOP — just minimize, a bare chevron-down parked top-LEFT (B1_DECISIONS §4 / LAUNCH_REDESIGN
+          `.chev`). The activity + campfire name sit under the flame. */}
       <View style={[styles.top, styles.topBare]}>
         {/* Minimize, NOT stop — the session lives in ActiveSessionContext, so it keeps running
-            and home swaps its CTA to "Return to your lock-in". */}
+            and home swaps its CTA to "Return to your lock-in" (and the Live Activity carries it).
+            Same exitToHome handler as before the move. */}
         <Pressable
           onPress={exitToHome}
           hitSlop={12}
-          style={[styles.minimizeBtn, styles.minimize]}
+          style={styles.chevron}
           accessibilityLabel="Minimize lock-in"
           accessibilityRole="button">
-          <SessionGlyph name="minimize" size={18} color={Colors.spaceDim} />
+          <UiGlyph name="down" size={20} color={Colors.muted} />
         </Pressable>
       </View>
 
@@ -1207,6 +1280,8 @@ function LockInScreen() {
           onTap={() => setCindySheetOpen(true)}
           accessibilityLabel="Ask Cindy about this session">
           <View style={styles.flameField}>
+            {/* The soft ember halo (LAUNCH_REDESIGN §4), behind everything in the flame's box. */}
+            <FlameHalo />
             {/* Particles sit BEHIND the flame in the same box, so they read as thrown off it
                 rather than as a layer over the top of it. */}
             <EquippedFlameParticles dimmed={paused} />
@@ -1219,16 +1294,19 @@ function LockInScreen() {
           onDismiss={() => setTutorialStep(2)}
         />
         <Text style={[styles.activityLine, styles.activityLineStage]} numberOfLines={1}>
-          {GOAL_TYPE_META[activeSession.goalType].label}
+          {/* B2.3: "Deep Work", not "Custom" — the category names the session when it's set. */}
+          {sessionLabel(activeSession.goalType, activeCategory)}
           {activeSession.goalDetail ? ` · ${activeSession.goalDetail}` : ''}
         </Text>
         {activeSession.circleName ? <Text style={styles.campfireName}>{activeSession.circleName}</Text> : null}
-        <Text style={[styles.lockedLabel, styles.lockedLabelUnderName, paused && styles.pausedLabel]}>
+        <Text style={[styles.lockedLabel, styles.lockedLabelUnderName, styles.eyebrow, paused && styles.pausedLabel]}>
           {paused ? 'Paused' : 'Locked in'}
         </Text>
-        <Animated.Text style={[styles.timer, paused ? styles.timerPaused : timerPulseStyle]}>
+        {/* White, steady (B1_DECISIONS §4): no ink->amber breathe here — QA read it as an amber
+            timer. The ember lives in the text-shadow. Gym's pill keeps its pulse. */}
+        <Text style={[styles.timer, styles.timerBase, paused && styles.timerPaused]}>
           {formatDurationClock(elapsedSeconds)}
-        </Animated.Text>
+        </Text>
         {/* Mock 218's reminder, and the reason pausing isn't a loophole. */}
         {paused ? (
           <Text style={styles.pausedNote}>
@@ -1245,10 +1323,11 @@ function LockInScreen() {
             space simply does not exist. */}
         {/* Mock 359 (ShareSpot ss4 §B): "🔥 12 of your people are locked in now" — your people
             first; the app-wide count is the fallback when none of them are live. */}
-        <View style={styles.presenceSlot}>
-          <PeopleLockedInNudge
+        {/* Plain text, not a pill (B1_DECISIONS §4). */}
+        <View style={[styles.presenceSlot, styles.presenceSlotBase]}>
+          <PresenceLine
             active={Boolean(activeSession) && !stopping && !posted && !paused}
-            fallback={<LockInPresencePill presence={presence} />}
+            fallback={<LockInPresencePill presence={presence} plain />}
           />
         </View>
         <CheerTally cheers={cheersReceived} />
@@ -1291,7 +1370,7 @@ function LockInScreen() {
           <Pressable
             onPress={takePhoto}
             disabled={photos.length >= MAX_PHOTOS}
-            style={[styles.cameraButton, photos.length >= MAX_PHOTOS && styles.cameraButtonDisabled]}
+            style={[styles.footButton, photos.length >= MAX_PHOTOS && styles.cameraButtonDisabled]}
             accessibilityLabel="Take a photo"
             accessibilityRole="button">
             <SessionGlyph name="camera" size={19} color={Colors.ink} />
@@ -1306,7 +1385,7 @@ function LockInScreen() {
               area under the clock is the one piece of this screen the §13 redesign kept empty. */}
           <Pressable
             onPress={() => setAudioSheetOpen(true)}
-            style={styles.cameraButton}
+            style={styles.footButton}
             accessibilityLabel="Change this session's audio"
             accessibilityRole="button">
             <SessionGlyph name="music" size={19} color={Colors.ink} />
@@ -1322,16 +1401,17 @@ function LockInScreen() {
             </Pressable>
           )}
           {/* Directly LEFT of Stop (mock 218), so the one destructive control keeps the edge. */}
-          <PauseToggle paused={paused} busy={pauseBusy || stopping} onPress={handlePauseToggle} />
-          {/* Quiet, not alarm-red (§13) — closing a good session should feel satisfying. */}
+          <PauseToggle paused={paused} busy={pauseBusy || stopping} onPress={handlePauseToggle} round />
+          {/* Not alarm-red (§13) — closing a good session should feel satisfying. The wide light pill
+              of LAUNCH_REDESIGN `.end`. */}
           <Pressable
             onPress={handleStop}
             disabled={stopping}
-            style={styles.stopButton}
+            style={styles.endPill}
             accessibilityLabel="End lock-in"
             accessibilityRole="button">
             {/* Mock 359: Pause / End. */}
-            <Text style={styles.stopLabel}>{stopping ? 'Ending…' : 'End'}</Text>
+            <Text style={styles.endLabel}>{stopping ? 'Ending…' : 'End'}</Text>
           </Pressable>
         </View>
       </View>
@@ -1360,15 +1440,34 @@ function LockInScreen() {
 // Pause / Resume (mock 218). The same 42px round control as the camera beside it, so it reads as a
 // session control rather than a second primary action: an ember-rimmed pause while running, a lit
 // navEmber disc to resume — the one thing on a paused screen that should pull the eye.
-function PauseToggle({ paused, busy, onPress }: { paused: boolean; busy: boolean; onPress: () => void }) {
+function PauseToggle({
+  paused,
+  busy,
+  onPress,
+  round = false,
+}: {
+  paused: boolean;
+  busy: boolean;
+  onPress: () => void;
+  /** The base screen's footer (LAUNCH_REDESIGN `.fb`): the same 46px soft disc as camera/music. */
+  round?: boolean;
+}) {
   return (
     <Pressable
       onPress={onPress}
       disabled={busy}
-      style={[styles.pauseButton, paused && styles.resumeButton, busy && styles.cameraButtonDisabled]}
+      style={[
+        round ? styles.footButton : styles.pauseButton,
+        paused && styles.resumeButton,
+        busy && styles.cameraButtonDisabled,
+      ]}
       accessibilityLabel={paused ? 'Resume lock-in' : 'Pause lock-in'}
       accessibilityRole="button">
-      <SessionGlyph name={paused ? 'play' : 'pause'} size={16} color={paused ? PAUSE_RESUME_INK : Colors.navEmber2} />
+      <SessionGlyph
+        name={paused ? 'play' : 'pause'}
+        size={round ? 18 : 16}
+        color={paused ? PAUSE_RESUME_INK : round ? Colors.ink : Colors.navEmber2}
+      />
     </Pressable>
   );
 }
@@ -1433,6 +1532,7 @@ const styles = StyleSheet.create({
   },
   // The base screen's activity line sits under the flame now (LAUNCH_REDESIGN §4); gym keeps it up top.
   activityLineStage: {
+    fontFamily: Fonts.black, // LAUNCH_REDESIGN `.act` is heavy; gym's header line keeps bodyBold
     marginTop: Spacing.two,
     paddingHorizontal: Spacing.four,
     textAlign: 'center',
@@ -1441,10 +1541,72 @@ const styles = StyleSheet.create({
   lockedLabelUnderName: {
     marginTop: Spacing.two,
   },
-  minimize: {
+  // LAUNCH_REDESIGN `.chev` — a bare chevron, top-left, no disc. 36px box so the hit area matches
+  // the old round button.
+  chevron: {
     position: 'absolute',
     top: 0,
-    right: Spacing.three,
+    left: Spacing.twelve,
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  halo: {
+    position: 'absolute',
+    width: HALO_SIZE,
+    height: HALO_SIZE,
+    // Low on the flame, where the body of the fire is (mock: halo centre sits under the flame's).
+    transform: [{ translateY: 24 }],
+  },
+  // LAUNCH_REDESIGN `.eyebrow` — heavy, a little more air above it than the shared label.
+  eyebrow: {
+    fontFamily: Fonts.black,
+    marginTop: Spacing.three,
+  },
+  // LAUNCH_REDESIGN `.timer` — white, ember glow, tabular so the digits don't jitter as they tick.
+  timerBase: {
+    fontFamily: Fonts.black,
+    letterSpacing: -2,
+    color: Colors.ink,
+    fontVariant: ['tabular-nums'],
+    textShadowColor: 'rgba(255,122,47,0.55)',
+    textShadowRadius: 22,
+    lineHeight: 68,
+  },
+  // `.pres{margin-top:8px}` — the plain line sits closer than the old pill's slot did.
+  presenceSlotBase: {
+    marginTop: Spacing.two,
+  },
+  presenceText: {
+    fontFamily: Fonts.body,
+    fontSize: 12.5,
+    color: '#C9BFE6',
+    textAlign: 'center',
+    paddingHorizontal: Spacing.four,
+  },
+  // LAUNCH_REDESIGN `.fb` — 46px soft discs: camera · music · pause.
+  footButton: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // LAUNCH_REDESIGN `.end` — the wide light pill.
+  endPill: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.ink,
+    borderRadius: Radius.pill,
+    paddingVertical: 14,
+  },
+  endLabel: {
+    fontFamily: Fonts.black,
+    fontSize: 14,
+    color: '#160F2A',
   },
   // The kit's 36px round header action (SpaceIconButton's look), so minimize reads as the same
   // control the Lock In tab's top bar uses — still quiet: dim glyph, no ember.
@@ -1568,17 +1730,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#2A0F05',
   },
-  // "Style it quiet (not alarm-red)" (§13) — the kit's secondary slab, no icon, no color shout.
-  stopButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.spacePanel2,
-    borderWidth: 1,
-    borderColor: Colors.spaceLine,
-    borderRadius: 14,
-    paddingVertical: Spacing.twelve,
-  },
   // Mock 218's `.disc.pause` / `.disc.resume`, at the row's 42px.
   pauseButton: {
     width: 42,
@@ -1615,11 +1766,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     maxWidth: 240,
     marginTop: 6,
-  },
-  stopLabel: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 14,
-    color: Colors.ink,
   },
   // The kit's primary: the one ember action on the gym screen.
   finishButton: {
