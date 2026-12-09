@@ -18,7 +18,8 @@ import { markTutorialDone } from '@/lib/tutorial';
 
 import { EmberCta, ONBOARDING_TOTAL_STEPS, onboardingStyles as os, StepHeading, StepIndicator } from './onboarding-kit';
 import { OnboardingRadar, type RadarBlip } from './onboarding-radar';
-import { BasicsStep, ContactsStep, IntegrationsStep, InterestsStep, PatronStep } from './onboarding-steps';
+import { ConnectStep } from './onboarding-connect';
+import { BasicsStep, ContactsStep, InterestsStep, PatronStep } from './onboarding-steps';
 import { V2 } from './tokens';
 
 // v2 SETUP (agents/17): steps 2–7 of the run, the welcome being 1. Rendered by setup-handle.tsx under
@@ -115,7 +116,7 @@ export function OnboardingSetup() {
           {step === 2 && <BasicsStep onNext={next} consent={consent} setConsent={setConsent} />}
           {step === 3 && <PatronStep onNext={next} />}
           {step === 4 && <InterestsStep onNext={next} />}
-          {step === 5 && <IntegrationsStep onNext={next} />}
+          {step === 5 && <ConnectStep onNext={next} />}
           {step === 6 && <ContactsStep onNext={next} />}
         </ScrollView>
       )}

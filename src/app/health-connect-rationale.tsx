@@ -1,67 +1,67 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as Linking from 'expo-linking';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Screen } from '@/components/ui/screen';
-import { SpaceCard, SpaceHeader, SpaceSection, SPACE_GUTTER } from '@/components/ui/space-kit';
+import { SpaceCard, SpaceHeader, SPACE_GUTTER } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { openHealthConnectManager } from '@/lib/health-connect';
 
-// Health Connect's Play Store requirement: an app that requests health permissions must state,
-// plainly and visibly, what it reads and why — this is that statement. Reachable normally from
-// Settings → Connected apps' "How Philoi uses Health Connect data" link.
+// Health Connect's permissions-rationale screen (CORE-1 §D.18, mock 26). Play requires an app that
+// reads health data to state, plainly, what it reads, why, and who sees it — and reviews THIS
+// screen as part of the Health Connect declaration.
 //
-// Health Connect can also launch an app directly into a rationale screen via the OS intent
-// action androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE (the manifest intent-filter for it is
-// already wired by react-native-health-connect's Expo config plugin, see app.config.ts) — fully
-// routing THAT specific OS-launch reason to this exact screen needs either a small native
-// MainActivity change or reading the launch intent's action name, which isn't verifiable without
-// a real Android build from this environment. What's real regardless: this screen exists, states
-// the actual rationale, and is one tap away from Connected apps — which is the substance Health
-// Connect's review is checking for.
+// How it's reached:
+//   · Health Connect's own "privacy policy" link in Philoi's permission sheet. The OS launches
+//     MainActivity with VIEW_PERMISSION_USAGE (Android 14+) or ACTION_SHOW_PERMISSIONS_RATIONALE
+//     (Android 13 / standalone HC) and no URL; plugins/withHealthConnectRationaleRoute.js gives
+//     that intent <scheme>://health-connect-rationale so the router lands here. Native — needs the
+//     DROID-1 build.
+//   · Settings → Integrations / Fitness trackers' "How Philoi uses Health Connect data" link.
 //
-// The copy is unchanged and complete — Play reviews the words; the space-purple pass only groups
-// them into labelled cards so "what we read" and "what we never do" can be found at a glance.
+// 🔴 THE COPY IS THE DATA SAFETY ANSWER. Keep it word-for-word in step with the Play Console's Data
+// safety form (DROID-1). If what Philoi reads changes, change both together.
+const PRIVACY_URL = 'https://philoi.app/privacy.html';
+
+const ROWS: { label: string; text: string }[] = [
+  { label: 'What:', text: 'steps, distance, active calories, workouts. Read only.' },
+  { label: 'Why:', text: 'to count them toward goals you set, and turn workouts into lock-ins.' },
+  {
+    label: 'Who sees it:',
+    text: 'you. Friends see a workout as a lock-in, never your health numbers. Never sold, never used for ads.',
+  },
+];
+
 export default function HealthConnectRationaleScreen() {
   return (
     // Top edge only: the global footer owns the bottom inset.
     <Screen padded={false} edges={['top']}>
-      <SpaceHeader title="Health Connect data use" />
+      <SpaceHeader title="Health Connect" />
 
       <ScrollView contentContainerStyle={styles.container}>
-        <SpaceCard tone="legend" style={styles.lead}>
-          <UiGlyph name="lock" size={16} color={Colors.legend} />
-          <Text style={[styles.body, styles.leadText]}>
-            Philoi reads step data from Health Connect only to verify progress on a challenge you&apos;ve chosen
-            to track automatically — like a group step goal.
+        <View style={styles.hero}>
+          <View style={styles.heroIcon}>
+            <UiGlyph name="lock" size={22} color={Colors.legend} />
+          </View>
+          <Text style={styles.title} accessibilityRole="header">
+            Why Philoi reads your health data
           </Text>
-        </SpaceCard>
-
-        <SpaceSection>What we read</SpaceSection>
-        <SpaceCard>
-          <Text style={styles.body}>What we read: your step count, only for the exact time window a challenge covers.</Text>
-        </SpaceCard>
-
-        <SpaceSection>What we never do</SpaceSection>
-        <SpaceCard>
-          <Text style={styles.body}>What we never do: read any other Health Connect data type, write anything back to Health Connect, or export your raw step history.</Text>
-        </SpaceCard>
-
-        <SpaceSection>What your campfire sees</SpaceSection>
-        <SpaceCard>
-          <Text style={styles.body}>
-            What your campfire sees: only the same running total everyone already sees for a manually-logged
-            challenge — e.g. &quot;8,200 / 10,000 steps.&quot; Nobody sees your Health Connect data itself.
-          </Text>
-        </SpaceCard>
-
-        <SpaceSection>Your control</SpaceSection>
-        <View style={styles.last}>
-          <SpaceCard>
-            <Text style={styles.body}>
-              You can disconnect at any time from Settings → Integrations, or manage Philoi&apos;s access directly
-              in Health Connect&apos;s own app settings. Logging progress manually always works, connected or not.
-            </Text>
-          </SpaceCard>
         </View>
+
+        <SpaceCard>
+          {ROWS.map((r, i) => (
+            <Text key={r.label} style={[styles.body, i > 0 && styles.gap]}>
+              <Text style={styles.bodyStrong}>{r.label}</Text> {r.text}
+            </Text>
+          ))}
+        </SpaceCard>
+
+        <Pressable onPress={() => void Linking.openURL(PRIVACY_URL)} accessibilityRole="link" style={styles.link}>
+          <Text style={styles.linkText}>Full privacy policy</Text>
+        </Pressable>
+        <Pressable onPress={() => openHealthConnectManager()} accessibilityRole="button" style={styles.manage}>
+          <Text style={styles.manageText}>Manage in Health Connect</Text>
+        </Pressable>
       </ScrollView>
     </Screen>
   );
@@ -72,22 +72,53 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE_GUTTER,
     paddingBottom: Spacing.five,
   },
-  lead: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+  hero: {
+    alignItems: 'center',
     gap: Spacing.twelve,
+    marginTop: Spacing.two,
+    marginBottom: Spacing.three,
   },
-  leadText: {
-    flex: 1,
+  heroIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(185,139,255,0.14)',
+  },
+  title: {
+    fontFamily: Fonts.black,
+    fontSize: 22,
+    lineHeight: 28,
     color: Colors.ink,
-  },
-  last: {
-    marginBottom: Spacing.two,
+    textAlign: 'center',
   },
   body: {
     fontFamily: Fonts.body,
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 14,
+    lineHeight: 21,
     color: Colors.spaceDim,
   },
+  bodyStrong: {
+    fontFamily: Fonts.bodyBold,
+    color: Colors.ink,
+  },
+  gap: { marginTop: Spacing.twelve },
+  link: { alignSelf: 'center', paddingVertical: Spacing.twelve, marginTop: Spacing.two },
+  linkText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 14,
+    color: Colors.legend,
+    textDecorationLine: 'underline',
+  },
+  manage: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.legend,
+    marginTop: Spacing.one,
+  },
+  manageText: { fontFamily: Fonts.bodyBold, fontSize: 14, color: Colors.ink },
 });

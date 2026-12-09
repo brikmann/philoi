@@ -182,3 +182,21 @@ export function hasStepsPermission(): Promise<boolean> {
 export function hasSleepPermission(): Promise<boolean> {
   return hasReadPermission(SLEEP_SESSION);
 }
+
+/** Opens Health Connect's own page for Philoi's access ("Manage in Health Connect", mock 26), where
+ * the user can see and revoke each permission. Falls back to Health Connect's main settings on an
+ * install too old for the per-app page. Returns false where Health Connect isn't usable. */
+export function openHealthConnectManager(): boolean {
+  if (!isHealthConnectSupported()) return false;
+  try {
+    healthConnect().openHealthConnectDataManagement();
+    return true;
+  } catch {
+    try {
+      healthConnect().openHealthConnectSettings();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}

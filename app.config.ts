@@ -338,6 +338,11 @@ const config: ExpoConfig = {
     // so connecting reports "that source isn't available right now" even though HC is present. The
     // library's bundled plugin only adds the older ACTION_SHOW_PERMISSIONS_RATIONALE filter.
     './plugins/withHealthConnectPermissionUsage',
+    // Gives both rationale launches above (VIEW_PERMISSION_USAGE / SHOW_PERMISSIONS_RATIONALE) the
+    // deep link <scheme>://health-connect-rationale, so Health Connect's "privacy policy" tap opens
+    // the rationale screen instead of Home (Play's Health Connect declaration, CORE-1 §D.18).
+    // Test: node plugins/withHealthConnectRationaleRoute.test.js
+    './plugins/withHealthConnectRationaleRoute',
     [
       'expo-notifications',
       {

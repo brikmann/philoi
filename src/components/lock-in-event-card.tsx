@@ -133,10 +133,17 @@ export function LockInEventCard({ item, onReactionChanged, onPress, hideReaction
       </View>
 
       <View style={styles.textCol}>
+        {/* CORE-1 §D.17 (mock 24): an auto lock-in says where it came from. A Strava one also says
+            who can see it — its details are the owner's alone (§B). */}
         {isStrava && (
           <View style={styles.syncedBadgeRow}>
             <RNImage source={STRAVA_BADGE} style={styles.stravaBadge} resizeMode="contain" />
-            <Text style={styles.syncedBadgeText}>Activity · Strava</Text>
+            <Text style={styles.syncedBadgeText}>Auto from Strava{isOwnPost ? ' · Only you' : ''}</Text>
+          </View>
+        )}
+        {isSynced && !isStrava && (
+          <View style={styles.syncedBadgeRow}>
+            <Text style={styles.syncedBadgeText}>Auto from {item.source === 'healthkit' ? 'Apple Health' : 'Health Connect'}</Text>
           </View>
         )}
         <Text style={styles.title} numberOfLines={1}>

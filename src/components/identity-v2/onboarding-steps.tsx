@@ -3,16 +3,12 @@ import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { MatchingSwitch } from '@/components/discover/matching-opt-in';
 import { PatronPicker } from '@/components/patron/patron-picker';
 import { Icon } from '@/components/ui/icon';
-import { FITNESS_SYNC_ENABLED } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
-import { useFitnessConnection } from '@/hooks/use-fitness-connection';
-import { useSpotifyConnection } from '@/hooks/use-spotify-connection';
-import { useStravaConnection } from '@/hooks/use-strava-connection';
 import { fetchUniversities } from '@/lib/api/groups';
 import {
   fetchInterestVocab,
@@ -27,8 +23,6 @@ import { fetchMyMatchSettings, setMyMatchSettings } from '@/lib/api/matchmaking'
 import { setMyPatron, type Patron } from '@/lib/api/patrons';
 import { campfireUrl } from '@/lib/api/rooms';
 import { useAuth } from '@/lib/auth/auth-context';
-import { getErrorMessage } from '@/lib/errors';
-import { isStravaSupported } from '@/lib/strava';
 import { supabase } from '@/lib/supabase';
 import { findCachedUniversity, resolveUniversityDomain } from '@/lib/universities';
 
@@ -417,118 +411,6 @@ export function InterestsStep({ onNext }: StepProps) {
   );
 }
 
-// ────────────────────────────────────── 5 · INTEGRATIONS ──────────────────────────────────────
-
-function IntegrationRow({
-  icon,
-  tint,
-  name,
-  blurb,
-  state,
-  onConnect,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  tint: string;
-  name: string;
-  blurb: string;
-  state: 'connected' | 'idle' | 'busy' | 'soon' | 'unavailable';
-  onConnect?: () => void;
-}) {
-  const action =
-    state === 'connected' ? 'Connected' : state === 'soon' ? 'Soon' : state === 'unavailable' ? 'Unavailable' : 'Connect';
-  const tappable = state === 'idle' && Boolean(onConnect);
-  return (
-    <View style={[os.card, styles.intRow]}>
-      <View style={[styles.intIcon, { backgroundColor: `${tint}22`, borderColor: `${tint}66` }]}>
-        <Ionicons name={icon} size={18} color={tint} />
-      </View>
-      <View style={styles.flex}>
-        <Text style={styles.intName}>{name}</Text>
-        <Text style={styles.intBlurb}>{blurb}</Text>
-      </View>
-      {state === 'busy' ? (
-        <ActivityIndicator color={V2.ember} />
-      ) : (
-        <Pressable
-          onPress={onConnect}
-          disabled={!tappable}
-          accessibilityRole="button"
-          accessibilityLabel={`${action} ${name}`}
-          style={[styles.intBtn, state === 'connected' && styles.intBtnOn, !tappable && state !== 'connected' && styles.intBtnOff]}>
-          {state === 'connected' ? <Ionicons name="checkmark" size={13} color={V2.onEmber} /> : null}
-          <Text style={[styles.intBtnText, state === 'connected' && styles.intBtnTextOn]}>{action}</Text>
-        </Pressable>
-      )}
-    </View>
-  );
-}
-
-export function IntegrationsStep({ onNext }: StepProps) {
-  const strava = useStravaConnection();
-  const spotify = useSpotifyConnection();
-  const fitness = useFitnessConnection();
-  const [busy, setBusy] = useState<'strava' | 'spotify' | 'health' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const healthName = Platform.OS === 'ios' ? 'Apple Health' : 'Health Connect';
-  const healthSupported = FITNESS_SYNC_ENABLED && (Platform.OS === 'ios' || Platform.OS === 'android');
-
-  async function run(which: 'strava' | 'spotify' | 'health', fn: () => Promise<boolean>) {
-    setBusy(which);
-    setError(null);
-    try {
-      await fn();
-    } catch (e) {
-      setError(getErrorMessage(e, 'Could not connect — you can try again from Settings.'));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  return (
-    <>
-      <StepHeading
-        kicker="OPTIONAL"
-        title="Bring your stuff"
-        sub="Connect what you already use. All opt-in, disconnect anytime, nothing posts without you."
-      />
-      <View style={styles.intList}>
-        <IntegrationRow
-          icon="bicycle"
-          tint="#fc4c02"
-          name="Strava"
-          blurb="Runs and rides auto-log to your Board and Log."
-          state={
-            !isStravaSupported() ? 'unavailable' : busy === 'strava' || strava.loading ? 'busy' : strava.connected ? 'connected' : 'idle'
-          }
-          onConnect={() => void run('strava', strava.connect)}
-        />
-        {/* The row exists only in builds that carry SPOTIFY_CLIENT_ID (src/lib/spotify.ts). */}
-        {spotify.supported ? (
-          <IntegrationRow
-            icon="musical-notes"
-            tint="#1db954"
-            name="Spotify"
-            blurb="A listening-now chip and your lock-in anthem."
-            state={busy === 'spotify' || spotify.loading ? 'busy' : spotify.connected ? 'connected' : 'idle'}
-            onConnect={() => void run('spotify', spotify.connect)}
-          />
-        ) : null}
-        <IntegrationRow
-          icon="heart"
-          tint="#ff5fa2"
-          name={healthName}
-          blurb="Steps and workouts, straight from your phone."
-          state={!healthSupported ? 'unavailable' : busy === 'health' ? 'busy' : fitness.connected ? 'connected' : 'idle'}
-          onConnect={() => void run('health', fitness.connect)}
-        />
-      </View>
-      {error ? <Text style={os.error}>{error}</Text> : null}
-      <EmberCta label="Continue" onPress={onNext} disabled={busy !== null} style={styles.cta} />
-      <GhostButton label="Skip for now" onPress={onNext} disabled={busy !== null} />
-    </>
-  );
-}
-
 // ──────────────────────────────────────── 6 · CONTACTS ────────────────────────────────────────
 
 // expo-contacts isn't in this binary (see app/invite.tsx), so "find friends" is the invite link —
@@ -637,25 +519,6 @@ const styles = StyleSheet.create({
   chipMore: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: V2.line, borderStyle: 'dashed' },
   chipMoreText: { fontFamily: Fonts.bodySemiBold, fontSize: 13, color: V2.dim },
   matchWrap: { marginTop: 20 },
-  intList: { marginTop: 14, gap: 10 },
-  intRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  intIcon: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  intName: { fontFamily: Fonts.bodyBold, fontSize: 14.5, color: V2.ink },
-  intBlurb: { fontFamily: Fonts.body, fontSize: 11.5, lineHeight: 15.5, color: V2.dim, marginTop: 2 },
-  intBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: V2.ember,
-  },
-  intBtnOn: { backgroundColor: V2.ember2, borderColor: V2.ember2 },
-  intBtnOff: { borderColor: V2.line },
-  intBtnText: { fontFamily: Fonts.bodyBold, fontSize: 12, color: V2.ink },
-  intBtnTextOn: { color: V2.onEmber },
   inviteCard: { alignItems: 'center', gap: 6, marginTop: 16, paddingVertical: 20 },
   inviteLabel: { fontFamily: Fonts.black, fontSize: 10.5, letterSpacing: 1, color: V2.dim, marginTop: 6 },
   inviteLink: { fontFamily: Fonts.bodyBold, fontSize: 17, color: V2.ember2 },
