@@ -14,6 +14,7 @@ import { supabase } from '@/lib/supabase';
 import type { AgoraItem } from '@/types/database';
 
 import { V2, V2_CATEGORY, V2_CATEGORY_LABEL, V2_EMBER_GRADIENT, V2_LABEL } from '../tokens';
+import { UsualBusyStrip } from './usual-busy-strip';
 
 // THE PLACE SHEET (FIX-E). Tap a pin or a live-places row → this. Top to bottom: category, the big
 // live count, Friends here, what they're doing, recent posts tagged here, then the two full-width
@@ -160,6 +161,9 @@ export function PlaceSheet({
               </View>
             ) : null}
           </View>
+
+          {/* usually busy (CORE-1 §C, mock 10) — renders nothing until the place has 8 weeks of data */}
+          <UsualBusyStrip placeId={place.place_id} tint={tint} />
 
           {/* friends here */}
           <Text style={[V2_LABEL, styles.section]}>Friends here</Text>

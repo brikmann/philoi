@@ -1,4 +1,3 @@
-import { useRouter } from 'expo-router';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { onboardingStyles as os, SectionLabel } from '@/components/identity-v2/onboarding-kit';
@@ -8,13 +7,13 @@ import { Fonts } from '@/constants/theme';
 import type { MyClub } from '@/lib/api/clubs';
 import { useClubMode } from '@/lib/club/club-mode';
 
-import { CLUB, ClubCta, ClubLogo, ClubStatusChip } from './club-kit';
+import { ClubEventsPanel } from './club-events-panel';
+import { CLUB, ClubLogo, ClubStatusChip } from './club-kit';
 
-// CLUB MODE HOME (EVENTS_AND_CLUBS §2): the club's events and reach, never a personal feed. Events
-// arrive with S2 prompt 03 (club_events + the Broadcast composer); this is the shell they land in.
+// CLUB MODE HOME (EVENTS_AND_CLUBS §2): the club's events and reach, never a personal feed. Events +
+// their rounded reach come from 0318 (ClubEventsPanel); the composer is /club/broadcast.
 
 export function ClubHome({ club }: { club: MyClub }) {
-  const router = useRouter();
   const { exitClubMode } = useClubMode();
 
   return (
@@ -41,16 +40,7 @@ export function ClubHome({ club }: { club: MyClub }) {
         <StatusCard club={club} />
 
         <SectionLabel>Events</SectionLabel>
-        <View style={[os.card, styles.empty]}>
-          <Icon name="megaphone" size={22} color={CLUB.accent} />
-          <Text style={styles.emptyTitle}>No events yet</Text>
-          <Text style={[os.note, styles.center]}>
-            {club.status === 'verified'
-              ? 'Broadcast an event and it lights up its place on the campus map.'
-              : 'Draft your first event now. It goes out to campus once the club is confirmed.'}
-          </Text>
-          <ClubCta label="Broadcast an event" onPress={() => router.push('/club/broadcast' as never)} style={styles.emptyCta} />
-        </View>
+        <ClubEventsPanel club={club} />
 
         <SectionLabel>Reach</SectionLabel>
         <View style={[os.card, styles.reach]}>
@@ -118,10 +108,6 @@ const styles = StyleSheet.create({
   status: { marginTop: 16, borderColor: CLUB.line, backgroundColor: CLUB.soft },
   statusRevoked: { borderColor: 'rgba(255,107,107,0.4)', backgroundColor: 'rgba(255,107,107,0.08)' },
   statusTitle: { fontFamily: Fonts.bodyBold, fontSize: 14.5, color: V2.ink, marginBottom: 4 },
-  empty: { alignItems: 'center', gap: 6, paddingVertical: 22 },
-  emptyTitle: { fontFamily: Fonts.bodyBold, fontSize: 16, color: V2.ink },
-  center: { textAlign: 'center' },
-  emptyCta: { alignSelf: 'stretch', marginTop: 12 },
   reach: { flexDirection: 'row', alignItems: 'center' },
   stat: { flex: 1, alignItems: 'center', gap: 2 },
   statValue: { fontFamily: Fonts.black, fontSize: 18, color: V2.ink },

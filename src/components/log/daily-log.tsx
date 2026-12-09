@@ -5,6 +5,7 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Tex
 import { AgoraCommentsSheet } from '@/components/agora/agora-comments-sheet';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
 import { AfterglowSection } from '@/components/log/afterglow-section';
+import { ClubEventsStrip } from '@/components/log/club-events-strip';
 import { logKindOf, LogPostCard, StudyMoment } from '@/components/log/log-post-card';
 import { StoryRail } from '@/components/log/story-rail';
 import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
@@ -155,6 +156,7 @@ export function DailyLog() {
           <View>
             <StoryRail items={items ?? []} liveFriendIds={liveFriendIds} />
             <AfterglowSection items={items ?? []} />
+            <ClubEventsStrip />
             {items && items.length > 0 && usedScope !== 'friends' ? (
               <Text style={styles.fallback}>
                 {usedScope === 'all' ? 'Nothing from friends yet, so here’s your campfires.' : 'Nothing from friends yet, so here’s campus.'}

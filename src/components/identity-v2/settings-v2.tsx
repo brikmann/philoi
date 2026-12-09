@@ -6,6 +6,7 @@ import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DevTools } from '@/components/dev-tools';
+import { FacultyAndVenuePrivacyRows } from '@/components/faculty/privacy-targeting-rows';
 import { CONTACT_EMAIL, FeedbackSheet } from '@/components/feedback-sheet';
 import { TextInput } from '@/components/ui/text-input';
 import { Toggle } from '@/components/ui/toggle';
@@ -471,6 +472,8 @@ export function SettingsV2() {
               If on, friends see: your term grid, total hours, study vs training split and your best focus time. Never
               shared: where you lock in, anything synced from Strava, health data, your calendar, or today’s live activity.
             </Text>
+            {/* CORE-1 §C (mock 12): faculty targeting, the dark venue-insights switch, Download your data. */}
+            <FacultyAndVenuePrivacyRows />
           </View>
 
           {/* ② YOUR STUFF — Archive first. */}

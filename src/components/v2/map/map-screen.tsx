@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { VenueInsightsAsk } from '@/components/faculty/venue-insights-ask';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { PlacePicker, placeLiveLabel } from '@/components/v2/composer-blocks';
 import { useCampusVerified } from '@/hooks/use-campus-verified';
@@ -523,6 +524,10 @@ export function MapScreenV2() {
           setCard({ friend: f, nearby: here });
         }}
       />
+
+      {/* CORE-1 §C mock 13: the once-only venue-insights ask, right after location is allowed. Dark
+          (renders nothing) while VENUE_INSIGHTS_ENABLED is false. */}
+      <VenueInsightsAsk userId={userId} locationGranted={focused && location.status === 'granted'} />
 
       <FriendQuickCard
         friend={card?.friend ?? null}

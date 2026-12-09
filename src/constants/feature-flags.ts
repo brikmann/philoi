@@ -138,3 +138,10 @@ export const ECONOMY_V2_ENABLED: boolean = UI_V2 || process.env.EXPO_PUBLIC_ECON
 // S2 Clubs / Events (EVENTS_AND_CLUBS.md). Off = the welcome's Club pill shows the "opening soon"
 // card and nothing else of club mode is reachable. Build-time, like UI_V2.
 export const CLUBS_ENABLED: boolean = UI_V2 && process.env.EXPO_PUBLIC_CLUBS === '1';
+
+// Venue Insights (CORE-1 §C, VENUE_INSIGHTS.md; CORE_MOCKS 12–13): the "Help places know when it's
+// busy" switch in Settings → Privacy and the once-only ask after location is allowed. Both are built
+// and ship DARK: with this false neither is rendered anywhere, and profiles.venue_insights_opt_in
+// stays false for everyone (0317's default). Flip it only once Noah confirms the new privacy policy
+// is live. Nothing in the app sells or exports venue data either way (blocked on VENUE_INSIGHTS §1).
+export const VENUE_INSIGHTS_ENABLED = false;
