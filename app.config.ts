@@ -40,7 +40,7 @@ const config: ExpoConfig = {
   name: 'Philoi',
   slug: 'philoi-app',
   owner: 'philoi',
-  version: '1.0.2',
+  version: '2.0.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'philoi',
