@@ -3092,6 +3092,12 @@ export type Database = {
       my_clubs: { Args: Record<string, never>; Returns: import('@/lib/api/clubs').MyClub[] };
       club_invite_exec: { Args: { p_club_id: string; p_email: string }; Returns: undefined };
       club_revoke_invite: { Args: { p_invite_id: string }; Returns: undefined };
+      // Club events, student side (0318). Row shape lives in src/lib/api/events.ts.
+      club_events_upcoming: { Args: { p_from?: string; p_to?: string }; Returns: import('@/lib/api/events').ClubEvent[] };
+      club_event_set_going: { Args: { p_event_id: string; p_going: boolean }; Returns: number };
+      club_event_seen: { Args: { p_event_id: string; p_kind?: string }; Returns: undefined };
+      // Google Calendar write scope present on the caller's grant (0320).
+      my_google_calendar_can_write: { Args: Record<string, never>; Returns: boolean };
       my_club_invites: { Args: Record<string, never>; Returns: import('@/lib/api/clubs').ClubInvite[] };
       club_accept_invite: { Args: { p_invite_id: string }; Returns: string };
       club_leave: { Args: { p_club_id: string }; Returns: undefined };

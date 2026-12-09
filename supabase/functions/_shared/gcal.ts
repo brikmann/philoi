@@ -52,8 +52,20 @@ export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.e
  */
 export const GOOGLE_IDENTITY_SCOPES = ['openid', 'email'] as const;
 
+/**
+ * The WRITE scope (CORE-1 §A "one-tap join"). `calendar.app.created` lets Philoi make secondary
+ * calendars and manage events ONLY in calendars it created — here, the member's own "Philoi"
+ * calendar. It cannot read, change or delete anything in any other calendar. Asked for alongside
+ * the read scope in one consent; a member may untick it and keep read-only, in which case joins
+ * fall back to the .ics / template hand-off (event-ics). See _shared/gcal-write.ts.
+ *
+ * ⚠️ Sensitive scope: it has to be on the OAuth consent screen in the SAME Google verification
+ * submission as calendar.events.readonly.
+ */
+export const GOOGLE_CALENDAR_WRITE_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created';
+
 /** Exactly what the authorize URL asks for, in one place, so client and server cannot drift. */
-export const GOOGLE_OAUTH_SCOPES = [...GOOGLE_IDENTITY_SCOPES, GOOGLE_CALENDAR_SCOPE] as const;
+export const GOOGLE_OAUTH_SCOPES = [...GOOGLE_IDENTITY_SCOPES, GOOGLE_CALENDAR_SCOPE, GOOGLE_CALENDAR_WRITE_SCOPE] as const;
 
 /**
  * Every scope that is ENOUGH to read events, not just the one we ask for.
@@ -81,6 +93,18 @@ export function grantCoversCalendar(grantedScopes: string | null | undefined): b
   if (!grantedScopes) return false;
   const granted = new Set(grantedScopes.split(/\s+/).filter(Boolean));
   return SUFFICIENT_CALENDAR_SCOPES.some((scope) => granted.has(scope));
+}
+
+/** Scopes that can create the "Philoi" calendar and write events into it. The full `calendar`
+ * scope can too, but Philoi never asks for it — it is listed only so an existing wider grant is
+ * not treated as unable. */
+const SUFFICIENT_WRITE_SCOPES: readonly string[] = [GOOGLE_CALENDAR_WRITE_SCOPE, 'https://www.googleapis.com/auth/calendar'];
+
+/** Whether a granted scope string lets Philoi add joined events to its own calendar. Fails closed. */
+export function grantCoversCalendarWrite(grantedScopes: string | null | undefined): boolean {
+  if (!grantedScopes) return false;
+  const granted = new Set(grantedScopes.split(/\s+/).filter(Boolean));
+  return SUFFICIENT_WRITE_SCOPES.some((scope) => granted.has(scope));
 }
 
 /** Default lookahead. The spec asks for "next 2-4 weeks" — three weeks covers a midterm block
@@ -244,11 +268,11 @@ async function loadWindow(
 
 // ── Google API ──────────────────────────────────────────────────────────────────────────────
 
-class GoogleGrantRevokedError extends Error {}
+export class GoogleGrantRevokedError extends Error {}
 
 /** Access tokens are minted per fetch and never stored — one less secret at rest, and Google's
  * refresh endpoint is the cheapest call in this whole path. */
-async function refreshAccessToken(refreshToken: string): Promise<string> {
+export async function refreshAccessToken(refreshToken: string): Promise<string> {
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

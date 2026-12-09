@@ -6,8 +6,8 @@ import * as WebBrowser from 'expo-web-browser';
 import { GOOGLE_CALENDAR_ENABLED } from '@/constants/feature-flags';
 import { supabase } from '@/lib/supabase';
 
-// Google Calendar, read-only (GCAL_INTEGRATION_SPEC.md) — the school administrative layer the AI
-// coach reasons over. Same shape as Strava and Whoop: an expo-auth-session authorization-code
+// Google Calendar (GCAL_INTEGRATION_SPEC.md) — read for the AI coach and CORE-1 "what fits", plus a
+// narrow write into Philoi's own "Philoi" calendar for events the member joins (CORE-1 §A.4). Same shape as Strava and Whoop: an expo-auth-session authorization-code
 // flow in the system browser, and the code goes STRAIGHT to an Edge Function that holds the client
 // secret. This app never sees a Google access or refresh token, and never reads an event: the
 // calendar is fetched server-side at AI-message time (supabase/functions/_shared/gcal.ts).
@@ -32,17 +32,25 @@ import { supabase } from '@/lib/supabase';
 WebBrowser.maybeCompleteAuthSession();
 
 /**
- * Read-only, and the narrowest scope Google offers that returns event titles: Philoi can never
- * add, move or delete anything, which is exactly what the consent dialog promises.
+ * READ: the narrowest scope Google offers that returns event titles (the coach, and "what fits").
+ *
+ * WRITE (CORE-1 §A.4): `calendar.app.created` — Philoi may create its own secondary "Philoi"
+ * calendar and manage events ONLY in calendars it created. It can never add, move or delete
+ * anything in the member's other calendars, which is what the consent dialog promises. Both are
+ * asked for in one consent; Google lets the member untick the write one, and then joins fall back
+ * to the .ics / template hand-off (src/lib/api/events.ts). A member who connected before this
+ * scope existed gets it by reconnecting (Settings → Google Calendar → "Add events I join").
  *
  * `openid`/`email` ride along so the server can record WHICH Google account was chosen — see the
  * header. They are non-sensitive and add nothing to Google's verification burden.
  *
- * ⚠️ Must stay in step with GOOGLE_CALENDAR_SCOPE in supabase/functions/_shared/gcal.ts, which
- * verifies what Google actually granted before storing anything.
+ * ⚠️ Must stay in step with GOOGLE_CALENDAR_SCOPE / GOOGLE_CALENDAR_WRITE_SCOPE in
+ * supabase/functions/_shared/gcal.ts, which verifies what Google actually granted before storing
+ * anything. Both are sensitive scopes and must be in the same Google verification submission.
  */
 export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.readonly';
-const OAUTH_SCOPES = ['openid', 'email', GOOGLE_CALENDAR_SCOPE];
+export const GOOGLE_CALENDAR_WRITE_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created';
+const OAUTH_SCOPES = ['openid', 'email', GOOGLE_CALENDAR_SCOPE, GOOGLE_CALENDAR_WRITE_SCOPE];
 
 const GOOGLE_WEB_CLIENT_ID: string | null = Constants.expoConfig?.extra?.googleWebClientId ?? null;
 const SUPABASE_URL: string | null = Constants.expoConfig?.extra?.supabaseUrl ?? null;
@@ -144,7 +152,8 @@ export type ConnectResult =
   | { status: 'connected'; accountEmail: string | null };
 
 /**
- * Runs the Google account chooser + consent screen for read-only calendar access and hands the
+ * Runs the Google account chooser + consent screen for calendar access (read, plus write to Philoi's
+ * own calendar only) and hands the
  * resulting one-time code to the server.
  *
  * Also the "Switch account" path: `prompt=select_account` means this always offers the chooser, so
@@ -344,6 +353,14 @@ export type GoogleCalendarStatus = {
   accountEmail: string | null;
   linkedAt: string | null;
 };
+
+/** Whether the connected grant includes the write scope (0320). False when not connected, when the
+ * member unticked it on Google's screen, or when the RPC isn't deployed yet. */
+export async function canWriteGoogleCalendar(): Promise<boolean> {
+  const { data, error } = await supabase.rpc('my_google_calendar_can_write');
+  if (error) return false;
+  return data === true;
+}
 
 export async function getGoogleCalendarStatus(): Promise<GoogleCalendarStatus> {
   const { data, error } = await supabase.rpc('get_my_google_calendar_status');

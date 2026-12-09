@@ -616,6 +616,11 @@ function RootNavigator() {
             reached the same way. */}
         <Stack.Screen name="focus-nudge" options={{ title: 'Focus Nudge' }} />
         <Stack.Screen name="connected-apps" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        {/* CORE-1 §A: Google Calendar detail (mock 18), Events this week (15), event detail (16–17,
+            also the 'club_event_moved' push target). */}
+        <Stack.Screen name="google-calendar" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="events" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="event/[id]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="fitness-trackers" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="campus" options={{ title: 'Campus' }} />
         <Stack.Screen name="health-connect-rationale" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />

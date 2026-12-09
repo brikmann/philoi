@@ -9,6 +9,7 @@ import { useGoogleCalendarConnection } from '@/hooks/use-google-calendar-connect
 import { useSpotifyConnection } from '@/hooks/use-spotify-connection';
 import { useStravaConnection } from '@/hooks/use-strava-connection';
 import { createChallenge, findDuplicateActiveGoal } from '@/lib/api/challenges';
+import { type ClubEventWithFit, eventEnd, eventPlace, fetchEventsWithFit, fitTag, formatRange } from '@/lib/api/events';
 import { syncChallengeFromDevice } from '@/lib/api/fitness-challenge-sync';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getAddJoinedEvents, setAddJoinedEvents } from '@/lib/calendar-prefs';
@@ -30,9 +31,10 @@ import { V2 } from './tokens';
 // skip." with Retry, and Skip for now always leaves.
 //
 // ⚠️ DROID-1 scope notes, so nobody reads more into this than is here:
-//   · Calendar (22) shows the "no events yet" state until CORE-1 §A's events_fit_for_me and the
-//     club_events table (0318, blocked on 0314) are live. The "Add events I join" switch is stored
-//     on the device (lib/calendar-prefs) — the write scope it controls is §A.
+//   · Calendar (22) lists this week's events that fit, from CORE-1 §A's events_fit_for_me (falls
+//     back to the "no events yet" state when there are none, or the function isn't deployed). The
+//     "Add events I join" switch is stored on the device (lib/calendar-prefs); the write path it
+//     controls is src/lib/api/events.ts → event-calendar.
 //   · Health (21) reads today's steps and the 7-day average only. Philoi doesn't read workouts from
 //     Health Connect / Apple Health yet, so the mock's "N workouts this week" line is left out
 //     rather than shown as a made-up 0.
@@ -386,8 +388,23 @@ function HealthConnected({ onNext, onGoal }: { onNext: () => void; onGoal: (targ
 
 function CalendarConnected({ onNext }: { onNext: () => void }) {
   const [addJoined, setAddJoined] = useState(true);
+  // null = loading. This week's events that fit (fits or tight) from events_fit_for_me (CORE-1 §A.1).
+  const [fitting, setFitting] = useState<ClubEventWithFit[] | null>(null);
   useEffect(() => {
-    getAddJoinedEvents().then(setAddJoined);
+    let live = true;
+    getAddJoinedEvents().then((v) => {
+      if (live) setAddJoined(v);
+    });
+    fetchEventsWithFit({ includeFit: true })
+      .then((r) => {
+        if (live) setFitting(r.events.filter((e) => e.fit && e.fit.fit !== 'clash').slice(0, 5));
+      })
+      .catch(() => {
+        if (live) setFitting([]);
+      });
+    return () => {
+      live = false;
+    };
   }, []);
   const toggle = (v: boolean) => {
     setAddJoined(v);
@@ -395,12 +412,45 @@ function CalendarConnected({ onNext }: { onNext: () => void }) {
   };
   return (
     <>
-      <StepHeading kicker="CALENDAR CONNECTED" title="Events that fit your week" />
-      {/* events_fit_for_me (CORE-1 §A) isn't in this build — the honest state until it is. */}
-      <View style={[os.card, styles.panel]}>
-        <Icon name="calendar" size={18} color="#4f9bff" />
-        <Text style={styles.panelText}>We&apos;ll show you what fits as clubs post events.</Text>
-      </View>
+      <StepHeading
+        kicker="CALENDAR CONNECTED"
+        title={
+          fitting && fitting.length > 0
+            ? `${fitting.length} club event${fitting.length === 1 ? '' : 's'} fit${fitting.length === 1 ? 's' : ''} your week`
+            : 'Events that fit your week'
+        }
+      />
+      {fitting === null ? (
+        <ActivityIndicator color={V2.ember} style={styles.loader} />
+      ) : fitting.length === 0 ? (
+        <View style={[os.card, styles.panel]}>
+          <Icon name="calendar" size={18} color="#4f9bff" />
+          <Text style={styles.panelText}>We&apos;ll show you what fits as clubs post events.</Text>
+        </View>
+      ) : (
+        <View style={styles.list}>
+          {fitting.map((e) => {
+            const start = new Date(e.starts_at);
+            const place = eventPlace(e);
+            return (
+              <View key={e.id} style={os.card}>
+                <Text style={styles.rowName} numberOfLines={1}>
+                  {e.title}
+                </Text>
+                <Text style={styles.rowBlurb} numberOfLines={1}>
+                  {e.club_name} · {start.toLocaleDateString(undefined, { weekday: 'short' })} {formatRange(start, e.ends_at ? eventEnd(e) : null)}
+                </Text>
+                {place ? (
+                  <Text style={styles.rowBlurb} numberOfLines={1}>
+                    {place}
+                  </Text>
+                ) : null}
+                {e.fit ? <Text style={[styles.fitTag, { color: e.fit.fit === 'fits' ? '#5ee0a0' : V2.gold }]}>{fitTag(e.fit)}</Text> : null}
+              </View>
+            );
+          })}
+        </View>
+      )}
       <View style={[os.card, styles.switchRow]}>
         <View style={styles.flex}>
           <Text style={styles.rowName}>Add events I join to my calendar</Text>
@@ -501,6 +551,7 @@ const styles = StyleSheet.create({
   panelText: { fontFamily: Fonts.body, fontSize: 13, color: V2.dim, textAlign: 'center' },
   actRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   tag: { fontFamily: Fonts.bodyBold, fontSize: 11, color: V2.ember2 },
+  fitTag: { fontFamily: Fonts.bodySemiBold, fontSize: 12, marginTop: 6 },
   note: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 10 },
   poweredBy: { width: 130, height: 16, alignSelf: 'center', marginTop: 16 },
   big: { fontFamily: Fonts.black, fontSize: 40, color: V2.ink },

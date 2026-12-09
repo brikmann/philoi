@@ -24,7 +24,7 @@ const STRAVA_POWERED_BY = require('../../assets/strava/powered-by/api_logo_pwrdB
 // analytics and cosmetics). Each row shows its status and opens its own detail screen, which owns the
 // connect / disconnect flow and its consent copy:
 //
-//   Google Calendar          → /settings/google-calendar (read "what fits" + write "add events I join")
+//   Google Calendar          → /google-calendar (read "what fits" + write "add events I join")
 //   Strava, Apple Health /
 //   Health Connect           → /fitness-trackers (the shared tracker screen: connect, last sync, disconnect)
 //   Spotify                  → /settings/spotify
@@ -98,7 +98,7 @@ function GoogleCalendarRow() {
       connected={supported && connected}
       connectedDetail={accountEmail}
       loading={loading}
-      href={'/settings/google-calendar' as Href}
+      href={'/google-calendar' as Href}
     />
   );
 }

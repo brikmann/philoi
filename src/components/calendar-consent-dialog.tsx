@@ -22,19 +22,21 @@ import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 // though — centred, dimmed, interrupting — so the two read as the same family.
 //
 // ⚠️ THE COPY IS THE CONTRACT. Every line below is a claim the backend actually honours: the
-// requested scope is calendar.events.readonly and nothing wider; the coach reads a ~3-week forward
-// window at the moment it writes and stores no events; nothing reads those tables except that
-// member's own prompt assembly; and Disconnect calls Google's revoke endpoint before deleting the
-// row. If any of that ever stops being true, this text has to change with it — do not leave a
-// promise on screen that the server no longer keeps.
+// requested scopes are calendar.events.readonly plus calendar.app.created (CORE-1 §A.4 — Philoi can
+// write ONLY to the secondary "Philoi" calendar it creates, and only events the member joins); the
+// coach and "what fits" read a ~3-week forward window on request and keep it only in a 10-minute
+// cache (0105) — no events table; nothing reads it except that member's own requests; and
+// Disconnect calls Google's revoke endpoint before deleting the row. If any of that ever stops being
+// true, this text has to change with it — do not leave a promise on screen that the server no
+// longer keeps.
 
 const LEAD =
-  'So Philoi can see your deadlines and free time and coach you around them — the exam on Friday, the two hours you’re free this afternoon.';
+  'So Philoi can see your deadlines and free time, show which club events fit your week, and add the ones you join.';
 
 const PROMISES = [
-  'Read-only. Philoi can never add, move or delete anything.',
-  'Only the next few weeks, read when your coach writes to you — never stored.',
-  'Never shared with anyone. Not your campfire, not other members.',
+  'Reads only the next few weeks, when your coach or Events asks — never kept beyond a few minutes.',
+  'Writes only to a separate “Philoi” calendar, and only events you join. Never touches your other calendars.',
+  'Never shared with anyone. Not clubs, not your campfire, not other members.',
 ];
 
 const FOOTER = 'You can disconnect any time, and that revokes Philoi’s access at Google too.';

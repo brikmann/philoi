@@ -59,6 +59,20 @@ verify_jwt = true
 [functions.apple-revoke]
 verify_jwt = true
 
+# The .ics hand-off for club events (CORE-1 §A.5). iOS opens the GET in a browser, which carries no
+# Authorization header, so the gateway must let it through. Not public: the GET only answers a link
+# carrying an unexpired HMAC that the POST half mints after checking the caller's own JWT and that
+# the event is visible to them (see the function header).
+[functions.event-ics]
+verify_jwt = false
+
+# CORE-1 §A: what fits + one-tap join. Called by the signed-in app with the member's JWT only.
+[functions.events-fit-for-me]
+verify_jwt = true
+
+[functions.event-calendar]
+verify_jwt = true
+
 # NOTE: strava-webhook has the same requirement (Strava sends no JWT either) and is presumably
 # already deployed with the flag. It is deliberately NOT listed here — adding it would change how
 # an existing, working function redeploys, and that is a separate change to verify on its own.
