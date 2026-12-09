@@ -152,7 +152,7 @@ async function hydrateFeedRows(rows: FeedCheckIn[]): Promise<FeedCheckIn[]> {
  * obvious guess and it is wrong, and someone will guess it again. Two policies meet here:
  *
  *   messages   → `is_group_member(group_id) and not is_blocked_either_way(user_id)`
- *   check_ins  → `user_id = auth.uid() or is_circle_mate_of(user_id) or is_admin()`
+ *   check_ins  → `user_id = auth.uid() or ((is_circle_mate_of(user_id) or is_admin()) and source <> 'strava')`
  *
  * and `is_circle_mate_of` is a shared-`group_members` existence check. So ANY viewer who can see
  * the message is, by construction, in that group — and therefore a circle-mate of whoever posted
@@ -160,6 +160,11 @@ async function hydrateFeedRows(rows: FeedCheckIn[]): Promise<FeedCheckIn[]> {
  * referent. (Checked against prod: every shared lock-in, crossed with every member of its
  * campfire, reads back.) Widening the policy or adding a membership-scoped RPC here would grant
  * nothing that isn't already granted.
+ *
+ * The one exception is a Strava session (0319, Strava API Agreement: owner-only). The policy
+ * hides it from everyone but its owner, so 0319 also refuses it at the door: a `messages` trigger
+ * rejects a lock-in attachment that points at one, and the picker (get_agora_lockins) never offers
+ * one. So "null means gone" still holds for anything that could have been shared.
  *
  * NULL MEANS GONE — IT DOES NOT MEAN "SOMETHING WENT WRONG". That distinction is the whole point:
  * the caller renders "that lock-in isn't around any more" on null, which is a permanent claim

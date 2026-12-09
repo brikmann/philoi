@@ -45,6 +45,10 @@ export async function fetchWeeklyXpByUser(userIds: string[]): Promise<Record<str
     .from('check_ins')
     .select('user_id, xp_earned')
     .in('user_id', userIds)
+    // 0319 · Strava is owner-only: RLS already hides other members' Strava rows but still returns
+    // YOURS, which would make your weekly number bigger than everyone else's by construction (the
+    // failure described above for bonus_xp_awards). Excluded for every row, like the server boards.
+    .neq('source', 'strava')
     .is('removed_at', null)
     .gte('created_at', since);
   if (error) throw error;

@@ -39,9 +39,18 @@ export type XpRate = {
 export async function fetchMyXpRate(): Promise<XpRate | null> {
   const since = new Date(Date.now() - WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
+  // Scoped to the caller explicitly. This used to lean on RLS alone, but check_ins RLS also admits
+  // circle-mates' rows, so "my" rate silently averaged in everyone you share a campfire with. Since
+  // 0319 that set even differs by source (your Strava rows, their non-Strava rows). get_coach_context
+  // already filters on the user; this now matches it.
+  const { data: session } = await supabase.auth.getSession();
+  const userId = session.session?.user.id;
+  if (!userId) return null;
+
   const { data, error } = await supabase
     .from('check_ins')
     .select('xp_earned, duration_seconds')
+    .eq('user_id', userId)
     .gte('created_at', since)
     .is('removed_at', null)
     .not('duration_seconds', 'is', null)
