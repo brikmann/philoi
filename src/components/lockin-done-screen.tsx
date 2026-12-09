@@ -86,7 +86,7 @@ type Audience =
 // Done. "Session complete" and "Nice work" are gone on purpose; don't re-add a second greeting.
 //
 // A rank-up is still its OWN moment first: the caller shows RankUpCelebration's forge, and its
-// Continue lands here (lock-in/index.tsx), so this screen's rank line reads the climb calmly rather
+// Continue lands here (lock-in/session.tsx), so this screen's rank line reads the climb calmly rather
 // than stacking the celebration's text on it. Same for a Pass prestige (showRewardReveal below).
 //
 // MOCK 327: posting is asked ONCE, here, and nowhere earlier in the flow — with the session, an

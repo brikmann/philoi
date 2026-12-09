@@ -212,7 +212,13 @@ async function signInWithGoogleNative() {
   if (error) throw error;
 }
 
+// WEB HAS NO OAUTH (WEB-2 §4, Noah's decision): philoi.app signs in with email + password only, so
+// there is no Google web client or Apple Services ID to keep in step. Both calls refuse on web; the
+// web front door never renders their buttons.
+const NO_WEB_OAUTH = 'Apple and Google sign-in are in the Philoi app. On the web, use your email and password.';
+
 export async function signInWithGoogle() {
+  if (Platform.OS === 'web') throw new Error(NO_WEB_OAUTH);
   if (Platform.OS === 'android') {
     try {
       await signInWithGoogleNative();
@@ -252,6 +258,7 @@ export async function isAppleSignInAvailable(): Promise<boolean> {
  * fails with "Nonces mismatch".
  */
 export async function signInWithApple() {
+  if (Platform.OS === 'web') throw new Error(NO_WEB_OAUTH);
   const rawNonce = Crypto.randomUUID();
   const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
 

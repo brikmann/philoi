@@ -83,8 +83,13 @@ function FriendActionButton({ relationship, busy, onPress }: { relationship: Pro
 // the hero with the Friend tag. Distinct route from (tabs)/profile.tsx's own-profile layout since
 // mock 43's centered hero + action row + Friend state machine are a meaningfully different shape.
 export default function FriendProfileScreen() {
-  const router = useRouter();
   const { userId } = useLocalSearchParams<{ userId: string }>();
+  return <FriendProfileView userId={userId} />;
+}
+
+/** The profile itself, keyed by id — /friend-profile?userId= and philoi.app/<handle> both render it. */
+export function FriendProfileView({ userId }: { userId: string }) {
+  const router = useRouter();
   const { profile: myProfile } = useAuth();
 
   // §4 — their hall feeds the stats row, the Showcase's medals and relics, and the hall door.

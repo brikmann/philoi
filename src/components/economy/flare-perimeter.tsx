@@ -1578,7 +1578,7 @@ export function EquippedFlameParticles({ dimmed = false }: { dimmed?: boolean })
 }
 
 /**
- * The lock-in-screen instance (mounted in src/app/lock-in/index.tsx, in the gym branch and the
+ * The lock-in-screen instance (mounted in src/app/lock-in/session.tsx, in the gym branch and the
  * base branch — they are mutually exclusive returns, so exactly one is ever mounted and it is up
  * for exactly as long as a session runs). Reads the equipped flare and renders nothing at all when
  * the slot is empty — which is the common case, since there is no free flare and most users will

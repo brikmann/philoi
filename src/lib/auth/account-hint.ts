@@ -1,5 +1,5 @@
 import type { User } from '@supabase/supabase-js';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from '@/lib/secure-store';
 
 import type { Profile } from '@/types/database';
 

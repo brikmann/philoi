@@ -37,10 +37,13 @@ export default function TabsLayout() {
       }}>
       <Tabs.Screen name="index" options={{ title: 'Home' }} />
       <Tabs.Screen name="social" options={{ title: 'Discover' }} />
-      <Tabs.Screen name="lockin" options={{ title: 'Lock In' }} />
+      <Tabs.Screen name="lock-in" options={{ title: 'Lock In' }} />
+      {/* Old addresses, kept so installed builds and server-written routes still land (redirect files). */}
+      <Tabs.Screen name="lockin" options={{ href: null }} />
+      <Tabs.Screen name="leaderboards" options={{ href: null }} />
       <Tabs.Screen name="chat" options={{ title: 'Chat' }} />
       <Tabs.Screen name="profile" options={{ title: 'You' }} />
-      <Tabs.Screen name="leaderboards" options={{ title: 'Standings', href: null }} />
+      <Tabs.Screen name="board" options={{ title: 'Standings', href: null }} />
       <Tabs.Screen name="challenges" options={{ title: 'Challenges', href: null }} />
       {/* v2 (UI_V2): the Map slot. The v1 bar never draws it, so it's inert until the flag is on. */}
       <Tabs.Screen name="map" options={{ title: 'Map', href: null }} />

@@ -36,7 +36,7 @@ export default function HomeScreen() {
   useEffect(() => {
     if (params.lockin === '1') {
       router.setParams({ lockin: undefined });
-      router.navigate('/lockin');
+      router.navigate('/lock-in');
     }
   }, [params.lockin, router]);
 

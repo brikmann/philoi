@@ -79,7 +79,7 @@ export function LockinGoalPicker({ visible, onClose, lockedCircleId, lockedCircl
   const [timeGoals, setTimeGoals] = useState<Challenge[]>([]);
   // A request counter rather than a `mounted` flag: an effect cleanup runs on every dep change,
   // not only on unmount, so the flag version cancels the fetch it just started when `visible`
-  // flips (the freeze in lock-in/index.tsx was this bug). Comparing ids only ever discards a
+  // flips (the freeze in lock-in/session.tsx was this bug). Comparing ids only ever discards a
   // response that a newer one has already superseded.
   // The user's own named goals, as SUB-ITEMS OF THE CATEGORY they were created under (§3).
   //
@@ -182,7 +182,7 @@ export function LockinGoalPicker({ visible, onClose, lockedCircleId, lockedCircl
     closeSheet();
     setDetail('');
     router.push({
-      pathname: '/lock-in',
+      pathname: '/lock-in/session',
       params: {
         type,
         category: choice.category,

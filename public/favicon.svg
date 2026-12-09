@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Philoi">
+  <defs>
+    <linearGradient id="g" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#E0612C"/><stop offset="0.55" stop-color="#F2A33C"/><stop offset="1" stop-color="#FFD27A"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#3A2E5C"/>
+  <!-- FLAME_PATH from src/components/ui/flame-logo.tsx — the Cindy flame, the one
+       canonical mark (CINDY_SPEC rendering rule 1). The trailing translate/scale is
+       THE flip, applied once, inside the 24-wide local box. The leading transform
+       centres the glyph's bbox (x 6-18, y 2-18.5) in the 64x64 tile.
+       This replaces the retired mock-92 flame AND the crossed campfire logs it sat
+       on, which DESIGN_LANGUAGE_EMBER §1 retired as the logo. -->
+  <g transform="translate(3.2 7.4) scale(2.4) translate(24,0) scale(-1,1)">
+    <path d="M12 2c1.5 4.5 6 5.5 6 10.5a6 6 0 0 1-12 0c0-2.5 1-4 2.4-5.2 0 2.4 1.2 3.6 2.4 3.6.8-2.6-1.4-5 1.2-8.9z" fill="url(#g)"/>
+  </g>
+</svg>

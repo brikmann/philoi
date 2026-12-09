@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as AppleAuthentication from 'expo-apple-authentication';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
@@ -11,6 +10,7 @@ import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { isPlausibleEmail, MIN_PASSWORD, signInWithEmail, signUpWithEmail } from '@/lib/auth/email-password';
+import { AppleSignInButton } from '@/components/auth/apple-sign-in-button';
 import { isAppleSignInAvailable, isSignInCancelled, signInWithApple, signInWithGoogle } from '@/lib/auth/providers';
 import { setClubSignupIntent } from '@/lib/club/signup-intent';
 import { getErrorMessage } from '@/lib/errors';
@@ -136,25 +136,22 @@ export function OnboardingWelcome() {
           </View>
         ) : (
           <View style={styles.buttons}>
-            {/* Apple's own component, as the HIG requires; Google matches its size (Guideline 4.8). */}
-            {appleAvailable ? (
-              <AppleAuthentication.AppleAuthenticationButton
-                buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
-                cornerRadius={14}
-                style={styles.authBtn}
-                onPress={() => void social(signInWithApple)}
-              />
+            {/* No Apple / Google on the web (WEB-2 §4): email + password only there. Native: Apple's own
+                component, as the HIG requires; Google matches its size (Guideline 4.8). */}
+            {Platform.OS !== 'web' && appleAvailable ? (
+              <AppleSignInButton kind="continue" cornerRadius={14} style={styles.authBtn} onPress={() => void social(signInWithApple)} />
             ) : null}
-            <Pressable
-              style={({ pressed }) => [styles.authBtn, styles.googleBtn, pressed && styles.pressed]}
-              onPress={() => void social(signInWithGoogle)}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityLabel="Continue with Google">
-              <Ionicons name="logo-google" size={16} color={V2.ink} />
-              <Text style={styles.googleLabel}>Continue with Google</Text>
-            </Pressable>
+            {Platform.OS !== 'web' ? (
+              <Pressable
+                style={({ pressed }) => [styles.authBtn, styles.googleBtn, pressed && styles.pressed]}
+                onPress={() => void social(signInWithGoogle)}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel="Continue with Google">
+                <Ionicons name="logo-google" size={16} color={V2.ink} />
+                <Text style={styles.googleLabel}>Continue with Google</Text>
+              </Pressable>
+            ) : null}
 
             {error ? <Text style={os.error}>{error}</Text> : null}
 

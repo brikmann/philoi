@@ -27,13 +27,13 @@ export type V2SlotKey = V2TabKey;
 export const V2_COMPOSE_HREF = '/compose';
 
 /** THE one lock-in start route: the 4-tile picker. Center button + every "Start a lock-in" go here. */
-export const V2_LOCKIN_HREF = '/lockin';
+export const V2_LOCKIN_HREF = '/lock-in';
 
 export const V2_SLOTS: { key: V2SlotKey; href: string; label: string; glyph: NavGlyphName; center?: boolean }[] = [
   { key: 'log', href: '/', label: 'Log', glyph: 'home' },
   { key: 'map', href: '/map', label: 'Map', glyph: 'map' },
   { key: 'lockin', href: V2_LOCKIN_HREF, label: 'Lock in', glyph: 'flame', center: true },
-  { key: 'board', href: '/leaderboards', label: 'Board', glyph: 'board' },
+  { key: 'board', href: '/board', label: 'Board', glyph: 'board' },
   { key: 'chat', href: '/chat', label: 'Chat', glyph: 'chat' },
 ];
 

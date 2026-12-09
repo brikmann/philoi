@@ -54,6 +54,7 @@ import { useCindy } from '@/hooks/use-cindy';
 import { useCindyLockInLine } from '@/hooks/use-cindy-lockin-line';
 import { useLockInCheers } from '@/hooks/use-lockin-cheers';
 import { useLockInPresence } from '@/hooks/use-lockin-presence';
+import { useDocumentVisible } from '@/hooks/use-document-visible';
 import { useElapsedSeconds } from '@/hooks/use-elapsed-seconds';
 import { useGatedInterval } from '@/hooks/use-motion-active';
 import { useInventory } from '@/hooks/use-inventory';
@@ -597,13 +598,18 @@ function LockInScreen() {
   //
   // PAUSE IS THE FOURTH. They've stepped away, so the screen is allowed to sleep; resume takes the
   // lock back. The cleanup below is what releases it on the pause.
+  //
+  // TAB VISIBILITY IS THE FIFTH, and web only (always true on native). On web this is the Screen
+  // Wake Lock API, which the browser drops whenever the tab is hidden and never re-takes; keying on
+  // visibility re-takes it when they come back to the tab.
+  const tabVisible = useDocumentVisible();
   useEffect(() => {
-    if (!activeSession || !keepScreenAwake || !lockInFocused || paused) return;
+    if (!activeSession || !keepScreenAwake || !lockInFocused || paused || !tabVisible) return;
     activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
     return () => {
       deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
     };
-  }, [activeSession, keepScreenAwake, lockInFocused, paused]);
+  }, [activeSession, keepScreenAwake, lockInFocused, paused, tabVisible]);
 
   // The real spendable balance (ember_wallet via get_inventory) — see the note at the
   // embersBeforeSnapshot capture below.

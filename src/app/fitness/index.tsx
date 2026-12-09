@@ -5,5 +5,5 @@ import { Redirect, useLocalSearchParams } from 'expo-router';
 // Fitness card, pushes, the exercise board's back stack — lands on the toggle, scope carried over.
 export default function FitnessBoardRedirect() {
   const { scope } = useLocalSearchParams<{ scope?: string }>();
-  return <Redirect href={{ pathname: '/leaderboards', params: scope ? { board: 'fitness', scope } : { board: 'fitness' } }} />;
+  return <Redirect href={{ pathname: '/board', params: scope ? { board: 'fitness', scope } : { board: 'fitness' } }} />;
 }

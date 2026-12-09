@@ -1,6 +1,6 @@
 import { Redirect, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BoxArt, BOX_TINT } from '@/components/economy/box-art';
@@ -274,7 +274,9 @@ function ShopScreenLive() {
         <Text style={styles.note}>
           {billingLive
             ? 'Embers you earn by locking in buy everything here — packs are a shortcut, never a requirement.'
-            : 'Real-money purchases need the next native build. Embers you earn by locking in already buy everything here.'}
+            : Platform.OS === 'web'
+              ? 'Ember packs are bought in the Philoi app. Embers you earn by locking in buy everything here.'
+              : 'Real-money purchases need the next native build. Embers you earn by locking in already buy everything here.'}
         </Text>
 
         {/* Rule 0, stated where money is asked for. */}

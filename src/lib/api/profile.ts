@@ -1,7 +1,8 @@
 import { decode } from 'base64-arraybuffer';
-import { File } from 'expo-file-system';
+import { readFileBytes } from '@/lib/file-bytes';
 
 import { supabase } from '@/lib/supabase';
+import { isReservedHandle, RESERVED_HANDLE_MESSAGE } from '@/lib/reserved-handles';
 import type { PhotoVisibility, Profile, RankTierName } from '@/types/database';
 
 const AVATAR_BUCKET = 'avatars';
@@ -121,6 +122,7 @@ export async function updateProfile(
   if (normalizedHandle.length < 3) {
     throw new Error('Handles need at least 3 characters — letters, numbers, or _.');
   }
+  if (isReservedHandle(normalizedHandle)) throw new Error(RESERVED_HANDLE_MESSAGE);
 
   const { error } = await supabase
     .from('profiles')
@@ -136,7 +138,7 @@ export async function updateProfile(
 // schema.sql) — upsert:true means re-uploading just overwrites, no old-avatar cleanup needed.
 export async function uploadAvatar(userId: string, photoUri: string): Promise<string> {
   const path = `${userId}.jpg`;
-  const base64 = await new File(photoUri).base64();
+  const { base64 } = await readFileBytes(photoUri);
 
   const { error: uploadError } = await supabase.storage
     .from(AVATAR_BUCKET)

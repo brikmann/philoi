@@ -23,6 +23,7 @@ import { invalidateIdentityBadge } from '@/lib/house/identity-badges';
 import { markInterestsPending } from '@/lib/interests-flow';
 import { markOnboardingDone } from '@/lib/onboarding';
 import { supabase } from '@/lib/supabase';
+import { isReservedHandle, RESERVED_HANDLE_MESSAGE } from '@/lib/reserved-handles';
 import { markTutorialDone } from '@/lib/tutorial';
 import {
   findCachedUniversity,
@@ -174,6 +175,11 @@ function SetupHandleScreenV1() {
     const normalized = normalizeHandle(handle);
     if (normalized.length < 3) return;
     const timer = setTimeout(() => {
+      // A route name can't be a handle: philoi.app/<handle> would open the route instead.
+      if (isReservedHandle(normalized)) {
+        setLookup({ handle: normalized, taken: true });
+        return;
+      }
       supabase
         .from('profiles')
         .select('id')
@@ -243,6 +249,10 @@ function SetupHandleScreenV1() {
    * `enterPhiloi`.
    */
   async function handleContinueStep1() {
+    if (isReservedHandle(normalizedHandle)) {
+      setError(RESERVED_HANDLE_MESSAGE);
+      return;
+    }
     setLoading(true);
     setError(null);
     const { error: updateError } = await supabase

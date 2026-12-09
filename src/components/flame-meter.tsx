@@ -166,7 +166,7 @@ export function FlameMeter({ dailyFire, error }: FlameMeterProps) {
   }, [tier, reduceMotion, glowPulse]);
 
   // Fallback firing path only — the common case is the fire-complete celebration screen
-  // (lock-in/index.tsx -> FlameMeterCompleteScreen) already fired this cue right as the meter
+  // (lock-in/session.tsx -> FlameMeterCompleteScreen) already fired this cue right as the meter
   // crossed, and marked hasCelebratedFlameMeterToday so this effect is a no-op when Home is
   // reached afterward. This still covers the rare case where the meter completes without going
   // through that screen at all.

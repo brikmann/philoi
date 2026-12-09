@@ -27,7 +27,7 @@ export const TAB_SLOTS: { key: SlotKey; href: string; label: string; glyph: NavG
   { key: 'index', href: '/', label: 'Home', glyph: 'home' },
   { key: 'social', href: '/social', label: 'Search', glyph: 'search' },
   { key: 'post', href: '/agora/compose', label: 'Post', glyph: 'plus', center: true },
-  { key: 'lockin', href: '/lockin', label: 'Lock In', glyph: 'pencil' },
+  { key: 'lockin', href: '/lock-in', label: 'Lock In', glyph: 'pencil' },
   { key: 'profile', href: '/profile', label: 'You', glyph: 'person' },
 ];
 

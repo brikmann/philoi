@@ -191,7 +191,7 @@ export function HomeFeed({ scope }: { scope: Extract<AgoraScope, 'all' | 'friend
             <View key={ci} style={styles.col}>
               {col.map(({ key, node }) =>
                 node === 'week' ? (
-                  <WeekCard key={key} week={week!} onPress={() => router.navigate('/lockin')} />
+                  <WeekCard key={key} week={week!} onPress={() => router.navigate('/lock-in')} />
                 ) : (
                   <FeedCard key={key} item={node} />
                 )

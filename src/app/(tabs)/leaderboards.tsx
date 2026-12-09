@@ -1,11 +1,8 @@
-import { BoardV2 } from '@/components/v2/board/board-v2';
+import { Redirect, useLocalSearchParams } from 'expo-router';
 
-// THE BOARD. The route keeps its `leaderboards` name because pushes and server-written links
-// deep-link /(tabs)/leaderboards (with ?scope= / ?board=, which BoardV2 reads).
-//
-// FIX-C (launch): the v2 Board ships to everyone, whatever UI_V2 says. The v1 Standings screen
-// (BoardRow list, "Jumped to your spot · #1 of 1", rank ladder for private dials, row → Versus) is
-// retired. Progression is lifetime XP only, so the board has no tier, division or season labels.
-export default function LeaderboardTab() {
-  return <BoardV2 />;
+// The Board's old address. Server-written push routes (0205–0289) and installed builds still open
+// /(tabs)/leaderboards; the screen itself is (tabs)/board.tsx, at philoi.app/board.
+export default function LeaderboardsRedirect() {
+  const params = useLocalSearchParams();
+  return <Redirect href={{ pathname: '/board', params }} />;
 }

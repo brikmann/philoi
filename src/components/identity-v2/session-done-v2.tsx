@@ -6,7 +6,7 @@
 // prestige popup, no box. The v1 screen (lockin-done-screen.tsx) keeps all of that for flag-off.
 //
 // Data is the same the v1 screen reads — nothing new on the backend:
-//   • duration / XP / streak / goal  — props from lock-in/index.tsx
+//   • duration / XP / streak / goal  — props from lock-in/session.tsx
 //   • this week                      — fetchMyWeek (0288)
 //   • your people                    — fetchPeopleWeek (0288)
 //   • cheers                         — optional `cheers` prop (see CheersRow)
@@ -50,7 +50,7 @@ type Audience =
 export type SessionDoneV2Props = LockInDoneScreenProps & {
   /** Cheers received during the session. get_my_lockin_cheers only answers while the session is
    *  ACTIVE, so after Stop the done screen cannot read them itself — the caller (which runs
-   *  useLockInCheers during the session) has to hand them over. Not wired yet: lock-in/index.tsx is
+   *  useLockInCheers during the session) has to hand them over. Not wired yet: lock-in/session.tsx is
    *  another session's file. Until it is, the row falls back to who of your people locked in today. */
   cheers?: ReceivedCheer[];
 };

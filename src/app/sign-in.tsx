@@ -1,8 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as AppleAuthentication from 'expo-apple-authentication';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   interpolate,
@@ -34,6 +33,7 @@ import {
   signInWithApple,
   signInWithGoogle,
 } from '@/lib/auth/providers';
+import { AppleSignInButton } from '@/components/auth/apple-sign-in-button';
 import { getErrorMessage } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 
@@ -119,6 +119,9 @@ const SIGN_IN_FOR: Record<AccountHintProvider, () => Promise<void>> = {
 };
 
 export default function SignInScreen() {
+  // Web: the front door (components/web/front-door.web.tsx) covers this route and owns sign-in —
+  // email + password only, no Apple / Google on web (WEB-2 §4). Only the background renders here.
+  if (Platform.OS === 'web') return <Screen style={styles.container} />;
   return UI_V2 ? <SignInV2 /> : <SignInScreenV1 />;
 }
 
@@ -241,9 +244,8 @@ function SignInScreenV1({ onHintCleared }: { onHintCleared?: () => void } = {}) 
         {/* The real branded buttons, the same ones the plain screen draws — Apple's own component,
             offered wherever Google is, so 4.8's equivalence holds here too. */}
         {appleAvailable && (
-          <AppleAuthentication.AppleAuthenticationButton
-            buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
-            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+          <AppleSignInButton
+            kind="sign-in"
             cornerRadius={15}
             style={styles.appleBtn}
             onPress={() => void run(signInWithApple, true)}
@@ -284,9 +286,8 @@ function SignInScreenV1({ onHintCleared }: { onHintCleared?: () => void } = {}) 
       {/* Sign in with Apple (Guideline 4.8): offered wherever Google is, at the same size and weight,
           and drawn with Apple's own button — the HIG allows only that or a close copy of it. */}
       {appleAvailable && (
-        <AppleAuthentication.AppleAuthenticationButton
-          buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-          buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+        <AppleSignInButton
+          kind="continue"
           cornerRadius={15}
           style={styles.appleBtn}
           onPress={() => void run(signInWithApple)}

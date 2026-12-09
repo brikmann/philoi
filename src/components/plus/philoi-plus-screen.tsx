@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -148,7 +149,12 @@ export function PhiloiPlusScreen() {
     if (busy) return;
     setNotice(null);
     if (!isBillingConfigured()) {
-      setNotice('Purchases aren’t available in this build yet.');
+      // WEB-2: the web build has no store; Philoi+ is bought in the app and shows up here.
+      setNotice(
+        Platform.OS === 'web'
+          ? 'Get Philoi+ in the Philoi app on your phone. It works here as soon as it’s on.'
+          : 'Purchases aren’t available in this build yet.'
+      );
       return;
     }
     setBusy(true);

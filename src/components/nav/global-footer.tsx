@@ -27,11 +27,11 @@ import { useClubMode } from '@/lib/club/club-mode';
 const TAB_PATHS: Record<string, TabKey> = {
   '/': 'index',
   '/social': 'social',
-  '/lockin': 'lockin',
+  '/lock-in': 'lockin',
   '/chat': 'chat',
   '/profile': 'profile',
   // Mock 331: the board has no slot of its own any more — Standings is reached from You, so You lights.
-  '/leaderboards': 'profile',
+  '/board': 'profile',
 };
 
 // v2 (UI_V2, FEED_AND_NAV §4): Log · Map · [Lock in] · Board · Chat. Old routes keep resolving and
@@ -42,8 +42,8 @@ const V2_TAB_PATHS: Record<string, V2TabKey> = {
   '/': 'log',
   '/social': 'log',
   '/map': 'map',
-  '/leaderboards': 'board',
-  '/lockin': 'lockin',
+  '/board': 'board',
+  '/lock-in': 'lockin',
   '/challenges': 'board',
   '/chat': 'chat',
 };
@@ -51,7 +51,6 @@ const V2_TAB_PATHS: Record<string, V2TabKey> = {
 /** Path prefixes with no footer. Matched as `path === p || path.startsWith(p + '/')`. */
 const HIDDEN: string[] = [
   // immersive / full-screen
-  '/lock-in',
   '/shop/open',
   '/purchase-success',
   '/paywall',
@@ -91,6 +90,9 @@ const HIDDEN: string[] = [
 const MODAL_SUFFIXES = ['/edit', '/invite'];
 
 function isHidden(path: string): boolean {
+  // Everything under /lock-in/ (the running session, a past session) is immersive; /lock-in itself is
+  // the hub tab and keeps the bar.
+  if (path.startsWith('/lock-in/')) return true;
   if (HIDDEN.some((p) => path === p || path.startsWith(p + '/'))) return true;
   // group/[id]/edit, group/[id]/invite and inventory/[itemId] are modals.
   if (path.startsWith('/group/') && MODAL_SUFFIXES.some((s) => path.endsWith(s))) return true;

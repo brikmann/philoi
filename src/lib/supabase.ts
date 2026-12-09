@@ -1,4 +1,4 @@
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import 'react-native-url-polyfill/auto';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -69,7 +69,12 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     storage,
     autoRefreshToken: true,
     persistSession: true,
-    detectSessionInUrl: false,
+    // Web only: OAuth comes back as a full-page redirect to /auth/callback (lib/auth/providers.ts),
+    // and the client lifts the session out of that URL as it boots. PKCE keeps the tokens out of the
+    // URL; its verifier waits in localStorage across the round trip. Native keeps the old shape,
+    // which completes the session by hand from the deep link.
+    detectSessionInUrl: Platform.OS === 'web',
+    ...(Platform.OS === 'web' ? { flowType: 'pkce' as const } : {}),
   },
   global: {
     fetch: retryingFetch,

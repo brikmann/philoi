@@ -1,3 +1,5 @@
+// Web only: makes Alert.alert real (react-native-web's is a no-op). No-op on native.
+import '@/lib/web/alert-polyfill';
 import { useFonts as useInterFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_900Black } from '@expo-google-fonts/inter';
 import { DefaultTheme, Stack, ThemeProvider, usePathname, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
@@ -28,6 +30,8 @@ import { RankUpWatcher } from '@/components/rank-up-watcher';
 import { CLUBS_ENABLED, ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { RelicUnlockWatcher } from '@/components/relic-unlock-watcher';
 import { CindyHeaderFlame } from '@/components/cindy/cindy-header-flame';
+import { SignedOutFrontDoor } from '@/components/web/front-door';
+import { WebShell } from '@/components/web/web-shell';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useHasAnyCircle } from '@/hooks/use-has-any-circle';
 import { ActiveSessionProvider } from '@/lib/active-session-context';
@@ -276,7 +280,7 @@ function RootNavigator() {
       if (data?.type === 'lockin_still_here' && session) {
         try {
           const active = await fetchMyActiveLockInSession(session.user.id);
-          if (active) router.push('/lock-in');
+          if (active) router.push('/lock-in/session');
         } catch (e) {
           console.error('[notifications] failed to resolve active lock-in session:', e);
         }
@@ -287,7 +291,7 @@ function RootNavigator() {
       if (data?.type === 'lock_in_nudge') {
         // The Lock In tab owns starting a session now (nav restructure). Home still forwards a
         // bare /?lockin=1 there too, for the route-carrying copy of this push.
-        router.navigate('/lockin');
+        router.navigate('/lock-in');
         return;
       }
       // Someone wants to change or end a shared challenge (design-mocks/71, migration 0058).
@@ -583,7 +587,7 @@ function RootNavigator() {
             also the gym screen's only non-Stop exit; both modes have a minimize button now.
             Android draws 'modal' and 'fullScreenModal' the same way. */}
         <Stack.Screen
-          name="lock-in/index"
+          name="lock-in/session"
           options={{ presentation: 'fullScreenModal', contentStyle: modalContentStyle, title: 'Lock in', headerShown: false, freezeOnBlur: false }}
         />
         <Stack.Screen name="lock-in/[checkInId]" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
@@ -664,6 +668,8 @@ function RootNavigator() {
         <Stack.Screen name="grind-alike/[userId]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="add-friend" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="friend-profile" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        {/* philoi.app/<handle> — a profile by handle (web URLs). Static routes match first. */}
+        <Stack.Screen name="[handle]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* WS3 · the 1:1 thread (MESSAGING_DM_SPEC.md, migration 0206). Keyed on the FRIEND, not on
             the thread, because every way in — the Message button on a profile, the bubble on a
             friend row, a tapped dm_received push — knows who it means and not what thread id that
@@ -748,6 +754,11 @@ function RootNavigator() {
 
       {/* Public — the Google OAuth redirect lands here mid-sign-in, before session exists. */}
       <Stack.Screen name="auth/callback" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+
+      {/* Public, web (WEB-2 §4): the email-confirmation link and the password-reset link land here.
+          Outside every guard on purpose — the reset page is reached WITH a (recovery) session. */}
+      <Stack.Screen name="auth/confirm" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+      <Stack.Screen name="reset-password" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
     </Stack>
   );
 }
@@ -785,6 +796,9 @@ function RootLayout() {
             {/* THE footer (ui_pass2 §2) — under the navigator in normal flow, so every screen lays out
                 above it, tabs and drawer screens alike. It decides for itself where it hides. */}
             <GlobalFooter />
+            {/* Web only (WEB-2): philoi.app/ signed out is the front door, covering the /sign-in the guard
+                parks a signed-out visit on. Renders nothing on iOS / Android (front-door.tsx). */}
+            <SignedOutFrontDoor />
             {/* Renders nothing until a rank actually climbs. Mounted here, above the navigator, so
                 a rank earned from server-side XP (Strava/Whoop webhook, challenge payout) still
                 gets the forge no matter which screen the user is on — the done screen can only ever
@@ -915,7 +929,9 @@ function RootLayout() {
       <SafeAreaProvider initialMetrics={initialWindowMetrics ?? FALLBACK_METRICS}>
         <StatusBar style="light" />
         {/* No-op wrapper when POSTHOG_API_KEY isn't set — see src/lib/posthog.ts. */}
-        {posthog ? <PostHogProvider client={posthog}>{content}</PostHogProvider> : content}
+        {/* Web: frames the app in a centred phone-width column on desktop (web-shell.web.tsx).
+            Native: a pass-through. */}
+        <WebShell>{posthog ? <PostHogProvider client={posthog}>{content}</PostHogProvider> : content}</WebShell>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

@@ -1,0 +1,21 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "WA73L5743X.com.philoi.app"
+        ],
+        "components": [
+          {
+            "/": "/join",
+            "comment": "Campfire / circle invite links (fetchInviteLink mints https://philoi.app/join?code=...)"
+          },
+          {
+            "/": "/join/*",
+            "comment": "Invite links with the code in the path"
+          }
+        ]
+      }
+    ]
+  }
+}

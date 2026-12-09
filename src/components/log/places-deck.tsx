@@ -127,7 +127,7 @@ function PulseCard({
         : { big: null, small: 'Quiet right now' };
 
   const lockInHere = () =>
-    router.push({ pathname: '/lockin', params: { place: place.place_id, placeName: place.name, placeCategory: place.category } });
+    router.push({ pathname: '/lock-in', params: { place: place.place_id, placeName: place.name, placeCategory: place.category } });
   const seePosts = () => router.navigate({ pathname: '/map', params: { place: place.place_id } } as never);
   const directions = () => void Linking.openURL(venueDirectionsUrl(Platform.OS, place.lat, place.lng, place.name)).catch(() => {});
 

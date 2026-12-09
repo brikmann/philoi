@@ -32,7 +32,7 @@ type ScreenProps = ViewProps & {
    * the content, so it sits over it (the lock-in flare's wash is meant to be over the timer).
    *
    * This is what a child mount can never do: anything inside the SafeAreaView is laid out inside
-   * its padding. The running lock-in passes its equipped flare here (lock-in/index.tsx).
+   * its padding. The running lock-in passes its equipped flare here (lock-in/session.tsx).
    */
   overlay?: React.ReactNode;
 };

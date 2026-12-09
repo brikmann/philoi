@@ -1,6 +1,6 @@
 import * as AuthSession from 'expo-auth-session';
 import Constants from 'expo-constants';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from '@/lib/secure-store';
 import * as WebBrowser from 'expo-web-browser';
 
 import { GOOGLE_CALENDAR_ENABLED } from '@/constants/feature-flags';
