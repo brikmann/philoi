@@ -20,8 +20,8 @@ import { V2, V2_EMBER_GRADIENT, V2_RADIUS } from './tokens';
 // field, the section label. PHILOI_v2_DIRECTION §9 — ember gradient CTA with #2a1206 text, cards
 // 16–18 radius, 10.5/800 uppercase section labels.
 
-/** The welcome is not a step: setup draws 1…6 (its internal steps 2…7 shifted down by one). */
-export const ONBOARDING_TOTAL_STEPS = 6;
+/** The welcome is not a step: setup draws 1…7 (its internal steps 2…8 shifted down by one). */
+export const ONBOARDING_TOTAL_STEPS = 7;
 
 export function EmberCta({
   label,

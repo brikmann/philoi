@@ -7,7 +7,7 @@ import { ActivityIndicator, Pressable, Share, StyleSheet, Text, View } from 'rea
 
 import { MatchingSwitch } from '@/components/discover/matching-opt-in';
 import { PatronPicker } from '@/components/patron/patron-picker';
-import { Icon } from '@/components/ui/icon';
+import { Icon, type IconName } from '@/components/ui/icon';
 import { Fonts } from '@/constants/theme';
 import { fetchUniversities } from '@/lib/api/groups';
 import {
@@ -30,7 +30,7 @@ import { findCachedUniversity, resolveUniversityDomain } from '@/lib/universitie
 import { EmberCta, GhostButton, onboardingStyles as os, SectionLabel, StepHeading, V2Field } from './onboarding-kit';
 import { V2 } from './tokens';
 
-// The v2 setup steps (agents/17), 2 → 6. Every write is one the v1 setup-handle already makes —
+// The v2 setup steps (agents/17), 2 → 7. Every write is one the v1 setup-handle already makes —
 // profiles.handle/display_name/university/university_domain, set_my_patron, set_my_interests,
 // set_my_match_settings — and every OPTIONAL write swallows its failure, as v1's do: an extra must
 // never hold an account hostage. The consent ticked on Basics is written by the orchestrator, last.
@@ -303,6 +303,12 @@ export function PatronStep({ onNext }: StepProps) {
 const MIN_INTERESTS = 3;
 const MAX_INTERESTS = 12;
 
+/** 0285's academic + KPI interest keys: what 0296 files under 'program' (not browsed) or retires. */
+const PRE_0296_NOT_INTERESTS = new Set([
+  'pre_med', 'compsci', 'kinesiology', 'finance', 'design', 'engineering', 'nursing', 'pre_law',
+  'business', 'psychology', 'biology', 'early_riser', 'exam_season',
+]);
+
 export function InterestsStep({ onNext }: StepProps) {
   const [vocab, setVocab] = useState<VocabTag[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -332,8 +338,16 @@ export function InterestsStep({ onNext }: StepProps) {
     };
   }, []);
 
+  // QA3 (9): a server without 0296 sends 0285's vocabulary — a program list (Pre-med, CompSci …) and
+  // KPI chips (Early riser, Exam season), no `category` on anything. Shown as-is that reads as "pick
+  // your major", not "what you're into". Until 0296 is applied, drop the keys 0296 itself moves to
+  // 'program' or retires, and show what's left in full rather than behind "+ N".
+  const legacy = vocab !== null && !vocab.some((t) => t.kind === 'interest' && t.category);
+
   const sections = useMemo(() => {
-    const interests = (vocab ?? []).filter((t) => t.kind === 'interest');
+    const interests = (vocab ?? []).filter(
+      (t) => t.kind === 'interest' && !(legacy && PRE_0296_NOT_INTERESTS.has(t.key))
+    );
     const known = new Set(INTEREST_CATEGORIES.map((c) => c.key));
     const groups = INTEREST_CATEGORIES.map((c) => ({
       key: c.key,
@@ -343,7 +357,7 @@ export function InterestsStep({ onNext }: StepProps) {
     const rest = interests.filter((t) => !t.category || (!known.has(t.category) && t.category !== PROGRAM_CATEGORY));
     if (rest.length > 0) groups.push({ key: 'more', title: groups.length > 0 ? 'More' : 'Interests', tags: rest });
     return groups;
-  }, [vocab]);
+  }, [vocab, legacy]);
 
   function toggle(key: string) {
     setTags((s) => (s.includes(key) ? s.filter((k) => k !== key) : s.length >= MAX_INTERESTS ? s : [...s, key]));
@@ -372,7 +386,7 @@ export function InterestsStep({ onNext }: StepProps) {
       {failed ? <Text style={os.note}>Couldn&apos;t load interests just now — you can add them from your profile.</Text> : null}
 
       {sections.map((s) => {
-        const expanded = open.includes(s.key);
+        const expanded = legacy || open.includes(s.key);
         const shown = expanded ? s.tags : s.tags.filter((t) => t.featured || tags.includes(t.key)).slice(0, 10);
         const hidden = s.tags.length - shown.length;
         return (
@@ -421,7 +435,123 @@ export function InterestsStep({ onNext }: StepProps) {
   );
 }
 
-// ──────────────────────────────────────── 6 · CONTACTS ────────────────────────────────────────
+// ──────────────────────────────────────── 5 · LOCATION ────────────────────────────────────────
+
+// QA3 (11): the location opt-in. FOREGROUND ("while using") ONLY — the same permission the Map asks
+// for (app.config: NSLocationWhenInUseUsageDescription, ACCESS_FINE/COARSE, no background mode).
+// Asked here so the Map opens ready, explained first so the OS sheet isn't a cold ask. Skippable
+// with no penalty: the Map still works by places list + manual check-in without it.
+//
+// expo-location is required lazily inside try/catch (as hooks/use-device-location does), so a binary
+// without the native module reads as "unavailable" and the step just continues instead of crashing.
+
+type LocPermission = { status: 'granted' | 'denied' | 'undetermined'; canAskAgain: boolean };
+type LocModule = {
+  getForegroundPermissionsAsync: () => Promise<LocPermission>;
+  requestForegroundPermissionsAsync: () => Promise<LocPermission>;
+};
+
+function loadLocation(): LocModule | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- deferred native import, see above
+    const mod = require('expo-location') as LocModule;
+    return typeof mod?.requestForegroundPermissionsAsync === 'function' ? mod : null;
+  } catch {
+    return null;
+  }
+}
+
+type LocState = 'checking' | 'undetermined' | 'granted' | 'blocked' | 'unavailable';
+
+const LOCATION_REASONS: { icon: IconName; title: string; sub: string }[] = [
+  { icon: 'pin', title: 'The campus Map', sub: 'Opens on you, not on a guess.' },
+  { icon: 'compass', title: 'Places near you', sub: 'Study spots, gyms and events close by.' },
+  { icon: 'friends', title: "Who's around", sub: 'See which friends are live nearby.' },
+];
+
+export function LocationStep({ onNext }: StepProps) {
+  const [state, setState] = useState<LocState>(() => (loadLocation() ? 'checking' : 'unavailable'));
+  const [asking, setAsking] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    const L = loadLocation();
+    if (!L) return;
+    L.getForegroundPermissionsAsync()
+      .then((r) => {
+        if (!live) return;
+        setState(r.status === 'granted' ? 'granted' : r.status === 'denied' && !r.canAskAgain ? 'blocked' : 'undetermined');
+      })
+      .catch(() => live && setState('undetermined'));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function ask() {
+    const L = loadLocation();
+    if (!L) return onNext();
+    setAsking(true);
+    try {
+      // Granted or declined, the step is done: never re-ask in a row. The Map offers it again later.
+      await L.requestForegroundPermissionsAsync();
+    } catch (e) {
+      console.warn('[onboarding-v2] location permission request failed — continuing:', e);
+    }
+    setAsking(false);
+    onNext();
+  }
+
+  return (
+    <>
+      <StepHeading kicker="WHO'S AROUND" title="Turn on location" sub="Philoi uses it while the app is open to put you on the campus map." />
+      <View style={[os.card, styles.locCard]}>
+        {LOCATION_REASONS.map((r) => (
+          <View key={r.title} style={styles.locRow}>
+            <View style={styles.locIcon}>
+              <Icon name={r.icon} size={16} color={V2.ember2} />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.locTitle}>{r.title}</Text>
+              <Text style={styles.locSub}>{r.sub}</Text>
+            </View>
+          </View>
+        ))}
+      </View>
+      <View style={styles.locPrivacy}>
+        <Icon name="shield" size={13} color={V2.dim} />
+        <Text style={[os.note, styles.flex]}>
+          Only while you&apos;re using Philoi — never in the background. Others only ever see the venue, never your exact spot.
+        </Text>
+      </View>
+
+      {state === 'granted' ? (
+        <>
+          <View style={styles.locOn}>
+            <Icon name="check-circle" size={15} color="#4ade80" />
+            <Text style={styles.locOnText}>Location is on</Text>
+          </View>
+          <EmberCta label="Continue" onPress={onNext} style={styles.cta} />
+        </>
+      ) : state === 'blocked' ? (
+        <>
+          <Text style={[os.note, styles.locBlocked]}>Location is off for Philoi. You can turn it on in your phone&apos;s settings.</Text>
+          <EmberCta label="Open settings" onPress={() => void Linking.openSettings()} style={styles.cta} />
+          <GhostButton label="Continue without it" onPress={onNext} />
+        </>
+      ) : state === 'unavailable' ? (
+        <EmberCta label="Continue" onPress={onNext} style={styles.cta} />
+      ) : (
+        <>
+          <EmberCta label="Turn on location" onPress={() => void ask()} disabled={state === 'checking'} loading={asking} style={styles.cta} />
+          <GhostButton label="Not now" onPress={onNext} disabled={asking} />
+        </>
+      )}
+    </>
+  );
+}
+
+// ──────────────────────────────────────── 7 · CONTACTS ────────────────────────────────────────
 
 // expo-contacts isn't in this binary (see app/invite.tsx), so "find friends" is the invite link —
 // philoi.app/{username}, the same URL as your Campfire. Adding the native module is a build change.
@@ -538,4 +668,20 @@ const styles = StyleSheet.create({
   inviteBtnText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: V2.ink },
   inviteBtnTextPrimary: { color: V2.onEmber },
   contactsNote: { marginTop: 14, textAlign: 'center' },
+  locCard: { marginTop: 16, gap: 14, paddingVertical: 16 },
+  locRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  locIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,176,90,0.12)',
+  },
+  locTitle: { fontFamily: Fonts.bodyBold, fontSize: 14, color: V2.ink },
+  locSub: { fontFamily: Fonts.body, fontSize: 12, color: V2.dim, marginTop: 1 },
+  locPrivacy: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 14 },
+  locOn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 18 },
+  locOnText: { fontFamily: Fonts.bodySemiBold, fontSize: 13, color: '#4ade80' },
+  locBlocked: { marginTop: 16, textAlign: 'center' },
 });

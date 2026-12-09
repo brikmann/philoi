@@ -19,10 +19,14 @@ import { markTutorialDone } from '@/lib/tutorial';
 import { EmberCta, ONBOARDING_TOTAL_STEPS, onboardingStyles as os, StepHeading, StepIndicator } from './onboarding-kit';
 import { OnboardingRadar, type RadarBlip } from './onboarding-radar';
 import { ConnectStep } from './onboarding-connect';
-import { BasicsStep, ContactsStep, InterestsStep, PatronStep } from './onboarding-steps';
+import { BasicsStep, ContactsStep, InterestsStep, LocationStep, PatronStep } from './onboarding-steps';
 import { V2 } from './tokens';
 
-// v2 SETUP (agents/17): steps 2–7 of the run, the welcome being 1. Rendered by setup-handle.tsx under
+// v2 SETUP (agents/17): steps 2–8 of the run, the welcome being 1 — basics, patron, interests,
+// location (QA3: foreground-only opt-in, skippable), connect, contacts, finding your people.
+// Campus EMAIL VERIFICATION IS NOT A STEP HERE (QA3): it is offered after onboarding — the dismissible
+// VerifyCampusCard on Home, Settings → Campus, and the Map's own gate — so setup never waits on an
+// inbox, and nothing downstream assumes it happened during setup. Rendered by setup-handle.tsx under
 // UI_V2, so it sits behind exactly the same _layout gate — Stack.Protected on `needsHandle ||
 // needsConsent`. One local `step`, like v1, so Back is just state, never navigation across the gate.
 //
@@ -37,7 +41,7 @@ import { V2 } from './tokens';
 
 const CONSENT_VERSION = '2026-06-30';
 
-type Step = 2 | 3 | 4 | 5 | 6 | 7;
+type Step = 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export function OnboardingSetup() {
   const { session, refreshProfile } = useAuth();
@@ -58,7 +62,7 @@ export function OnboardingSetup() {
       void enterPhiloi();
       return;
     }
-    setStep((s) => (s < 7 ? ((s + 1) as Step) : s));
+    setStep((s) => (s < 8 ? ((s + 1) as Step) : s));
   };
   const back = () => setStep((s) => (s > 2 ? ((s - 1) as Step) : s));
 
@@ -89,7 +93,7 @@ export function OnboardingSetup() {
   return (
     <Screen padded={false} backgroundColor={V2.bg} style={os.screen}>
       <View style={styles.top}>
-        {step > 2 && step < 7 ? (
+        {step > 2 && step < 8 ? (
           <Pressable onPress={back} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn}>
             <Ionicons name="chevron-back" size={20} color={V2.dim} />
           </Pressable>
@@ -104,7 +108,7 @@ export function OnboardingSetup() {
         </Text>
       </View>
 
-      {step === 7 ? (
+      {step === 8 ? (
         <FindingStep onEnter={() => void enterPhiloi()} entering={entering} error={error} />
       ) : (
         <ScrollView
@@ -116,15 +120,16 @@ export function OnboardingSetup() {
           {step === 2 && <BasicsStep onNext={next} consent={consent} setConsent={setConsent} />}
           {step === 3 && <PatronStep onNext={next} />}
           {step === 4 && <InterestsStep onNext={next} />}
-          {step === 5 && <ConnectStep onNext={next} />}
-          {step === 6 && <ContactsStep onNext={next} />}
+          {step === 5 && <LocationStep onNext={next} />}
+          {step === 6 && <ConnectStep onNext={next} />}
+          {step === 7 && <ContactsStep onNext={next} />}
         </ScrollView>
       )}
     </Screen>
   );
 }
 
-// ──────────────────────────────────── 7 · FINDING YOUR PEOPLE ───────────────────────────────────
+// ──────────────────────────────────── 8 · FINDING YOUR PEOPLE ───────────────────────────────────
 
 const MIN_SWEEP_MS = 3200;
 
