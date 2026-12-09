@@ -47,13 +47,11 @@ type Audience =
   | { kind: 'campfire'; id: string }
   | { kind: 'forest'; id: string };
 
-export type SessionDoneV2Props = LockInDoneScreenProps & {
-  /** Cheers received during the session. get_my_lockin_cheers only answers while the session is
-   *  ACTIVE, so after Stop the done screen cannot read them itself — the caller (which runs
-   *  useLockInCheers during the session) has to hand them over. Not wired yet: lock-in/session.tsx is
-   *  another session's file. Until it is, the row falls back to who of your people locked in today. */
-  cheers?: ReceivedCheer[];
-};
+// `cheers` (on LockInDoneScreenProps): received during the session. get_my_lockin_cheers only
+// answers while the session is ACTIVE, so after Stop this screen cannot read them itself —
+// lock-in/session.tsx snapshots useLockInCheers' list at Stop and hands it over. With none, the row
+// falls back to who of your people locked in today.
+export type SessionDoneV2Props = LockInDoneScreenProps;
 
 // ───────────────────────────── screen ─────────────────────────────
 
@@ -352,7 +350,7 @@ function CheersRow({
           </View>
           <Text style={styles.peopleText} numberOfLines={2}>
             {uniq.length === 1 ? uniq[0].name : `${uniq[0].name} and ${uniq.length - 1} more`} cheered you on ·{' '}
-            {uniq.slice(0, 3).map((c) => cheerPresetMeta(c.preset).emoji).join(' ')}
+            {[...new Set(uniq.slice(0, 3).map((c) => cheerPresetMeta(c.preset).short))].join(', ')}
           </Text>
         </V2Card>
       </>

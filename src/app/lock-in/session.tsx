@@ -48,6 +48,7 @@ import { Screen } from '@/components/ui/screen';
 import { SpaceButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { WorkoutLog } from '@/components/workout-log';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useActiveWorkout } from '@/hooks/use-active-workout';
 import { useCindy } from '@/hooks/use-cindy';
@@ -62,6 +63,7 @@ import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { useActiveSession } from '@/lib/active-session-context';
 import { track } from '@/lib/analytics';
 import { creditLockInTimeGoals } from '@/lib/api/challenges';
+import type { ReceivedCheer } from '@/lib/api/lockin-cheers';
 import { sendToCindy } from '@/lib/api/coach';
 import { fetchOrCreateDailyFire } from '@/lib/api/daily-fire';
 import { fetchMyRanks } from '@/lib/api/goals';
@@ -244,14 +246,29 @@ export default function LockInScreenWithBoundary() {
   // A failed RPC on this screen (e.g. a stale PostgREST schema cache right after a migration —
   // this project has hit that exact class of bug before) must never trap the user on a frozen
   // screen with no way out. See error-boundary.tsx.
+  //
+  // QA3 (5b/5d): "Go home" used to be the boundary's default — reset the error, then
+  // router.replace('/'). From inside this fullScreenModal that re-mounted LockInScreen for a frame
+  // (whose start effect, with the session already stopped and `type` still in the params, starts a
+  // brand-new session) while replace() stacked a second (tabs) navigator on the first. It now leaves
+  // the way every other exit here does — dismiss the modal — and never re-mounts on the way out.
+  // "Try again" still re-mounts, but may only RESUME a live session, never start one from params.
+  const router = useRouter();
+  const [retries, setRetries] = useState(0);
   return (
-    <ErrorBoundary title="Something went wrong with this lock-in">
-      <LockInScreen />
+    <ErrorBoundary
+      title="Something went wrong with this lock-in"
+      onRetry={() => setRetries((n) => n + 1)}
+      onExit={() => {
+        if (router.canDismiss()) router.dismissTo('/');
+        else router.replace('/');
+      }}>
+      <LockInScreen canStart={retries === 0} />
     </ErrorBoundary>
   );
 }
 
-function LockInScreen() {
+function LockInScreen({ canStart }: { canStart: boolean }) {
   const router = useRouter();
   // Every way off this screen (Done, Share, minimize, bail-outs). It is a fullScreenModal over
   // (tabs), so leaving means DISMISSING back to the tabs already beneath it. It used to be
@@ -345,6 +362,10 @@ function LockInScreen() {
   // before this screen's own Done-recap render happens, so this is captured separately.
   const [doneCircleId, setDoneCircleId] = useState<string | null>(null);
   const [doneCircleName, setDoneCircleName] = useState<string | null>(null);
+  // The cheers this session received, for the v2 Session Done (agents/11). get_my_lockin_cheers
+  // only answers while the session is ACTIVE and useLockInCheers drops them the moment it isn't, so
+  // they are snapshotted at Stop, the same way the circle is above.
+  const [doneCheers, setDoneCheers] = useState<ReceivedCheer[]>([]);
 
   // The off-screen 9:16 share cards — mounted (but never visible) as soon as their celebration
   // is set, so they're already laid out and ready to capture by the time the user actually
@@ -438,7 +459,7 @@ function LockInScreen() {
         }
 
         if (!activeSessionRef.current) {
-          if (typeParam) {
+          if (typeParam && canStart) {
             await start(
               typeParam as GoalType,
               detailParam ?? null,
@@ -882,6 +903,7 @@ function LockInScreen() {
       // while this screen still shows the recap.
       setDoneCircleId(activeSession.circleId);
       setDoneCircleName(activeSession.circleName);
+      setDoneCheers(cheersReceived);
       clear();
       setPosted(true);
 
@@ -920,7 +942,11 @@ function LockInScreen() {
     }
   }
 
-  if (posted && postedCheckIn && fireCompleteInfo) {
+  // v2 (UI_V2): EVERY stop lands on Session Done. The daily-fire payout below is the retired
+  // economy's screen — embers to claim, a rank bar, a placement card (ECONOMY_V2 rides UI_V2) — and
+  // it was what QA saw instead of Session Done on the day's first stop. The crossing is still
+  // recorded server-side by fetchOrCreateDailyFire; only the payout screen is skipped.
+  if (!UI_V2 && posted && postedCheckIn && fireCompleteInfo) {
     return (
       <LockInScreenFrame dark>
         <FlameMeterComplete
@@ -973,6 +999,7 @@ function LockInScreen() {
           workoutRecap={workoutRecap}
           circleId={doneCircleId}
           circleName={doneCircleName}
+          cheers={doneCheers}
           onDone={exitToHome}
           onShare={() => setStickerOpen(true)}
         />
@@ -1017,7 +1044,7 @@ function LockInScreen() {
             genuinely stalled network call can still park someone here, and this screen is a
             modal with no header — i.e. no back button. Never leave the only way out as a
             force-quit. */}
-        {startStalled && (
+        {(startStalled || error) && (
           <SpaceButton label="Back to Philoi" variant="secondary" onPress={exitToHome} style={styles.bailOut} />
         )}
       </LockInScreenFrame>
