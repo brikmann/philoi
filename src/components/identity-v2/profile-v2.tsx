@@ -10,6 +10,7 @@ import { ProfileClubs } from '@/components/profile/profile-clubs';
 import { Icon } from '@/components/ui/icon';
 import { Fonts } from '@/constants/theme';
 import { useMyRanks } from '@/hooks/use-my-ranks';
+import { useNameAccents } from '@/hooks/use-name-accents';
 import { useTrophyHall } from '@/hooks/use-trophy-hall';
 import { fetchMyProgram } from '@/lib/api/house';
 import { fetchMyLogPosts, type MyLogPost } from '@/lib/api/my-log';
@@ -44,6 +45,8 @@ export function ProfileV2Screen() {
   const [program, setProgram] = useState<MyProgramRow | null>(null);
   const [posts, setPosts] = useState<MyLogPost[] | null>(null);
   const userId = profile?.id;
+  // Your Philoi+ name accent (0316), via the same Plus-checked read everyone else gets.
+  const myAccent = useNameAccents([userId])[userId ?? ''];
 
   useFocusEffect(
     useCallback(() => {
@@ -80,7 +83,7 @@ export function ProfileV2Screen() {
             <View style={styles.heroTop}>
               <IdentityAvatar name={profile.display_name} url={profile.avatar_url} size={AVATAR} cosmetics={cosmetics} />
               <View style={styles.heroText}>
-                <Text style={styles.name} numberOfLines={1}>
+                <Text style={[styles.name, myAccent ? { color: myAccent } : null]} numberOfLines={1}>
                   {profile.display_name}
                 </Text>
                 {profile.handle ? <Text style={styles.handle}>@{profile.handle}</Text> : null}

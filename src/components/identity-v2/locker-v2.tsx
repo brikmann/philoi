@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
@@ -8,15 +8,21 @@ import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-nativ
 import { FLAME_MIRROR_TRANSFORM, FLAME_PATH, FLAME_VIEWBOX } from '@/components/ui/flame-logo';
 import { Fonts } from '@/constants/theme';
 import { useInventory } from '@/hooks/use-inventory';
+import { useMyNameAccent } from '@/hooks/use-name-accents';
 import { usePhiloiPlus } from '@/hooks/use-philoi-plus';
 import { equipCosmetic, unequipCosmetic } from '@/lib/api/inventory';
+import { setNameAccent } from '@/lib/api/name-accents';
+import { claimTermDrop, fetchTermDrops, openDrops, type TermDrop } from '@/lib/api/term-drops';
 import { APP_ICONS, appIconSupported, currentAppIcon, setAppIcon, type AppIconKey, type AppIconOption } from '@/lib/app-icon';
 import { useAuth } from '@/lib/auth/auth-context';
-import { itemsOfType, titleLabel, type CatalogItem, type EquipSlot, type ItemType } from '@/lib/economy/catalog';
+import { getItem, itemsOfType, titleLabel, type CatalogItem, type EquipSlot, type ItemType } from '@/lib/economy/catalog';
 import { useLoadout, type Loadout } from '@/lib/economy/loadout';
 import { isPlusCosmetic } from '@/lib/economy/plus-cosmetics';
 import { RARITY_ORDER } from '@/lib/economy/rarity';
 import { getErrorMessage } from '@/lib/errors';
+import { NAME_ACCENTS, type NameAccentKey } from '@/lib/name-accent';
+import { PLUS_BENEFITS } from '@/lib/plus-benefits';
+import { daysLeftIn, termByKey } from '@/lib/term';
 
 import { FLARE_BEHAVIORS, flareBehaviorFor, resolveCosmetics, type EquippedCosmetics } from './equipped';
 import { CardThemeBackdrop, IdentityAvatar } from './renderers';
@@ -36,8 +42,18 @@ import { V2, V2_RADIUS } from './tokens';
 // shown only to people who own it — it was sold as never re-issued. Every item you already own stays
 // owned and equippable, Plus or not. The server is the gate (0313's equip_cosmetic); this screen only
 // draws the right lock.
+//
+// PHILOI+ UTILITY (PHILOI_PLUS_SPEC §5b/§5c, migration 0316):
+//   Name       a sixth rail row: one of six name accents (Rooms chat, DMs, your profile header).
+//              Set via set_name_accent (Plus-checked); "None" always clears.
+//   Term drops a shelf over the grid while a drop is open ("Winter 2027 drop · N days left"), one
+//              claim button per item; hidden when there's nothing open. Claimed drops sit in their
+//              category with a small term tag, wearable while you're Philoi+ (0316's equip gate).
+//              An unclaimed drop never shows in the grid: the shelf is the only way in.
+// Both stay hidden in release builds until 0316 is live in prod and the `shipped` flags in
+// lib/plus-benefits.ts are flipped; __DEV__ builds show them for walkthroughs.
 
-type CategoryKey = 'flame' | 'flare' | 'card' | 'icon';
+type CategoryKey = 'flame' | 'flare' | 'card' | 'icon' | 'name';
 
 type Category = { key: CategoryKey; label: string; type: ItemType | null; slot: EquipSlot | null };
 
@@ -48,9 +64,14 @@ const CATEGORIES: Category[] = [
   { key: 'icon', label: 'App icon', type: null, slot: null },
 ];
 
+const shipped = (key: string) => __DEV__ || PLUS_BENEFITS.some((b) => b.key === key && b.shipped);
+const NAME_ACCENT_ON = shipped('name-accent');
+const TERM_DROPS_ON = shipped('term-drops');
+const RAIL: Category[] = NAME_ACCENT_ON ? [...CATEGORIES, { key: 'name', label: 'Name', type: null, slot: null }] : CATEGORIES;
+
 type Tile =
-  | { kind: 'wear'; item: CatalogItem; plus: boolean }
-  | { kind: 'plus-locked'; item: CatalogItem }
+  | { kind: 'wear'; item: CatalogItem; plus: boolean; term?: string }
+  | { kind: 'plus-locked'; item: CatalogItem; term?: string }
   | { kind: 'earn'; item: CatalogItem }
   | { kind: 'none' };
 
@@ -66,6 +87,21 @@ export function LockerV2Screen() {
   const [preview, setPreview] = useState<Partial<Record<EquipSlot, CatalogItem | null>>>({});
   const [pending, setPending] = useState<string | null>(null);
   const [icon, setIcon] = useState<AppIconKey>(() => currentAppIcon());
+  const myAccent = useMyNameAccent(profile?.id);
+  const [accentBusy, setAccentBusy] = useState<NameAccentKey | 'none' | null>(null);
+  const [drops, setDrops] = useState<TermDrop[]>([]);
+  const [claiming, setClaiming] = useState<string | null>(null);
+
+  const loadDrops = useCallback(() => {
+    if (!TERM_DROPS_ON) return () => {};
+    let live = true;
+    fetchTermDrops().then((d) => live && setDrops(d));
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => loadDrops(), [loadDrops]);
+  const dropById = useMemo(() => new Map(drops.map((d) => [d.item_id, d])), [drops]);
 
   const live: Loadout = useMemo(() => {
     const merged: Loadout = { ...store };
@@ -88,6 +124,12 @@ export function LockerV2Screen() {
     );
     for (const item of all) {
       const mine = ownedIds.has(item.id);
+      // A term drop: only once claimed (the shelf is the only way in), wearable while Plus.
+      const drop = dropById.get(item.id);
+      if (drop) {
+        if (mine) out.push(isPlus ? { kind: 'wear', item, plus: true, term: drop.term_key } : { kind: 'plus-locked', item, term: drop.term_key });
+        continue;
+      }
       const plus = isPlusCosmetic(item);
       if (mine) out.push({ kind: 'wear', item, plus });
       else if (plus) out.push(isPlus ? { kind: 'wear', item, plus } : { kind: 'plus-locked', item });
@@ -95,7 +137,43 @@ export function LockerV2Screen() {
       // forge-pass-S1 you don't own, and starter items (everyone owns those): not shown.
     }
     return out;
-  }, [owned, cat, isPlus]);
+  }, [owned, cat, isPlus, dropById]);
+
+  const ownedIds = useMemo(() => new Set(owned.map((o) => o.id)), [owned]);
+  const open = useMemo(() => openDrops(drops), [drops]);
+
+  async function onAccent(key: NameAccentKey | null) {
+    if (key && !isPlus) {
+      router.push('/paywall');
+      return;
+    }
+    if (!profile?.id || accentBusy || (myAccent ?? null) === key) return;
+    setAccentBusy(key ?? 'none');
+    try {
+      await setNameAccent(profile.id, key);
+    } catch (e) {
+      Alert.alert("Couldn't change that", getErrorMessage(e, 'Something went wrong.'));
+    } finally {
+      setAccentBusy(null);
+    }
+  }
+
+  async function onClaim(drop: TermDrop) {
+    if (!isPlus) {
+      router.push('/paywall');
+      return;
+    }
+    if (claiming || ownedIds.has(drop.item_id)) return;
+    setClaiming(drop.item_id);
+    try {
+      await claimTermDrop(drop.item_id);
+      await refetch();
+    } catch (e) {
+      Alert.alert("Couldn't claim that", getErrorMessage(e, 'Something went wrong.'));
+    } finally {
+      setClaiming(null);
+    }
+  }
 
   function isOn(item: CatalogItem | null): boolean {
     if (!cat.slot) return false;
@@ -188,7 +266,7 @@ export function LockerV2Screen() {
         <View style={styles.body}>
           {/* ── left category rail ── */}
           <View style={styles.rail}>
-            {CATEGORIES.map((c) => {
+            {RAIL.map((c) => {
               const on = c.key === cat.key;
               return (
                 <Pressable
@@ -208,7 +286,35 @@ export function LockerV2Screen() {
           {/* ── items ── */}
           <ScrollView style={styles.flex} contentContainerStyle={styles.grid}>
             {showSpinner ? <ActivityIndicator color={V2.ember} style={{ marginTop: 24 }} /> : null}
-            {cat.key === 'icon'
+            {open.length > 0 && cat.type !== null ? (
+              <DropShelf drops={open} ownedIds={ownedIds} isPlus={isPlus} claiming={claiming} onClaim={(d) => void onClaim(d)} />
+            ) : null}
+            {cat.key === 'name' ? (
+              <>
+                <NameTile
+                  label="None"
+                  color={V2.ink}
+                  name={profile?.display_name ?? 'You'}
+                  on={!myAccent}
+                  locked={false}
+                  busy={accentBusy === 'none'}
+                  onPress={() => void onAccent(null)}
+                />
+                {NAME_ACCENTS.map((a) => (
+                  <NameTile
+                    key={a.key}
+                    label={a.label}
+                    color={a.color}
+                    name={profile?.display_name ?? 'You'}
+                    on={myAccent === a.key}
+                    locked={!isPlus}
+                    busy={accentBusy === a.key}
+                    onPress={() => void onAccent(a.key)}
+                  />
+                ))}
+                <Text style={styles.footNote}>Shows on your name in Rooms, DMs and your profile. Never on the Board.</Text>
+              </>
+            ) : cat.key === 'icon'
               ? APP_ICONS.map((o) => (
                   <IconTile key={o.key} option={o} on={o.key === icon} locked={o.plus && !isPlus} onPress={() => void onIcon(o)} />
                 ))
@@ -328,16 +434,20 @@ function ItemTile({
     : busy
       ? 'Equipping…'
       : tile.kind === 'plus-locked'
-        ? 'Philoi+'
+        ? tile.term
+          ? `${tile.term} · Philoi+`
+          : 'Philoi+'
         : tile.kind === 'earn'
           ? 'Earned'
           : tile.kind === 'none'
             ? 'No aura'
             : item?.type === 'FLARE'
               ? (FLARE_BEHAVIORS.find((b) => b.key === flareBehaviorFor(item))?.label ?? 'Glow')
-              : tile.kind === 'wear' && tile.plus
-                ? 'Philoi+'
-                : 'Yours';
+              : tile.kind === 'wear' && tile.term
+                ? tile.term
+                : tile.kind === 'wear' && tile.plus
+                  ? 'Philoi+'
+                  : 'Yours';
 
   return (
     <Pressable
@@ -425,6 +535,105 @@ function AppIconPreview({ option, size }: { option: AppIconOption; size: number 
   );
 }
 
+// ───────────────────────────── name accent + term drops ─────────────────────────────
+
+function NameTile({
+  label,
+  color,
+  name,
+  on,
+  locked,
+  busy,
+  onPress,
+}: {
+  label: string;
+  color: string;
+  name: string;
+  on: boolean;
+  locked: boolean;
+  busy: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={[styles.tile, on && styles.tileOn, locked && styles.tileLocked]}
+      accessibilityRole="button"
+      accessibilityLabel={`${label} name accent${on ? ', current' : locked ? ', Philoi+' : ''}`}>
+      <View style={styles.tileArt}>
+        <Text style={[styles.nameSample, { color }]} numberOfLines={1}>
+          {name.split(' ')[0]}
+        </Text>
+      </View>
+      <Text style={styles.tileName}>{label}</Text>
+      <Text style={[styles.tileSub, on && { color: V2.ember2 }, locked && { color: V2.gold }]}>
+        {busy ? 'Saving…' : on ? 'Current' : locked ? 'Philoi+' : label === 'None' ? 'Default' : 'Philoi+'}
+      </Text>
+      <View style={styles.corner}>
+        {on ? (
+          <View style={styles.check}>
+            <Ionicons name="checkmark" size={11} color={V2.onEmber} />
+          </View>
+        ) : locked ? (
+          <Ionicons name="lock-closed" size={12} color={V2.gold} />
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
+/** "Winter 2027 drop · 41 days left" and a claim button per item. Never random, never paid. */
+function DropShelf({
+  drops,
+  ownedIds,
+  isPlus,
+  claiming,
+  onClaim,
+}: {
+  drops: TermDrop[];
+  ownedIds: Set<string>;
+  isPlus: boolean;
+  claiming: string | null;
+  onClaim: (d: TermDrop) => void;
+}) {
+  const first = drops[0];
+  const term = termByKey(first.term_key);
+  const days = term ? daysLeftIn({ ...term, end: new Date(first.ends_at) }) : 0;
+  return (
+    <View style={styles.shelf}>
+      <Text style={styles.shelfTitle}>
+        {term?.label ?? first.term_key} drop · {days} {days === 1 ? 'day' : 'days'} left
+      </Text>
+      <Text style={styles.shelfSub}>Claim each one this term and it’s yours to keep.</Text>
+      {drops.map((d) => {
+        const item = getItem(d.item_id);
+        const have = ownedIds.has(d.item_id);
+        const busy = claiming === d.item_id;
+        return (
+          <View key={d.item_id} style={styles.shelfRow}>
+            <Text style={styles.shelfName} numberOfLines={1}>
+              {item?.name ?? d.item_id}
+            </Text>
+            <Text style={styles.shelfSlot}>{d.slot === 'flame' ? 'Flame' : d.slot === 'flare' ? 'Flare' : 'Card'}</Text>
+            <Pressable
+              onPress={() => onClaim(d)}
+              disabled={have || busy}
+              style={[styles.claim, have && styles.claimed]}
+              accessibilityRole="button"
+              accessibilityLabel={have ? `${item?.name ?? 'Item'} claimed` : `Claim ${item?.name ?? 'item'}`}>
+              {busy ? (
+                <ActivityIndicator size="small" color={V2.onEmber} />
+              ) : (
+                <Text style={[styles.claimText, have && styles.claimedText]}>{have ? 'Claimed' : isPlus ? 'Claim' : 'Philoi+'}</Text>
+              )}
+            </Pressable>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 // ───────────────────────────── rail glyphs ─────────────────────────────
 // Custom, not Ionicons: flame · concentric-ring flare · ID card · app icon (FIX-J).
 
@@ -453,6 +662,16 @@ function RailGlyph({ kind, color }: { kind: CategoryKey; color: string }) {
         <Circle cx="8" cy="11" r="2.2" fill={color} />
         <Path d="M4.9 16.2c.6-1.7 1.8-2.5 3.1-2.5s2.5.8 3.1 2.5" stroke={color} strokeWidth="1.4" fill="none" strokeLinecap="round" />
         <Path d="M13.5 10h5M13.5 13.2h3.6" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
+      </Svg>
+    );
+  }
+  if (kind === 'name') {
+    // "Aa" over an accent underline: your name, in a colour.
+    return (
+      <Svg width={s} height={s} viewBox="0 0 24 24">
+        <Path d="M3.5 16 7.5 5.5 11.5 16M5 12.2h5" stroke={color} strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        <Path d="M19.5 10.5v5.5M19.5 13a2.6 2.6 0 1 0 0 .1" stroke={color} strokeWidth="1.6" fill="none" strokeLinecap="round" />
+        <Path d="M3.5 20h17" stroke={color} strokeWidth="1.6" strokeLinecap="round" opacity={0.6} />
       </Svg>
     );
   }
@@ -528,5 +747,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingLeft: 8,
   },
+  nameSample: { fontFamily: Fonts.black, fontSize: 17, maxWidth: '92%' },
+  shelf: {
+    width: '100%',
+    padding: 12,
+    gap: 8,
+    borderRadius: V2_RADIUS.tile,
+    borderWidth: 1,
+    borderColor: V2.gold + '55',
+    backgroundColor: 'rgba(255,209,102,0.06)',
+    marginBottom: 4,
+  },
+  shelfTitle: { color: V2.gold, fontFamily: Fonts.black, fontSize: 13.5 },
+  shelfSub: { color: V2.dim, fontFamily: Fonts.body, fontSize: 11.5, marginTop: -4 },
+  shelfRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  shelfName: { flex: 1, color: V2.ink, fontFamily: Fonts.bodyBold, fontSize: 12.5 },
+  shelfSlot: { color: V2.dim, fontFamily: Fonts.bodySemiBold, fontSize: 11 },
+  claim: { minWidth: 72, alignItems: 'center', backgroundColor: V2.ember2, borderRadius: V2_RADIUS.pill, paddingHorizontal: 12, paddingVertical: 6 },
+  claimed: { backgroundColor: 'transparent', borderWidth: 1, borderColor: V2.line },
+  claimText: { color: V2.onEmber, fontFamily: Fonts.black, fontSize: 12 },
+  claimedText: { color: V2.dim },
   footNote: { width: '100%', color: V2.dim, fontFamily: Fonts.body, fontSize: 11, marginTop: 6, paddingHorizontal: 2 },
 });

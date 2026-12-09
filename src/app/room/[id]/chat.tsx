@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/ui/avatar';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { useNameAccents } from '@/hooks/use-name-accents';
 import { chatMarkRead, fetchChatLiveNow } from '@/lib/api/chat';
 import { campfirePhotoUrl, messagePhotoPaths } from '@/lib/api/messages';
 import {
@@ -132,6 +133,10 @@ export default function RoomChatScreen() {
   }, [id, load]);
 
   const groups = useMemo(() => groupRoomMessages(messages ?? []), [messages]);
+  // Philoi+ name accents for the authors on screen (0316): one batched, cached read per author set.
+  // An accent overrides the hash colour; everyone else keeps roomNameColor.
+  const authorIds = useMemo(() => groups.map((g) => g.head.user_id), [groups]);
+  const accents = useNameAccents(authorIds);
 
   const send = async () => {
     if (!id || !me || !draft.trim() || sending) return;
@@ -216,7 +221,7 @@ export default function RoomChatScreen() {
                   </Pressable>
                   <View style={styles.groupBody}>
                     <View style={styles.nameRow}>
-                      <Text style={[styles.name, { color: roomNameColor(g.head.user_id) }]}>
+                      <Text style={[styles.name, { color: accents[g.head.user_id] ?? roomNameColor(g.head.user_id) }]}>
                         {g.head.profiles?.display_name ?? 'Someone'}
                       </Text>
                       <Text style={styles.time}>{clock(g.head.created_at)}</Text>

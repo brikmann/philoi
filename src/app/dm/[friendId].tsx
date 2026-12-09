@@ -30,6 +30,7 @@ import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useChatSupport, useRoomMute } from '@/hooks/use-chat-support';
 import { useDmThread } from '@/hooks/use-dm-thread';
+import { useNameAccents } from '@/hooks/use-name-accents';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
 import { track } from '@/lib/analytics';
 import { chatDeleteMyMessage, reportChatMessage, type ChatAttachment } from '@/lib/api/chat';
@@ -209,6 +210,8 @@ export default function DmThreadScreen() {
   // get_presence (0245) + friends_on_map (0308), one batched read, refreshed while focused. Off
   // under v1: an empty id list makes the hook a no-op.
   const presenceMap = useChatPresence(UI_V2 && friendId ? [friendId] : []);
+  // Their Philoi+ name accent, if they wear one (0316); otherwise the header keeps its ink.
+  const friendAccent = useNameAccents([friendId])[friendId ?? ''];
   const friendPresence = friendId ? presenceMap.get(friendId) : undefined;
   const friendPresenceLine = presenceLine(friendPresence, formatRelativeTime);
 
@@ -245,7 +248,7 @@ export default function DmThreadScreen() {
             {UI_V2 ? <PresenceDot presence={friendPresence} size={11} style={styles.v2Dot} /> : null}
           </View>
           <View style={styles.whoText}>
-            <Text style={styles.name} numberOfLines={1}>
+            <Text style={[styles.name, friendAccent ? { color: friendAccent } : null]} numberOfLines={1}>
               {name}
             </Text>
             {UI_V2 && friendPresenceLine ? (
