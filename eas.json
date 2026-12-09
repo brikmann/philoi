@@ -60,7 +60,11 @@
         "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNvYXFnY3F1enl3YWRyZ2h6YmZqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI1OTE0NDUsImV4cCI6MjA5ODE2NzQ0NX0.CuJD8tYsF8eYm96TVEFXke2Tlnse_d67mvBNeKGj_Qs",
         "SUPABASE_URL": "https://auth.philoi.app",
         "REVENUECAT_IOS_KEY": "appl_PEPUaAMnUXdwvXlxBqUhKYxdwmI",
-        "REVENUECAT_ANDROID_KEY": "goog_CYTmPnqpPEjJtufdLOlhWbBSGzB"
+        "REVENUECAT_ANDROID_KEY": "goog_CYTmPnqpPEjJtufdLOlhWbBSGzB",
+        "EXPO_PUBLIC_UI_V2": "1",
+        "EXPO_PUBLIC_SNAP_CLIENT_ID": "7bb825d1-8351-424b-855d-68b9eda09f1d",
+        "FACEBOOK_APP_ID": "1170451941990731",
+        "EXPO_PUBLIC_FACEBOOK_APP_ID": "1170451941990731"
       },
       "android": {
         "buildType": "apk"
@@ -91,7 +95,11 @@
         "SUPABASE_URL": "https://auth.philoi.app",
         "STRAVA_CLIENT_ID": "267324",
         "REVENUECAT_IOS_KEY": "appl_PEPUaAMnUXdwvXlxBqUhKYxdwmI",
-        "REVENUECAT_ANDROID_KEY": "goog_CYTmPnqpPEjJtufdLOlhWbBSGzB"
+        "REVENUECAT_ANDROID_KEY": "goog_CYTmPnqpPEjJtufdLOlhWbBSGzB",
+        "EXPO_PUBLIC_UI_V2": "1",
+        "EXPO_PUBLIC_SNAP_CLIENT_ID": "7bb825d1-8351-424b-855d-68b9eda09f1d",
+        "FACEBOOK_APP_ID": "1170451941990731",
+        "EXPO_PUBLIC_FACEBOOK_APP_ID": "1170451941990731"
       }
     },
     "focus-nudge-dev": {
