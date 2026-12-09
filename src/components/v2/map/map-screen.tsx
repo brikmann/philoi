@@ -13,7 +13,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VenueInsightsAsk } from '@/components/faculty/venue-insights-ask';
 import { AppTopBar } from '@/components/nav/app-top-bar';
@@ -23,6 +23,7 @@ import { PRECISE_ACCURACY_M, useDeviceLocation } from '@/hooks/use-device-locati
 import { useAuth } from '@/lib/auth/auth-context';
 import { centroid, metresBetween, ON_CAMPUS_M, placeAt } from '@/lib/campus-geo';
 import { getErrorMessage } from '@/lib/errors';
+import { useFloatingFooterHeight } from '@/lib/floating-footer';
 import {
   checkInAt,
   checkInByLocation,
@@ -60,14 +61,19 @@ import { PlaceSheet } from './place-sheet';
 
 const REFRESH_MS = 60_000;
 
-// B1 §8 overlay placement, in the map area's own coordinates. The header (AppTopBar) sits above the
-// map area in normal flow and the GlobalFooter sits below the whole screen in normal flow, so the
-// map area's top edge IS the header's bottom and nothing here needs the inset or tab-bar height.
-/** The location chip: top-right, directly under the header. */
+// FULL BLEED (QA3). The map fills the whole screen, under the status bar and behind the bottom bar.
+// Everything else FLOATS over it: the header (padded by the top safe-area inset), the sheet (sitting
+// on the bottom bar, which itself floats on this route: GlobalFooter + lib/floating-footer), and the
+// chip / pill / banners / locate button, which are inset by the header above and sheet + bar below.
+// All overlay placement is in the map area's coordinates, which are the screen's.
+/** The location chip: top-right, just under the floating header. */
 const CHIP_TOP = 8;
 const CHIP_RIGHT = 16;
-/** The Friends/Places pill: bottom-centre, 16px above whatever sits under the map. */
+/** The Friends/Places pill: bottom-centre, 16px above the sheet. */
 const PILL_BOTTOM = 16;
+/** The locate (recentre) button: bottom-right, level with the pill. */
+const LOCATE_RIGHT = 16;
+const LOCATE_SIZE = 40;
 const PILL_FALLBACK_H = 40;
 
 /** An overlay's frame, from its own onLayout (it's absolutely positioned in the map area). */
@@ -116,6 +122,15 @@ export function MapScreenV2() {
   const [pillRect, onPillLayout] = useOverlayRect();
   const [bannerRect, onBannerLayout] = useOverlayRect();
   const [hintRect, onHintLayout] = useOverlayRect();
+  const [locateRect, onLocateLayout] = useOverlayRect();
+  const safe = useSafeAreaInsets();
+  const footerH = useFloatingFooterHeight();
+  const [headerH, setHeaderH] = useState(0);
+  const [sheetH, setSheetH] = useState(0);
+  const [recenterKey, setRecenterKey] = useState(0);
+  // Floating chrome over the map's edges. Before the header has measured, the status bar alone.
+  const topInset = headerH || safe.top;
+  const bottomInset = footerH + sheetH;
 
   const load = useCallback(async () => {
     if (!userId || !verified) {
@@ -219,19 +234,41 @@ export function MapScreenV2() {
   const showChip = !loading && places.length > 0;
   const showBanner = showChip && locOff;
   const showHint = mode === 'friends' && showChip && friends.length === 0;
+  const showLocate = showChip && onCampusFix != null;
+  const pillBottom = bottomInset + PILL_BOTTOM;
   // banners stack above the pill, never under it
-  const aboveBottom = PILL_BOTTOM + (pillRect?.h ?? PILL_FALLBACK_H) + 8;
+  const aboveBottom = pillBottom + (pillRect?.h ?? PILL_FALLBACK_H) + 8;
   const reserved = useMemo(() => {
     // The pill and the hint are measured inside full-width, bottom-anchored rows: x/w come from their
     // own layout, y from the map box minus the row's bottom offset.
     const fromBottom = (r: Rect | null, bottom: number): Rect | null => (r ? { ...r, y: box.h - bottom - r.h } : null);
     return [
-      fromBottom(pillRect, PILL_BOTTOM),
+      // the floating header and the sheet + bottom bar: no label goes under either
+      topInset > 0 ? { x: 0, y: 0, w: box.w, h: topInset } : null,
+      bottomInset > 0 ? { x: 0, y: box.h - bottomInset, w: box.w, h: bottomInset } : null,
+      fromBottom(pillRect, pillBottom),
       showChip ? chipRect : null,
       showBanner ? bannerRect : null,
       showHint ? fromBottom(hintRect, aboveBottom) : null,
+      showLocate ? locateRect : null,
     ].filter((r): r is Rect => r != null);
-  }, [pillRect, box.h, chipRect, bannerRect, hintRect, showChip, showBanner, showHint, aboveBottom]);
+  }, [
+    topInset,
+    bottomInset,
+    box.w,
+    box.h,
+    pillRect,
+    pillBottom,
+    chipRect,
+    bannerRect,
+    hintRect,
+    locateRect,
+    showChip,
+    showBanner,
+    showHint,
+    showLocate,
+    aboveBottom,
+  ]);
 
   const checkInHere = () =>
     run(async () => {
@@ -244,7 +281,7 @@ export function MapScreenV2() {
   // -- the gate --
   if (!verified) {
     return (
-      <SafeAreaView edges={['top']} style={styles.safe}>
+      <SafeAreaView edges={['top']} style={[styles.safe, { paddingBottom: footerH }]}>
         <AppTopBar title="Map" />
         <View style={styles.gate}>
           <View style={styles.gateIcon}>
@@ -264,14 +301,12 @@ export function MapScreenV2() {
   }
 
   return (
-    <SafeAreaView edges={['top']} style={styles.safe}>
-      <AppTopBar title="Map" />
-
+    <View style={styles.safe}>
       <View style={styles.mapArea} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
         {loading ? (
-          <ActivityIndicator color={V2.dim} style={{ marginTop: 80 }} />
+          <ActivityIndicator color={V2.dim} style={{ marginTop: topInset + 80 }} />
         ) : places.length === 0 ? (
-          <View style={styles.emptyMap}>
+          <View style={[styles.emptyMap, { paddingTop: topInset, paddingBottom: bottomInset }]}>
             <Ionicons name="map" size={34} color={V2.legend} />
             <Text style={styles.emptyTitle}>The map lights up soon</Text>
             <Text style={styles.emptyBody}>
@@ -288,6 +323,8 @@ export function MapScreenV2() {
             myPlaceId={me?.place_id ?? null}
             selectedPlaceId={selected}
             me={onCampusFix}
+            insets={{ top: topInset, bottom: bottomInset }}
+            recenterKey={recenterKey}
             reserved={reserved}
             onPlacePress={(p) => {
               setSelected(p.place_id);
@@ -303,7 +340,7 @@ export function MapScreenV2() {
             </Text>
           </View>
         ) : null}
-        <View style={styles.toggleWrap} pointerEvents="box-none">
+        <View style={[styles.toggleWrap, { bottom: pillBottom }]} pointerEvents="box-none">
           <View style={styles.toggle} onLayout={onPillLayout}>
             {(['friends', 'places'] as const).map((m) => (
               <Pressable
@@ -326,7 +363,7 @@ export function MapScreenV2() {
             onLayout={onChipLayout}
             onPress={locOff ? location.request : undefined}
             disabled={!locOff || location.status === 'unavailable'}
-            style={styles.locChip}
+            style={[styles.locChip, { top: topInset + CHIP_TOP }]}
             accessibilityRole={locOff ? 'button' : 'text'}
             accessibilityLabel={locOff ? 'Turn on location' : undefined}>
             <View
@@ -361,9 +398,31 @@ export function MapScreenV2() {
             ) : null}
           </View>
         ) : null}
+
+        {/* locate: back to your dot after a pinch/pan (the first fix centres on its own) */}
+        {showLocate ? (
+          <Pressable
+            onLayout={onLocateLayout}
+            onPress={() => setRecenterKey((n) => n + 1)}
+            style={[styles.locate, { bottom: pillBottom }]}
+            accessibilityRole="button"
+            accessibilityLabel="Centre on my location"
+            hitSlop={6}>
+            <Ionicons name="locate" size={19} color={V2.ink} />
+          </Pressable>
+        ) : null}
       </View>
 
-      <View style={styles.sheet}>
+      {/* the floating header: over the map, under the status bar's inset */}
+      <View
+        style={[styles.header, { paddingTop: safe.top }]}
+        onLayout={(e) => setHeaderH(Math.round(e.nativeEvent.layout.height))}>
+        <AppTopBar title="Map" />
+      </View>
+
+      <View
+        style={[styles.sheet, { bottom: footerH }]}
+        onLayout={(e) => setSheetH(Math.round(e.nativeEvent.layout.height))}>
         <Pressable onPress={() => setSheetOpen((o) => !o)} style={styles.grabber} accessibilityLabel="Toggle sheet">
           <View style={styles.grabBar} />
         </Pressable>
@@ -535,13 +594,27 @@ export function MapScreenV2() {
         onClose={() => setCard(null)}
         onSelect={(f) => setCard((c) => (c ? { ...c, friend: f } : c))}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: V2.bg },
-  toggleWrap: { position: 'absolute', bottom: PILL_BOTTOM, left: 0, right: 0, alignItems: 'center', zIndex: 5 },
+  toggleWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 5 },
+  header: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: 'rgba(11,7,24,0.72)' },
+  locate: {
+    position: 'absolute',
+    right: LOCATE_RIGHT,
+    zIndex: 6,
+    width: LOCATE_SIZE,
+    height: LOCATE_SIZE,
+    borderRadius: LOCATE_SIZE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(14,10,28,0.85)',
+    borderWidth: 1,
+    borderColor: V2.line,
+  },
   toggle: {
     flexDirection: 'row',
     backgroundColor: 'rgba(14,10,28,0.85)',
@@ -554,7 +627,7 @@ const styles = StyleSheet.create({
   toggleOn: { backgroundColor: V2.ember },
   toggleText: { color: V2.dim, fontSize: 13, fontWeight: '700' },
   toggleTextOn: { color: V2.ctaInk },
-  mapArea: { flex: 1, overflow: 'hidden' },
+  mapArea: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' },
   emptyMap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 32 },
   emptyTitle: { color: V2.ink, fontSize: 16, fontWeight: '800', textAlign: 'center' },
   emptyBody: { color: V2.dim, fontSize: 13, textAlign: 'center', lineHeight: 19 },
@@ -569,6 +642,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   sheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
     backgroundColor: '#140e26',
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
@@ -618,7 +694,6 @@ const styles = StyleSheet.create({
   checkInText: { color: V2.ctaInk, fontSize: 12, fontWeight: '900' },
   locChip: {
     position: 'absolute',
-    top: CHIP_TOP,
     right: CHIP_RIGHT,
     zIndex: 6,
     flexDirection: 'row',
