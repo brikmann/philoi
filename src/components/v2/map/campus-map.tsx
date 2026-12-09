@@ -26,13 +26,33 @@ const PAD = 44;
 /** Words, not a ♥ glyph: no symbol-as-icon on the map (QA round 1). */
 const friendsLabel = (n: number) => `${n} ${n === 1 ? 'friend' : 'friends'}`;
 
+/** The map is full bleed (QA3): the header floats over its top and the sheet + bottom bar over its
+ *  bottom. Venues are fitted into the window between them, never under a floating control. */
+export type MapInsets = { top: number; bottom: number };
+const NO_INSETS: MapInsets = { top: 0, bottom: 0 };
+/** Never fit into a window thinner than this, however tall the sheet gets. */
+const MIN_WINDOW_H = 160;
+
+function visibleWindow(h: number, insets: MapInsets): { top: number; h: number } {
+  const vh = Math.max(MIN_WINDOW_H, h - insets.top - insets.bottom);
+  return { top: Math.max(0, Math.min(insets.top, h - vh)), h: Math.min(vh, h) };
+}
+
 /**
- * Equirectangular fit of the registry into w×h, preserving aspect. `extra` (your own fix, when
- * you're on campus) joins the fit so the map is framed on you as well as the venues.
+ * Equirectangular fit of the registry into the visible window of w×h, preserving aspect. `extra`
+ * (your own fix, when you're on campus) joins the fit so the map is framed on you as well as the
+ * venues.
  */
-export function useProjection(places: LivePlace[], w: number, h: number, extra?: { lat: number; lng: number } | null) {
+export function useProjection(
+  places: LivePlace[],
+  w: number,
+  h: number,
+  extra?: { lat: number; lng: number } | null,
+  insets: MapInsets = NO_INSETS
+) {
   const eLat = extra?.lat;
   const eLng = extra?.lng;
+  const { top, h: vh } = visibleWindow(h, insets);
   return useMemo(() => {
     if (places.length === 0 || w <= 0 || h <= 0) return null;
     const lat0 = places.reduce((s, p) => s + p.lat, 0) / places.length;
@@ -46,14 +66,14 @@ export function useProjection(places: LivePlace[], w: number, h: number, extra?:
     const maxY = Math.max(...ys);
     const spanX = Math.max(maxX - minX, 1e-4);
     const spanY = Math.max(maxY - minY, 1e-4);
-    const scale = Math.min((w - PAD * 2) / spanX, (h - PAD * 2) / spanY);
+    const scale = Math.min((w - PAD * 2) / spanX, (vh - PAD * 2) / spanY);
     const offX = (w - spanX * scale) / 2;
-    const offY = (h - spanY * scale) / 2;
+    const offY = top + (vh - spanY * scale) / 2;
     return (lat: number, lng: number): Pt => ({
       x: offX + (lng * k - minX) * scale,
       y: offY + (maxY - lat) * scale,
     });
-  }, [places, w, h, eLat, eLng]);
+  }, [places, w, h, eLat, eLng, top, vh]);
 }
 
 /** A category-coloured teardrop pin, 26×34, tip at the bottom centre. */
@@ -160,6 +180,8 @@ function Pulse({ size, color, active }: { size: number; color: string; active: b
 type View3 = { k: number; tx: number; ty: number };
 const IDENTITY: View3 = { k: 1, tx: 0, ty: 0 };
 const MAX_ZOOM = 4;
+/** Zoom the map opens at when it centres on your fix (at 1× the fit can't pan, so it can't centre). */
+const FOLLOW_ZOOM = 2;
 const LABEL_SETTLE_MS = 140;
 
 function clampView(v: View3, w: number, h: number): View3 {
@@ -226,6 +248,8 @@ export function CampusMap({
   myPlaceId,
   selectedPlaceId,
   me,
+  insets = NO_INSETS,
+  recenterKey = 0,
   reserved,
   onPlacePress,
   onFriendsPress,
@@ -239,15 +263,37 @@ export function CampusMap({
   selectedPlaceId: string | null;
   /** Your own fix, only when you're on campus. Frames the map and draws your dot. */
   me?: { lat: number; lng: number } | null;
+  /** Floating chrome over the map's top and bottom edges (header; sheet + bottom bar). */
+  insets?: MapInsets;
+  /** Centre on `me` once per value: the first fix centres automatically, the locate button bumps it. */
+  recenterKey?: number;
   /** Overlay rects (in this map's coordinates) no label may sit under: chips, pill, banners. */
   reserved: Box[];
   onPlacePress: (p: LivePlace) => void;
   onFriendsPress: (atPlace: LivePlace, friends: FriendOnMap[]) => void;
 }) {
-  const fitted = useProjection(places, width, height, me);
+  const fitted = useProjection(places, width, height, me, insets);
+  const win = visibleWindow(height, insets);
 
   // live view (every gesture frame) and the settled one the labels are chosen from
   const [rawView, setRawView] = useState<View3>(IDENTITY);
+
+  // FOLLOW (QA3): centre on your fix the first time it lands (and whenever the locate button bumps
+  // recenterKey), zoomed in so the centring can actually move the view. Adjusted during render, not
+  // in an effect: the next paint is already centred. After that the view is the user's; a moving
+  // fix never yanks it back.
+  const [centredFor, setCentredFor] = useState<number | null>(null);
+  if (me && fitted && width > 0 && height > 0 && centredFor !== recenterKey) {
+    setCentredFor(recenterKey);
+    const b = fitted(me.lat, me.lng);
+    setRawView(
+      clampView(
+        { k: FOLLOW_ZOOM, tx: width / 2 - b.x * FOLLOW_ZOOM, ty: win.top + win.h / 2 - b.y * FOLLOW_ZOOM },
+        width,
+        height
+      )
+    );
+  }
   const view = clampView(rawView, width, height);
   const [settled, setSettled] = useState<View3>(IDENTITY);
   const { k, tx, ty } = view;
@@ -341,7 +387,12 @@ export function CampusMap({
     );
   }, [fitted, settled, width, height, mode, places, selectedPlaceId, friendsByPlace, reserved]);
 
-  const grounds = { x: (PAD / 2) * k + tx, y: (PAD / 2) * k + ty, w: (width - PAD) * k, h: (height - PAD) * k };
+  const grounds = {
+    x: (PAD / 2) * k + tx,
+    y: (win.top + PAD / 2) * k + ty,
+    w: (width - PAD) * k,
+    h: (win.h - PAD) * k,
+  };
 
   return (
     <View

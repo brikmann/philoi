@@ -1,5 +1,6 @@
 import { usePathname, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomBar, TAB_SLOTS, type TabKey } from '@/components/nav/bottom-bar';
@@ -8,6 +9,7 @@ import { UI_V2 } from '@/constants/feature-flags';
 import { useActiveSession } from '@/lib/active-session-context';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useClubMode } from '@/lib/club/club-mode';
+import { FULL_BLEED_PATHS, setFloatingFooterHeight } from '@/lib/floating-footer';
 
 // THE FOOTER THAT NEVER GOES AWAY (ui_pass2 §2).
 //
@@ -120,14 +122,23 @@ function GlobalFooterV2() {
   }, [onTab]);
 
   const usable = Boolean(session) && !needsHandle && !needsConsent && !needsAccountDisabled;
-  if (!usable || isHidden(pathname)) return null;
+  const shown = usable && !isHidden(pathname);
+  // Full-bleed routes (the v2 Map): the bar floats OVER the screen instead of sitting under it, so
+  // the map runs to the bottom edge behind it. The screen insets its own controls by the height
+  // published here (lib/floating-footer).
+  const floating = shown && FULL_BLEED_PATHS.has(pathname);
+  useEffect(() => {
+    if (!floating) setFloatingFooterHeight(0);
+  }, [floating]);
+  if (!shown) return null;
 
-  return (
+  const bar = (
     <BottomBarV2
       active={onTab ?? lastTab}
       sessionLive={Boolean(activeSession)}
       bottomInset={insets.bottom}
       club={Boolean(activeClub)}
+      floating={floating}
       onSelect={(key) => {
         const slot = V2_SLOTS.find((s) => s.key === key);
         if (!slot) return;
@@ -142,7 +153,20 @@ function GlobalFooterV2() {
       }}
     />
   );
+  if (!floating) return bar;
+  return (
+    <View
+      style={styles.floating}
+      pointerEvents="box-none"
+      onLayout={(e) => setFloatingFooterHeight(e.nativeEvent.layout.height)}>
+      {bar}
+    </View>
+  );
 }
+
+const styles = StyleSheet.create({
+  floating: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+});
 
 function GlobalFooterV1() {
   const router = useRouter();

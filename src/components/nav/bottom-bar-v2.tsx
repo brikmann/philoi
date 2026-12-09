@@ -53,6 +53,7 @@ export function BottomBarV2({
   bottomInset,
   onSelect,
   club = false,
+  floating = false,
 }: {
   active: V2TabKey | null;
   /** Club mode (S2): the center reads Broadcast, in club purple, instead of Lock in. */
@@ -61,15 +62,23 @@ export function BottomBarV2({
   sessionLive: boolean;
   bottomInset: number;
   onSelect: (key: V2SlotKey) => void;
+  /** Floating over a full-bleed screen (the v2 Map): translucent, so the map reads through it. */
+  floating?: boolean;
 }) {
   // Afterglow (B1_DECISIONS §7): the bar goes translucent over the root night sky, so the screen and
   // the tab bar are one continuous sky. The gradient stays mounted and just hides, so turning the
   // mode off restores the bar in place.
   const night = useAfterglowMode().on;
   return (
-    <View style={[styles.wrap, night && styles.wrapNight, { paddingBottom: Math.max(bottomInset, 10) }]}>
+    <View
+      style={[
+        styles.wrap,
+        night && styles.wrapNight,
+        floating && styles.wrapFloating,
+        { paddingBottom: Math.max(bottomInset, 10) },
+      ]}>
       <Svg
-        style={[StyleSheet.absoluteFill, night && styles.hidden]}
+        style={[StyleSheet.absoluteFill, (night || floating) && styles.hidden]}
         width="100%"
         height="100%"
         preserveAspectRatio="none">
@@ -147,6 +156,10 @@ const styles = StyleSheet.create({
   wrapNight: {
     backgroundColor: 'rgba(5,3,12,0.55)',
     borderTopColor: 'rgba(185,170,255,0.12)',
+  },
+  wrapFloating: {
+    backgroundColor: 'rgba(14,9,32,0.78)',
+    borderTopColor: 'rgba(185,170,255,0.14)',
   },
   hidden: { opacity: 0 },
   bar: {
