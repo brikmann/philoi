@@ -12,13 +12,13 @@ import { useAfterglowMode } from '@/lib/afterglow-mode';
 //
 // The center is LOCK-IN, not Post. Lock-in used to sit under the Board icon and people couldn't find
 // it; it's the primary action, so it gets the raised ember button and goes to the one 4-tile picker
-// (/lockin). Post is not in the bar at all: it's your own avatar with a + at the head of the Log's
+// (/lock-in, components/v2/lockin/lockin-picker-v2.tsx). Post is not in the bar at all: it's your own avatar with a + at the head of the Log's
 // story rail (components/log/story-rail.tsx), exactly like IG. The Board keeps a slot, demoted from
 // the center.
 //
 // Profile is not a slot — it's the avatar in the header (AppTopBar under UI_V2).
-// Routes: Log = the (tabs) index, Map = (tabs)/map, Lock in = (tabs)/lockin, Board =
-// (tabs)/leaderboards, Chat = (tabs)/chat.
+// Routes: Log = the (tabs) index, Map = (tabs)/map, Lock in = (tabs)/lock-in, Board =
+// (tabs)/board, Chat = (tabs)/chat. (tabs)/lockin and (tabs)/leaderboards are redirects for old links.
 
 export type V2TabKey = 'log' | 'map' | 'lockin' | 'board' | 'chat';
 export type V2SlotKey = V2TabKey;

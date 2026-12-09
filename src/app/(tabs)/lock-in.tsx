@@ -10,6 +10,8 @@ import { EmberCta } from '@/components/lockin-hub/ember-cta';
 import { HubChallenges, HubFeed, HubPeopleCard, HubStandingsRow, SectionLabel } from '@/components/lockin-hub/hub-sections';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { NavGlyph, type NavGlyphName } from '@/components/ui/nav-glyph';
+import { LockInPickerV2 } from '@/components/v2/lockin/lockin-picker-v2';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useActiveSession } from '@/lib/active-session-context';
 import { itemAttachments } from '@/lib/agora-attachment';
@@ -22,11 +24,9 @@ import {
   type PeopleActiveNow,
   type PeopleWeek,
 } from '@/lib/api/home';
-import { checkInAt } from '@/lib/api/presence';
 import { fetchMySocialChallenges } from '@/lib/api/social-challenges';
 import { useCompetition } from '@/lib/competition';
-import { setSessionAudioChoice } from '@/lib/economy/equipped-audio';
-import { goalTypeForChoice } from '@/lib/goal-types';
+import { startLockIn } from '@/lib/lockin-start';
 import type { AgoraItem, FitnessActivity, LockInCategory, SocialChallenge } from '@/types/database';
 
 // LOCK IN — the tab (ShareSpot ss4 §A, mock 347). Pencil icon on the bar: the study/project signal,
@@ -82,7 +82,14 @@ function disciplineForPlace(category: string | undefined): Discipline | null {
   return null;
 }
 
+// UI_V2 (FEED_AND_NAV §4, FIX-B "Final nav"): this route is THE one 4-tile picker — Study /
+// Assignments / Gym / Cardio — that the center bar button and every "Start a lock-in" land on. The
+// v1 hub below (your week, your people, feed, challenges) stays for !UI_V2 builds only.
 export default function LockInTab() {
+  return UI_V2 ? <LockInPickerV2 /> : <LockInHubV1 />;
+}
+
+function LockInHubV1() {
   const router = useRouter();
   const { session: activeSession } = useActiveSession();
   const competition = useCompetition();
@@ -145,21 +152,7 @@ export default function LockInTab() {
   );
 
   function start() {
-    // Same contract as the goal picker's handleStart: audio reset on every start, and the gym
-    // session gets its energy param so start_workout runs once the lock-in exists.
-    setSessionAudioChoice(undefined);
-    // Best-effort: a failed check-in (unverified, 0308 not live) must never block the start.
-    if (place) checkInAt(place.id).catch(() => {});
-    router.push({
-      pathname: '/lock-in/session',
-      params: {
-        type: goalTypeForChoice(picked.category, picked.activity ?? null),
-        category: picked.category,
-        ...(picked.activity ? { activity: picked.activity } : {}),
-        ...(picked.activity === 'strength' ? { energy: 'same' } : {}),
-        ...(place ? { place: place.id } : {}),
-      },
-    });
+    startLockIn(router, { category: picked.category, activity: picked.activity }, place?.id ?? null);
     setPlace(null);
   }
 
