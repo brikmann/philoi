@@ -1,4 +1,4 @@
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,7 +8,7 @@ import { LeaderboardPanel } from '@/components/campfire/leaderboard-panel';
 import { CampfireBannerArt } from '@/components/campfire-banner-art';
 import { CampfireOptionsSheet } from '@/components/campfire-options-sheet';
 import { CircleTimeline } from '@/components/circle-timeline';
-import { ErrorBoundary } from '@/components/error-boundary';
+import { ErrorBoundary as SubtreeBoundary } from '@/components/error-boundary';
 import { Icon } from '@/components/ui/icon';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { Screen } from '@/components/ui/screen';
@@ -21,6 +21,7 @@ import { useChatSupport, useMarkRoomReadWhileFocused } from '@/hooks/use-chat-su
 import { useGroup } from '@/hooks/use-group';
 import { useMyGroups } from '@/hooks/use-my-groups';
 import { track } from '@/lib/analytics';
+import { Sentry } from '@/lib/sentry';
 import { fetchCampfireMembers } from '@/lib/api/groups';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useFlameRamp } from '@/lib/economy/flame-ramp';
@@ -127,6 +128,34 @@ function HeaderVeil() {
   );
 }
 
+// QA3 (5a): a render-time throw anywhere in a campfire — the v2 header, the challenge banner, a row
+// of the chat — had no boundary between it and the root, and in a Release build that takes the
+// whole app down. expo-router wraps this route in its own boundary when the file exports one, so a
+// throw now stays on this screen, reports to Sentry with its stack, and says what broke.
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const router = useRouter();
+  useEffect(() => {
+    Sentry.captureException(error, { tags: { boundary: 'group-screen' } });
+  }, [error]);
+  return (
+    <Screen>
+      <View style={styles.crash}>
+        <Text style={styles.crashTitle}>This campfire didn&apos;t open</Text>
+        <Text style={styles.crashBody}>{error.message || 'Something went wrong drawing this screen.'}</Text>
+        <Pressable style={styles.crashRetry} onPress={() => void retry()} accessibilityRole="button">
+          <Text style={styles.crashRetryText}>Try again</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/chat'))}
+          hitSlop={8}
+          accessibilityRole="button">
+          <Text style={styles.crashBack}>Back to Chat</Text>
+        </Pressable>
+      </View>
+    </Screen>
+  );
+}
+
 export default function GroupScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -219,9 +248,9 @@ export default function GroupScreen() {
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         {/* Decorative backdrop — if a scene ever throws, degrade to no banner (Sentry logs it)
             rather than white-screen the whole campfire. */}
-        <ErrorBoundary fallback={null}>
+        <SubtreeBoundary fallback={null}>
           <CampfireBannerArt itemKey={group?.banner_item_id} variant="screen" animated />
-        </ErrorBoundary>
+        </SubtreeBoundary>
       </View>
 
       {/* ── the top bar (mock 101 frame 1, restyled to mock 174's cover header) ────────────────
@@ -356,6 +385,12 @@ export default function GroupScreen() {
 }
 
 const styles = StyleSheet.create({
+  crash: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.two, padding: Spacing.five },
+  crashTitle: { fontFamily: Fonts.bodySemiBold, fontSize: 17, color: Colors.ink, textAlign: 'center' },
+  crashBody: { fontFamily: Fonts.body, fontSize: 13, color: Colors.muted, textAlign: 'center', marginBottom: Spacing.three },
+  crashRetry: { backgroundColor: Colors.coral, borderRadius: 999, paddingVertical: Spacing.three, paddingHorizontal: Spacing.six },
+  crashRetryText: { fontFamily: Fonts.bodySemiBold, fontSize: 15, color: Colors.ink },
+  crashBack: { fontFamily: Fonts.bodySemiBold, fontSize: 13.5, color: Colors.muted, paddingVertical: Spacing.two },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',

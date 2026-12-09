@@ -16,6 +16,13 @@ type ErrorBoundaryProps = {
    * user to where that work landed instead. */
   exitTo?: string;
   exitLabel?: string;
+  /** Leave the screen yourself instead of `router.replace(exitTo)`. For a screen presented as a
+   * modal: replace() swaps the modal for a SECOND (tabs) navigator stacked on the first, and the
+   * reset that used to come with it re-mounted the crashed subtree for a frame on the way out. With
+   * this set, the fallback stays up until the screen is gone. */
+  onExit?: () => void;
+  /** Called when "Try again" clears the error, before the children re-mount. */
+  onRetry?: () => void;
   /** When set, this is rendered instead of the full recovery UI on error — for a non-essential,
    * decorative subtree (e.g. an animated banner backdrop) that should fail to nothing rather than
    * trap the screen behind an alert. `fallback={null}` = degrade silently. Sentry still logs it. */
@@ -42,10 +49,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   handleRetry = () => {
+    this.props.onRetry?.();
     this.setState({ error: null });
   };
 
   handleGoHome = () => {
+    if (this.props.onExit) {
+      this.props.onExit();
+      return;
+    }
     this.setState({ error: null });
     router.replace((this.props.exitTo ?? '/') as Parameters<typeof router.replace>[0]);
   };

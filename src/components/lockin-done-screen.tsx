@@ -20,6 +20,7 @@ import { fetchLockInPassCredit, type LockInPassCredit } from '@/lib/api/forge-pa
 import { fetchMyWeek, fetchPeopleWeek, weekHeadline, type MyWeek, type PeopleWeek } from '@/lib/api/home';
 import { fetchCheckInClips } from '@/lib/api/gym-clips';
 import { setCheckInCaption } from '@/lib/api/lock-ins';
+import type { ReceivedCheer } from '@/lib/api/lockin-cheers';
 import { useAuth } from '@/lib/auth/auth-context';
 import { levelFromXp, SEASON } from '@/lib/economy/forge-pass';
 import { getErrorMessage } from '@/lib/errors';
@@ -54,6 +55,9 @@ export type LockInDoneScreenProps = {
    * capture target lives on the screen that owns the card, so this is just the tap. */
   onShare?: () => void;
   sharing?: boolean;
+  /** Cheers this session received, snapshotted at Stop (lock-in/session.tsx). Read by the v2
+   *  screen only; v1 never showed them. */
+  cheers?: ReceivedCheer[];
 };
 
 const XP_COUNT_MS = 1100;
