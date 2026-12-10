@@ -12,6 +12,8 @@ import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
 import { fetchAgoraFeed } from '@/lib/api/agora';
+import { fetchMyFriends } from '@/lib/api/friends';
+import { useAuth } from '@/lib/auth/auth-context';
 import { fetchFriendsOnMap } from '@/lib/api/presence';
 import { getErrorMessage } from '@/lib/errors';
 import { logItemKey, useLogSaves } from '@/lib/log-saves';
@@ -31,11 +33,14 @@ import type { AgoraItem, AgoraScope } from '@/types/database';
 // the Places deck. The top is the STORY RAIL (your avatar + Post, then friends who posted today) —
 // it replaced the live-spots rail, whose job (where is campus live?) is the Places deck now.
 //
-// Scope is 'friends'. With nothing from friends it falls back to 'all' (friends + your rooms) and then
-// 'everyone', so the Log never opens on a void — the v1 feed's rule, kept — and says it fell back.
+// Scope is 'log' (QA3 C): friends + you + your rooms, plus anyone's post dialled 'public', plus
+// 'campus' posts when you're a verified student of that campus — each post's own dial and blocks are
+// enforced by get_agora_feed (supabase/pending/qa3_log_feed_scope.sql). On a server without 'log'
+// that call comes back empty and the old chain runs: 'friends', then 'all' (friends + your rooms),
+// then 'everyone', so the Log never opens on a void — the v1 feed's rule, kept — and says it fell back.
 
 const PAGE = 30;
-const SCOPES: AgoraScope[] = ['friends', 'all', 'everyone'];
+const SCOPES: AgoraScope[] = ['log', 'friends', 'all', 'everyone'];
 
 /**
  * Never open the Log on a study moment: if the newest items are a run of quiet moments, the newest
@@ -74,10 +79,12 @@ export function DailyLog() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [usedScope, setUsedScope] = useState<AgoraScope>('friends');
+  const [usedScope, setUsedScope] = useState<AgoraScope>('log');
   const [commenting, setCommenting] = useState<AgoraItem | null>(null);
   const [liveFriendIds, setLiveFriendIds] = useState<Set<string>>(() => new Set());
+  const [friendIds, setFriendIds] = useState<Set<string> | null>(null);
   const done = useRef(false);
+  const myId = useAuth().session?.user.id;
   const { isSaved, toggle } = useLogSaves();
 
   const load = useCallback(async () => {
@@ -89,11 +96,19 @@ export function DailyLog() {
       for (const s of SCOPES) {
         scope = s;
         next = await fetchAgoraFeed(s, null, PAGE);
+        // A server without the 'log' arm still answers it with your own posts (get_agora_feed always
+        // adds "yourself"), so a 'log' page of only your own posts falls through to the old chain —
+        // which, on either server, starts with those same posts plus your friends'.
+        if (s === 'log' && next.every((i) => i.user_id === myId)) continue;
         if (next.length > 0) break;
       }
       // Who's on a campus spot right now — only for the rail's green dot; a failure just means no dots.
       fetchFriendsOnMap()
         .then((f) => setLiveFriendIds(new Set(f.map((x) => x.user_id))))
+        .catch(() => {});
+      // The story rail is friends-only, and 'log' now carries non-friends' posts too.
+      fetchMyFriends()
+        .then((f) => setFriendIds(new Set(f.map((x) => x.friend_id))))
         .catch(() => {});
       if (next.length < PAGE) done.current = true;
       setUsedScope(scope);
@@ -102,7 +117,7 @@ export function DailyLog() {
       setError(getErrorMessage(e, 'Could not load the Log.'));
       setItems((prev) => prev ?? []);
     }
-  }, []);
+  }, [myId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -134,6 +149,13 @@ export function DailyLog() {
     const ordered = leadWithMedia(items ?? []);
     return night ? tonightFirst(ordered) : ordered;
   }, [items, night]);
+  // Until the friend list loads (or if it fails), only a scope that is friends-only by construction
+  // feeds the rail unfiltered.
+  const friendItems = useMemo(() => {
+    const all = items ?? [];
+    if (friendIds) return all.filter((i) => friendIds.has(i.user_id));
+    return usedScope === 'friends' ? all : [];
+  }, [items, friendIds, usedScope]);
   // One batched read of every author's public loadout (FIX-J: flare/flame/card on feed posts).
   const authorIds = useMemo(() => (items ?? []).map((i) => i.user_id), [items]);
   const loadouts = usePublicLoadouts(authorIds);
@@ -154,10 +176,10 @@ export function DailyLog() {
         ItemSeparatorComponent={Separator}
         ListHeaderComponent={
           <View>
-            <StoryRail items={items ?? []} liveFriendIds={liveFriendIds} />
+            <StoryRail items={friendItems} liveFriendIds={liveFriendIds} />
             <AfterglowSection items={items ?? []} />
             <ClubEventsStrip />
-            {items && items.length > 0 && usedScope !== 'friends' ? (
+            {items && items.length > 0 && (usedScope === 'all' || usedScope === 'everyone') ? (
               <Text style={styles.fallback}>
                 {usedScope === 'all' ? 'Nothing from friends yet, so here’s your campfires.' : 'Nothing from friends yet, so here’s campus.'}
               </Text>

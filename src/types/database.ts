@@ -4413,7 +4413,9 @@ export type StepDayInput = {
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
 /** The feed's reach dials. Narrowest → widest, the order the chips render in. */
-export type AgoraScope = 'friends' | 'campfires' | 'university' | 'global' | 'all' | 'everyone';
+/** 'log' (QA3, supabase/pending/qa3_log_feed_scope.sql): the v2 Log — 'all' plus posts dialled
+ *  public, plus campus posts for verified students of that campus. */
+export type AgoraScope = 'friends' | 'campfires' | 'university' | 'global' | 'all' | 'everyone' | 'log';
 
 /**
  * Who a post is for (0280, mock 320) — generated server-side from campfire_id / forest_id /
