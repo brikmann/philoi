@@ -1,13 +1,10 @@
 import { useEffect } from 'react';
 
-import { useRankProjection } from '@/hooks/use-rank-projection';
 import { useActiveSession } from '@/lib/active-session-context';
 import { useEquipped } from '@/lib/economy/loadout';
-import { formatProjection } from '@/lib/api/xp-rate';
 import { GOAL_TYPE_META } from '@/lib/goal-types';
 import { endLiveActivity, startLiveActivity, updateLiveActivity } from '@/lib/live-activity';
 import { clockAnchorMs } from '@/lib/lock-in-clock';
-import { formatRankTier, nextRank, xpProgressRatio } from '@/lib/rank-tiers';
 
 // Renders nothing. Drives the out-of-app live surfaces (#87) — the iOS Live Activity and the
 // Android ongoing notification — off the one active-session store.
@@ -19,9 +16,8 @@ import { formatRankTier, nextRank, xpProgressRatio } from '@/lib/rank-tiers';
 
 export function LiveActivitySync() {
   const { session, loading } = useActiveSession();
-  // Only fetches while something is actually running. Rank can't move mid-session (it moves when a
-  // check-in POSTS, which ends the session), so this resolves once per session rather than polling.
-  const rankProjection = useRankProjection(!!session);
+  // No rank on the out-of-app surfaces (rank is not shown anywhere, QA3 #4). An empty rankLabel
+  // makes both natives drop the rank line and bar (Android rankLine/setProgress, iOS hasRank).
   // The flare is a lock-in cosmetic now (punchlist 15.2), so the session's out-of-app surfaces are
   // the only place the flex is visible to anyone but the owner. null for the empty slot, which is
   // most users, and which leaves both surfaces on their default styling.
@@ -55,16 +51,14 @@ export function LiveActivitySync() {
       return;
     }
 
-    // No rank yet on the first paint — the card goes up immediately with the wordmark and clock
-    // (the parts that matter), and the effect below fills the bar in when the read lands. Waiting
-    // for the network here would mean a lock screen with no timer on it for a second or two.
+    // The card goes up immediately with the wordmark and clock; it never carries a rank line.
     startLiveActivity({
       sessionName,
       startedAtMs,
       // A cold start into a PAUSED session puts the card up paused, on the right frozen time.
       clockStartMs,
       pausedAtMs,
-      tier: rankProjection?.rank.tier ?? 'bronze',
+      tier: 'bronze',
       rankRatio: 0,
       rankLabel: '',
       projection: null,
@@ -83,55 +77,21 @@ export function LiveActivitySync() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, sessionId, sessionName, startedAtMs]);
 
-  // UPDATE. The three things the OS can't derive by itself: the rank bar, the flare tint, and
-  // pause. A few pushes per session in practice — when the rank read resolves, when the loadout
-  // does, and once per pause / resume.
+  // UPDATE: the flare tint and pause. The rank fields stay empty, so no rank line is ever drawn.
   useEffect(() => {
     if (!sessionId) return;
-    if (!rankProjection) {
-      // A pause can land before the rank read does. Push it anyway, on the same empty rank fields
-      // start() went up with — there is nothing here yet for them to overwrite.
-      updateLiveActivity({
-        sessionName,
-        startedAtMs,
-        clockStartMs,
-        pausedAtMs,
-        tier: 'bronze',
-        rankRatio: 0,
-        rankLabel: '',
-        projection: null,
-        flareHex,
-      });
-      return;
-    }
-    const { rank, hoursToNext } = rankProjection;
-    const atMax = rank.xp_for_next_tier <= 0;
-
     updateLiveActivity({
       sessionName,
       startedAtMs,
       clockStartMs,
       pausedAtMs,
-      tier: rank.tier,
-      // Pinned full at the apex, which has no next division — the raw ratio would be 0 there and
-      // read as an empty bar, i.e. as a bug. Same rule as rank-projection-bar.tsx.
-      rankRatio: atMax ? 1 : xpProgressRatio(rank.xp_into_tier, rank.xp_for_next_tier),
-      // Native renders this as "X% to {rankLabel}" (LockInLiveActivity.swift / the Android module),
-      // so it must be the NEXT division, not the current one — same off-by-one the in-app bar had
-      // (it read "to Gold II" while you were reaching Gold III). Advance with nextRank(), matching
-      // rank-projection-bar.tsx. At the apex nextRank() is null; keep the CURRENT label (non-empty)
-      // there so native's hasRank stays true and it still renders "Max rank" rather than hiding the
-      // whole block.
-      rankLabel: (() => {
-        const next = nextRank(rank.tier, rank.division);
-        return next ? formatRankTier(next.tier, next.division) : formatRankTier(rank.tier, rank.division);
-      })(),
-      // No rate to project from (a new user), or nothing left to chase — either way the cue is
-      // hidden rather than estimated.
-      projection: atMax || hoursToNext === null ? null : formatProjection(hoursToNext),
+      tier: 'bronze',
+      rankRatio: 0,
+      rankLabel: '',
+      projection: null,
       flareHex,
     });
-  }, [sessionId, sessionName, startedAtMs, clockStartMs, pausedAtMs, rankProjection, flareHex]);
+  }, [sessionId, sessionName, startedAtMs, clockStartMs, pausedAtMs, flareHex]);
 
   return null;
 }
