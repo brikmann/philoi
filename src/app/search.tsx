@@ -19,6 +19,7 @@ import {
   searchPeopleByInterest,
   type DiscoverRoom,
 } from '@/lib/api/discover';
+import { useFriendActivity } from '@/hooks/use-friend-activity';
 import { fetchForests } from '@/lib/api/forests';
 import { searchPeople } from '@/lib/api/friend-requests';
 import type { AgoraItem } from '@/types/database';
@@ -115,6 +116,9 @@ export default function SearchScreen() {
   const hasQuery = term.length >= 2;
   const loading = hasQuery && answered.key !== term;
   const r = hasQuery && !loading ? answered.results : EMPTY;
+  // CORE-1 §F: the friends-only online dot on people results. Only friends can ever come back, so
+  // only friends are asked about.
+  const activity = useFriendActivity(r.people.filter((p) => p.is_friend).map((p) => p.user_id));
   const show = (f: Filter) => filter === 'all' || filter === f;
   const total =
     (show('people') ? r.people.length : 0) +
@@ -187,6 +191,7 @@ export default function SearchScreen() {
                 name={p.display_name}
                 avatarUrl={p.avatar_url}
                 sub={p.sub}
+                online={activity[p.user_id]?.online}
                 isFriend={p.is_friend}
                 addState={adds.state[p.user_id]}
                 onAdd={() => adds.add(p.user_id)}
