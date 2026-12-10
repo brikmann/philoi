@@ -2,12 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
-import { Icon } from '@/components/ui/icon';
+import { Icon, type IconName } from '@/components/ui/icon';
+import { useCampusVerified } from '@/hooks/use-campus-verified';
 import { useDeviceLocation } from '@/hooks/use-device-location';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
 import { placeAt } from '@/lib/campus-geo';
@@ -78,7 +79,13 @@ export default function ComposeScreen() {
   const [posting, setPosting] = useState(false);
   const [myPlaceId, setMyPlaceId] = useState<string | null>(null);
 
-  const { places, loading: placesLoading } = useLivePlaces(true);
+  // Campus spots tag a post only for a VERIFIED student: set_agora_post_meta checks the place against
+  // my_verified_campus(), while place_live_counts also lists the profile's school for an unverified
+  // account. Offering (or auto-detecting) those spots unverified only produced "Posted… the tag
+  // didn't stick: that place is not on your campus" (QA3 compose B). So unverified: no spots, no
+  // detection, no GPS watch — a quiet "verify to tag" line instead.
+  const { verified: campusVerified, canVerify, verifyRoute } = useCampusVerified();
+  const { places, loading: placesLoading } = useLivePlaces(campusVerified);
 
   // Pre-select where you're checked in (once, and only until you touch the picker yourself).
   useEffect(() => {
@@ -109,7 +116,11 @@ export default function ComposeScreen() {
   const { fix } = useDeviceLocation(autoDetecting);
   const detected = fix && (fix.accuracy == null || fix.accuracy <= 100) ? placeAt(fix.lat, fix.lng, places, radii) : null;
 
-  const effectivePlace = placeTouched ? placeId : (placeId ?? myPlaceId ?? detected?.place_id ?? null);
+  const effectivePlace = !campusVerified
+    ? null
+    : placeTouched
+      ? placeId
+      : (placeId ?? myPlaceId ?? detected?.place_id ?? null);
   const placeSource: 'picked' | 'checkin' | 'detected' | null = !effectivePlace
     ? null
     : placeTouched || placeId
@@ -124,10 +135,18 @@ export default function ComposeScreen() {
 
   const canPost = Boolean(body.trim() || photoUri || video) && !posting && preparing === null;
 
+  // Library picks on Android go through the system photo picker, which needs no permission (SDK 57
+  // docs: "No permissions request is necessary for launching the image library"); asking for one
+  // there can only add a dialog or a false refusal. iOS still asks: it needs library access to hand
+  // back the original video file.
+  async function mediaAccess(from: 'camera' | 'library'): Promise<boolean> {
+    if (from === 'camera') return (await ImagePicker.requestCameraPermissionsAsync()).granted;
+    if (Platform.OS !== 'ios') return true;
+    return (await ImagePicker.requestMediaLibraryPermissionsAsync()).granted;
+  }
+
   async function pickPhoto(from: 'camera' | 'library') {
-    const perm =
-      from === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
+    if (!(await mediaAccess(from))) {
       Alert.alert(from === 'camera' ? 'Camera access needed' : 'Photo access needed', 'Turn it on in Settings to add a photo.');
       return;
     }
@@ -140,12 +159,12 @@ export default function ComposeScreen() {
   }
 
   async function pickVideo(from: 'camera' | 'library') {
-    const perm =
-      from === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Access needed', 'Turn it on in Settings to add a video.');
+    if (!(await mediaAccess(from))) {
+      Alert.alert(from === 'camera' ? 'Camera access needed' : 'Video access needed', 'Turn it on in Settings to add a video.');
       return;
     }
+    // videoMaxDuration only bounds RECORDING (and the iOS trim UI); a library pick can be any length,
+    // so the 60 s / 50 MB rules are enforced by prepareAgoraVideo below for both sources alike.
     const opts: ImagePicker.ImagePickerOptions = {
       mediaTypes: ['videos'],
       videoMaxDuration: AGORA_VIDEO_MAX_SECONDS,
@@ -166,18 +185,35 @@ export default function ComposeScreen() {
     }
   }
 
+  // A sheet, not an Alert: Android's AlertDialog has three slots and RN slices the button list to
+  // three, so the old 4-item Alert silently dropped "Video library" there (QA3 compose A).
+  const [mediaSheet, setMediaSheet] = useState(false);
+  const mediaOptions: { key: string; icon: IconName; label: string; run: () => void }[] = [
+    { key: 'take-photo', icon: 'camera', label: 'Take photo', run: () => void pickPhoto('camera') },
+    { key: 'upload-photo', icon: 'photo', label: 'Upload photo', run: () => void pickPhoto('library') },
+    // Web: no video (react-native-compressor has no browser build). Photos only.
+    ...(Platform.OS === 'web'
+      ? []
+      : [
+          { key: 'take-video', icon: 'video' as const, label: 'Record video', run: () => void pickVideo('camera') },
+          { key: 'upload-video', icon: 'video' as const, label: 'Upload video', run: () => void pickVideo('library') },
+        ]),
+  ];
+  // iOS cannot present the picker while the sheet's Modal is still animating out, so there the
+  // choice runs from onDismiss; Android (and web) can run it straight away.
+  const pendingMedia = useRef<(() => void) | null>(null);
   function chooseMedia() {
-    Alert.alert('Add to your post', undefined, [
-      { text: 'Take photo', onPress: () => void pickPhoto('camera') },
-      { text: 'Photo library', onPress: () => void pickPhoto('library') },
-      // Web: no video (react-native-compressor has no browser build). Photos only.
-      ...(Platform.OS === 'web'
-        ? []
-        : [
-            { text: 'Record video', onPress: () => void pickVideo('camera') },
-            { text: 'Video library', onPress: () => void pickVideo('library') },
-          ]),
-    ]);
+    setMediaSheet(true);
+  }
+  function pickFromSheet(run: () => void) {
+    setMediaSheet(false);
+    if (Platform.OS === 'ios') pendingMedia.current = run;
+    else run();
+  }
+  function onMediaSheetDismiss() {
+    const run = pendingMedia.current;
+    pendingMedia.current = null;
+    run?.();
   }
 
   // Close the sheet back to wherever it opened over. A cold deep link has nothing beneath it, so it
@@ -291,15 +327,29 @@ export default function ComposeScreen() {
         />
 
         <V2Section>Campus spot</V2Section>
-        <PlacePicker
-          value={effectivePlace}
-          places={places}
-          loading={placesLoading}
-          onChange={(id) => {
-            setPlaceTouched(true);
-            setPlaceId(id);
-          }}
-        />
+        {campusVerified ? (
+          <PlacePicker
+            value={effectivePlace}
+            places={places}
+            loading={placesLoading}
+            onChange={(id) => {
+              setPlaceTouched(true);
+              setPlaceId(id);
+            }}
+          />
+        ) : canVerify ? (
+          <Pressable
+            onPress={() => router.push(verifyRoute)}
+            style={styles.verifyRow}
+            accessibilityRole="button"
+            accessibilityLabel="Verify your school email to tag campus places">
+            <Icon name="campus" size={15} color={V2.dim} />
+            <Text style={styles.verifyText}>Verify your school email to tag campus places</Text>
+            <Icon name="forward" size={13} color={V2.dim} />
+          </Pressable>
+        ) : (
+          <Text style={styles.fine}>Campus places can be tagged once your school can be verified.</Text>
+        )}
         {placeSource === 'detected' || placeSource === 'checkin' ? (
           <Text style={styles.fine}>
             {placeSource === 'detected' ? 'Auto-detected from where you are.' : 'From your check-in.'} Not here? Tap
@@ -355,6 +405,38 @@ export default function ComposeScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      <Modal
+        visible={mediaSheet}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMediaSheet(false)}
+        onDismiss={onMediaSheetDismiss}>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setMediaSheet(false)} accessibilityLabel="Close">
+          <Pressable style={styles.sheet} onPress={() => {}}>
+            <View style={styles.grabber} />
+            <Text style={styles.sheetTitle}>Add to your post</Text>
+            {mediaOptions.map((o) => (
+              <Pressable
+                key={o.key}
+                onPress={() => pickFromSheet(o.run)}
+                style={styles.sheetRow}
+                accessibilityRole="button"
+                accessibilityLabel={o.label}>
+                <Icon name={o.icon} size={18} color={V2.ink} />
+                <Text style={styles.sheetRowText}>{o.label}</Text>
+              </Pressable>
+            ))}
+            <Pressable
+              onPress={() => setMediaSheet(false)}
+              style={[styles.sheetRow, styles.sheetCancel]}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel">
+              <Text style={styles.sheetCancelText}>Cancel</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -440,6 +522,32 @@ const styles = StyleSheet.create({
   },
   tagText: { color: V2.ink, fontSize: 13.5, flex: 1 },
   fine: { color: V2.dim, fontSize: 12, marginTop: 6 },
+  verifyRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },
+  verifyText: { color: V2.dim, fontSize: 12.5, flex: 1 },
+  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(5,3,12,0.6)', justifyContent: 'flex-end' },
+  sheet: {
+    backgroundColor: V2.cardSolid,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderWidth: 1,
+    borderColor: V2.line,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 28,
+  },
+  grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: V2.line, marginBottom: 10 },
+  sheetTitle: { color: V2.ink, fontFamily: Fonts.black, fontSize: 15, marginBottom: 6 },
+  sheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: V2.line,
+  },
+  sheetRowText: { color: V2.ink, fontFamily: Fonts.bodyBold, fontSize: 15 },
+  sheetCancel: { justifyContent: 'center', borderBottomWidth: 0, marginTop: 4 },
+  sheetCancelText: { color: V2.dim, fontFamily: Fonts.bodyBold, fontSize: 15 },
   friend: { alignItems: 'center', width: 54, opacity: 0.75 },
   friendRing: { borderWidth: 2, borderColor: 'transparent', borderRadius: 24, padding: 1 },
   friendName: { color: V2.ink, fontSize: 11, marginTop: 4 },
