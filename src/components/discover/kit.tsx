@@ -2,6 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ActivityDot } from '@/components/activity/activity-dot';
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import { Icon } from '@/components/ui/icon';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
@@ -155,6 +156,7 @@ export function PersonRow({
   avatarUrl,
   sub,
   live,
+  online,
   isFriend,
   addState,
   onAdd,
@@ -164,6 +166,8 @@ export function PersonRow({
   avatarUrl: string | null;
   sub: string | null;
   live?: boolean;
+  /** CORE-1 §F friends-only online dot (friend_activity). Skipped when `live` already draws one. */
+  online?: boolean;
   isFriend?: boolean;
   addState?: AddState;
   onAdd?: () => void;
@@ -172,7 +176,10 @@ export function PersonRow({
   return (
     <View style={styles.row}>
       <Pressable onPress={onPress} style={styles.rowMain} accessibilityRole="button" accessibilityLabel={`Open ${name}'s Campfire`}>
-        <MatchAvatar name={name} avatarUrl={avatarUrl} size={44} live={live} />
+        <View>
+          <MatchAvatar name={name} avatarUrl={avatarUrl} size={44} live={live} />
+          {live ? null : <ActivityDot online={online} avatarSize={44} />}
+        </View>
         <View style={styles.flex}>
           <Text style={styles.rowName} numberOfLines={1}>
             {name}

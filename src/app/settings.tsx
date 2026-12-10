@@ -26,6 +26,7 @@ import { useMyGroups } from '@/hooks/use-my-groups';
 import { useStravaConnection } from '@/hooks/use-strava-connection';
 import { setCoachConsent, setCoachPreference } from '@/lib/api/coach';
 import { setDailyGoalMode, setPublishFlameCompletion } from '@/lib/api/daily-fire';
+import { setActivityStatusPrefs } from '@/lib/api/friend-activity';
 import { deleteMyAccount } from '@/lib/api/groups';
 import { setMyWatchOptIn } from '@/lib/api/leaderboard-social';
 import { track } from '@/lib/analytics';
@@ -47,6 +48,7 @@ import {
   setRewardSfxEnabled,
   setSessionAudioEnabled,
 } from '@/lib/reward-settings';
+import { isSpotifySupported } from '@/lib/spotify';
 import type { PhotoVisibility, RankVisibility } from '@/types/database';
 
 // The web build (app.philoi.app) hides what a browser can't do: push (web push comes later), Focus
@@ -242,6 +244,11 @@ function SettingsScreen() {
     show_live_activity: profile?.show_live_activity ?? true,
     show_last_active: profile?.show_last_active ?? true,
   });
+  // 0323 · activity status (CORE-1 §F, mock 37). Absent columns read as their defaults.
+  const [activityPrefs, setActivityPrefsState] = useState({
+    show_online: profile?.show_online ?? true,
+    show_now_playing: profile?.show_now_playing ?? false,
+  });
   const cindy = useCindy();
   const [cindyBubbleOverride, setCindyBubbleOverride] = useState<boolean | null>(null);
   // Optimistic on top of the fetched value: the toggle has to move on tap, but the hook refetches
@@ -317,6 +324,15 @@ function SettingsScreen() {
     setLiveStatusPrefs(session.user.id, { [key]: value })
       .then(() => refreshProfile?.())
       .catch(() => setLivePrefsState(prev));
+  }
+
+  function handleChangeActivityPref(key: 'show_online' | 'show_now_playing', value: boolean) {
+    if (!session?.user.id) return;
+    const prev = activityPrefs;
+    setActivityPrefsState({ ...prev, [key]: value });
+    setActivityStatusPrefs(session.user.id, { [key]: value })
+      .then(() => refreshProfile?.())
+      .catch(() => setActivityPrefsState(prev));
   }
 
   // The sense prefs write to AsyncStorage through an in-memory cache that updates synchronously,
@@ -620,6 +636,32 @@ function SettingsScreen() {
         </View>
         <Text style={styles.sectionHint}>
           Turns off instantly. Clears the moment your lock-in ends, and auto-expires if a session runs stale.
+        </Text>
+
+        {/* ACTIVITY STATUS (CORE-1 §F, mock 37, migration 0323). Friends only; every gate is in
+            friend_activity. The listening switch is the same column as Spotify → "On my profile
+            while I'm listening", and only shows in builds that carry Spotify. */}
+        <SpaceSection>Activity status</SpaceSection>
+        <View style={styles.group}>
+          <SettingsToggleRow
+            icon={{ set: 'eye' }}
+            label="Show when I'm online"
+            description="Friends see a green dot when you're on Philoi. Turn it off and you won't see theirs either."
+            value={activityPrefs.show_online}
+            onValueChange={(v) => handleChangeActivityPref('show_online', v)}
+          />
+          {isSpotifySupported() ? (
+            <SettingsToggleRow
+              icon={{ set: 'music' }}
+              label="Show what I'm listening to"
+              description="A music note next to your name while Spotify is playing. Friends can tap it to see the song."
+              value={activityPrefs.show_now_playing}
+              onValueChange={(v) => handleChangeActivityPref('show_now_playing', v)}
+            />
+          ) : null}
+        </View>
+        <Text style={styles.sectionHint}>
+          Only friends ever see these. Philoi doesn&apos;t keep a history of when you were online or what you played.
         </Text>
 
         {/* SEASON RANK (CODE_PROMPT_season_privacy.md, migration 0217) — the three-way dial that

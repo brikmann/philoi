@@ -13,6 +13,7 @@ import { Toggle } from '@/components/ui/toggle';
 import { Fonts } from '@/constants/theme';
 import { useEntitlement } from '@/hooks/use-entitlement';
 import { useMyGroups } from '@/hooks/use-my-groups';
+import { setActivityStatusPrefs } from '@/lib/api/friend-activity';
 import { deleteMyAccount } from '@/lib/api/groups';
 import { setLiveStatusPrefs, type LiveStatusPrefs } from '@/lib/api/presence';
 import { rankVisibilityOf, setRankVisibility } from '@/lib/api/privacy';
@@ -248,6 +249,12 @@ export function SettingsV2() {
     show_last_active: profile?.show_last_active ?? true,
   });
 
+  // 0323 · activity status (CORE-1 §F, mock 37). Absent columns read as their defaults.
+  const [activityPrefs, setActivityPrefsState] = useState({
+    show_online: profile?.show_online ?? true,
+    show_now_playing: profile?.show_now_playing ?? false,
+  });
+
   // Local-only map presence — TODO(presence 0308).
   const [mapPrefs, setMapPrefs] = useState<MapPrefs>(MAP_PREF_DEFAULTS);
   useEffect(() => {
@@ -315,6 +322,15 @@ export function SettingsV2() {
     setLiveStatusPrefs(session.user.id, { [key]: value })
       .then(() => refreshProfile?.())
       .catch(() => setLivePrefsState(prev));
+  }
+
+  function handleActivityPref(key: 'show_online' | 'show_now_playing', value: boolean) {
+    if (!session?.user.id) return;
+    const prev = activityPrefs;
+    setActivityPrefsState({ ...prev, [key]: value });
+    setActivityStatusPrefs(session.user.id, { [key]: value })
+      .then(() => refreshProfile?.())
+      .catch(() => setActivityPrefsState(prev));
   }
 
   function handleEmailUs() {
@@ -475,6 +491,35 @@ export function SettingsV2() {
             {/* CORE-1 §C (mock 12): faculty targeting, the dark venue-insights switch, Download your data. */}
             <FacultyAndVenuePrivacyRows />
           </View>
+
+          {/* CORE-1 §F (mock 37, 0323): Privacy → Activity status. Friends only; every gate is in
+              friend_activity. The listening switch is the same column as Spotify → "On my profile
+              while I'm listening", shown only in builds that carry Spotify. */}
+          <SectionLabel>Activity status</SectionLabel>
+          <Group>
+            <ToggleRow
+              icon="ellipse"
+              label="Show when I'm online"
+              sub="Friends see a green dot when you're on Philoi. Turn it off and you won't see theirs either."
+              value={activityPrefs.show_online}
+              onChange={(v) => handleActivityPref('show_online', v)}
+            />
+            {isSpotifySupported() ? (
+              <>
+                <Divider />
+                <ToggleRow
+                  icon="musical-notes"
+                  label="Show what I'm listening to"
+                  sub="A music note next to your name while Spotify is playing. Friends can tap it to see the song."
+                  value={activityPrefs.show_now_playing}
+                  onChange={(v) => handleActivityPref('show_now_playing', v)}
+                />
+              </>
+            ) : null}
+          </Group>
+          <Text style={styles.patternsNote}>
+            Only friends ever see these. Philoi doesn&apos;t keep a history of when you were online or what you played.
+          </Text>
 
           {/* ② YOUR STUFF — Archive first. */}
           <SectionLabel>Your stuff</SectionLabel>

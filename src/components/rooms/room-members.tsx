@@ -3,8 +3,10 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ActivityDot } from '@/components/activity/activity-dot';
 import { Avatar } from '@/components/ui/avatar';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { useFriendActivity } from '@/hooks/use-friend-activity';
 import { fetchCampfireMembers } from '@/lib/api/groups';
 import { removeRoomMember, setRoomMemberRole, type RoomRole } from '@/lib/api/rooms';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -35,6 +37,9 @@ export function RoomMembers({
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<CampfireMember | null>(null);
   const [busy, setBusy] = useState(false);
+  // CORE-1 §F (mock 36): the online dot on members who are your friends. friend_activity returns
+  // mutual friends only, so a stranger in the room simply gets no dot.
+  const activity = useFriendActivity((members ?? []).filter((m) => m.user_id !== me).map((m) => m.user_id));
 
   const load = useCallback(async () => {
     try {
@@ -85,11 +90,14 @@ export function RoomMembers({
           onPress={() => router.push({ pathname: '/friend-profile', params: { userId: m.user_id } })}
           onLongPress={() => canManage(m) && setSheet(m)}
           accessibilityRole="button">
-          {m.avatar_url ? (
-            <Image source={{ uri: m.avatar_url }} style={styles.avatar} />
-          ) : (
-            <Avatar label={(m.display_name || '?').slice(0, 2).toUpperCase()} size={38} />
-          )}
+          <View>
+            {m.avatar_url ? (
+              <Image source={{ uri: m.avatar_url }} style={styles.avatar} />
+            ) : (
+              <Avatar label={(m.display_name || '?').slice(0, 2).toUpperCase()} size={38} />
+            )}
+            <ActivityDot online={activity[m.user_id]?.online} avatarSize={38} ringColor={Colors.spacePanel} />
+          </View>
           <View style={styles.text}>
             <Text style={styles.name} numberOfLines={1}>
               {m.display_name}

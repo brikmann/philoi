@@ -1,18 +1,26 @@
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ActivityDot } from '@/components/activity/activity-dot';
+import { listeningLine, NowPlayingNote } from '@/components/activity/now-playing-note';
 import { Avatar } from '@/components/ui/avatar';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { useFriendActivity } from '@/hooks/use-friend-activity';
 import { fetchChatLiveNow } from '@/lib/api/chat';
+import { activeAgoLine, type FriendActivity } from '@/lib/api/friend-activity';
 import { fetchMyFriends, type Friend } from '@/lib/api/friends';
 import { getErrorMessage } from '@/lib/errors';
 
 // FRIENDS (ShareSpot mock 370). Name + status + active dot. ONE primary action per row (Message),
 // the row itself opens their Campfire. No rank, no "going cold" — a friend's quiet week is not
 // something to shame either of you about.
+//
+// CORE-1 §F (mock 34): ONLINE · N first, then EARLIER. The green dot = app open in the last 5 min
+// (friend_activity, 0323 — mutual friends only, reciprocal show_online). A music note after the
+// name = listening right now; the sub-line says what, and the note opens the song sheet (35).
 
 const DAY = 86_400_000;
 
@@ -49,10 +57,18 @@ export default function FriendsScreen() {
     }, [load])
   );
 
-  const shown = useMemo(() => {
+  const activity = useFriendActivity(useMemo(() => (friends ?? []).map((f) => f.friend_id), [friends]));
+
+  const sections = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (friends ?? []).filter((f) => !q || f.display_name.toLowerCase().includes(q));
-  }, [friends, query]);
+    const shown = (friends ?? []).filter((f) => !q || f.display_name.toLowerCase().includes(q));
+    const online = shown.filter((f) => activity[f.friend_id]?.online);
+    const earlier = shown.filter((f) => !activity[f.friend_id]?.online);
+    return [
+      ...(online.length ? [{ key: 'online', title: `ONLINE · ${online.length}`, data: online }] : []),
+      ...(earlier.length ? [{ key: 'earlier', title: online.length ? 'EARLIER' : '', data: earlier }] : []),
+    ];
+  }, [friends, query, activity]);
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
@@ -76,9 +92,11 @@ export default function FriendsScreen() {
       {friends === null ? (
         <ActivityIndicator color={Colors.navEmber} style={{ marginTop: Spacing.five }} />
       ) : (
-        <FlatList
-          data={shown}
+        <SectionList
+          sections={sections}
           keyExtractor={(f) => f.friend_id}
+          stickySectionHeadersEnabled={false}
+          renderSectionHeader={({ section }) => (section.title ? <Text style={styles.section}>{section.title}</Text> : null)}
           contentContainerStyle={styles.list}
           ListHeaderComponent={friends.length ? <Text style={styles.count}>{friends.length} friends</Text> : null}
           refreshControl={
@@ -103,10 +121,12 @@ export default function FriendsScreen() {
             </View>
           }
           renderItem={({ item: f }) => {
+            const act: FriendActivity | undefined = activity[f.friend_id];
             const a = activeLine(f, (live.get(`dm:${f.friend_id}`) ?? 0) > 0);
+            const sub = listeningLine(act?.now_playing) ?? activeAgoLine(act) ?? f.shared_circle_name ?? null;
             return (
               <Pressable
-                style={styles.row}
+                style={[styles.row, act && !act.online && styles.rowQuiet]}
                 onPress={() => router.push({ pathname: '/friend-profile', params: { userId: f.friend_id } })}
                 accessibilityRole="button"
                 accessibilityLabel={`${f.display_name}'s Campfire`}>
@@ -116,15 +136,18 @@ export default function FriendsScreen() {
                   ) : (
                     <Avatar label={(f.display_name || '?').slice(0, 2).toUpperCase()} size={44} />
                   )}
-                  {a.active ? <View style={styles.dot} /> : null}
+                  <ActivityDot online={act?.online} avatarSize={44} ringColor={Colors.spacePanel} />
                 </View>
                 <View style={styles.text}>
-                  <Text style={styles.name} numberOfLines={1}>
-                    {f.display_name}
-                  </Text>
-                  {f.shared_circle_name ? (
+                  <View style={styles.nameRow}>
+                    <Text style={styles.name} numberOfLines={1}>
+                      {f.display_name}
+                    </Text>
+                    <NowPlayingNote friendId={f.friend_id} name={f.display_name} avatarUrl={f.avatar_url} activity={act} />
+                  </View>
+                  {sub ? (
                     <Text style={styles.sub} numberOfLines={1}>
-                      {f.shared_circle_name}
+                      {sub}
                     </Text>
                   ) : null}
                 </View>
@@ -177,19 +200,11 @@ const styles = StyleSheet.create({
     borderColor: Colors.spaceLine,
   },
   avatar: { width: 44, height: 44, borderRadius: 22 },
-  dot: {
-    position: 'absolute',
-    right: 0,
-    bottom: 0,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: '#39D98A',
-    borderWidth: 2,
-    borderColor: Colors.spacePanel,
-  },
+  rowQuiet: { opacity: 0.75 },
+  section: { fontFamily: Fonts.bodyBold, fontSize: 11, letterSpacing: 1, color: Colors.spaceDim, marginTop: 8, marginBottom: 2 },
   text: { flex: 1, gap: 2 },
-  name: { fontFamily: Fonts.bodyBold, fontSize: 14.5, color: Colors.ink },
+  nameRow: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 },
+  name: { fontFamily: Fonts.bodyBold, fontSize: 14.5, color: Colors.ink, flexShrink: 1 },
   sub: { fontFamily: Fonts.body, fontSize: 12, color: Colors.spaceDim },
   when: { fontFamily: Fonts.body, fontSize: 11.5, color: Colors.spaceDim },
   whenActive: { color: '#39D98A', fontFamily: Fonts.bodySemiBold },

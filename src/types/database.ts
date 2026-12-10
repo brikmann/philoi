@@ -272,6 +272,14 @@ export type Profile = {
   show_live_activity?: boolean;
   show_last_active?: boolean;
   /**
+   * ACTIVITY STATUS (0323, CORE-1 §F). Optional: a build can be newer than its database.
+   * show_online: friends-only green dot; reciprocal (off also hides everyone's from you). Default on.
+   * show_now_playing: the music note while Spotify plays. Default off. Same switch as Spotify →
+   * "On my profile while I'm listening" (§E).
+   */
+  show_online?: boolean;
+  show_now_playing?: boolean;
+  /**
    * PRIVATE MODE (0170). Only accepted friends can see this user's competitive numbers: off every
    * board and out of search for a non-friend, "Rank muted" on their profile, "Anonymous" at the
    * bottom of a challenge's standings.
@@ -3982,6 +3990,17 @@ export type Database = {
       };
       // 0245 — live status for a batch of users (≤200 ids), gated server-side for the caller.
       get_presence: { Args: { p_user_ids: string[] }; Returns: PresenceRow[] };
+      // 0323 — friends' online dot + listening note, mutual friends only (≤200 ids); see
+      // lib/api/friend-activity.ts. now_playing is { title, artist, art_url, spotify_url } | null.
+      friend_activity: {
+        Args: { p_ids: string[] };
+        Returns: {
+          user_id: string;
+          online: boolean;
+          last_active_bucket: string | null;
+          now_playing: { title: string; artist: string | null; art_url: string | null; spotify_url: string | null } | null;
+        }[];
+      };
       // 0270 — lock-in cheers + session-scoped messages. Rows are out_-prefixed (RETURNS TABLE
       // shadowing); lib/api/lockin-cheers.ts maps them.
       get_friends_locked_in: {

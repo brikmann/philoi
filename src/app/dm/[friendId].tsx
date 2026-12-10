@@ -23,6 +23,8 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Screen } from '@/components/ui/screen';
 import { SpaceIconButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { ActivityDot } from '@/components/activity/activity-dot';
+import { listeningLine, NowPlayingNote } from '@/components/activity/now-playing-note';
 import { PresenceDot, PresenceText } from '@/components/v2/chat/presence-dot';
 import { parseSharedLocation, SharedLocationCard } from '@/components/v2/chat/shared-location';
 import { presenceLine, useChatPresence } from '@/components/v2/chat/use-chat-presence';
@@ -30,6 +32,7 @@ import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useChatSupport, useRoomMute } from '@/hooks/use-chat-support';
 import { useDmThread } from '@/hooks/use-dm-thread';
+import { useFriendActivityOf } from '@/hooks/use-friend-activity';
 import { useNameAccents } from '@/hooks/use-name-accents';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
 import { track } from '@/lib/analytics';
@@ -214,6 +217,12 @@ export default function DmThreadScreen() {
   const friendAccent = useNameAccents([friendId])[friendId ?? ''];
   const friendPresence = friendId ? presenceMap.get(friendId) : undefined;
   const friendPresenceLine = presenceLine(friendPresence, formatRelativeTime);
+  // CORE-1 §F (mock 36): the friends-only online dot + listening note (0323). The v2 campus dot
+  // above outranks it when it has something to say (locked in / on campus), so the avatar never
+  // carries two dots.
+  const friendActivity = useFriendActivityOf(friendId);
+  const showActivityDot = !(UI_V2 && friendPresence?.state);
+  const friendListening = listeningLine(friendActivity?.now_playing);
 
   return (
     // 🐛 THE COMPOSER SAT HALFWAY UP THE SCREEN. This screen used to roll its own SafeAreaView +
@@ -246,11 +255,22 @@ export default function DmThreadScreen() {
               motion="reduced"
             />
             {UI_V2 ? <PresenceDot presence={friendPresence} size={11} style={styles.v2Dot} /> : null}
+            {showActivityDot ? <ActivityDot online={friendActivity?.online} avatarSize={32} ringColor={Colors.spaceBg} /> : null}
           </View>
           <View style={styles.whoText}>
-            <Text style={[styles.name, friendAccent ? { color: friendAccent } : null]} numberOfLines={1}>
-              {name}
-            </Text>
+            <View style={styles.nameRow}>
+              <Text style={[styles.name, friendAccent ? { color: friendAccent } : null]} numberOfLines={1}>
+                {name}
+              </Text>
+              {friendId ? (
+                <NowPlayingNote friendId={friendId} name={name} avatarUrl={friend?.avatar_url} activity={friendActivity} size={13} />
+              ) : null}
+            </View>
+            {friendListening ? (
+              <Text style={styles.listening} numberOfLines={1}>
+                {friendActivity?.online ? `Online · ${friendListening.replace('Listening', 'listening')}` : friendListening}
+              </Text>
+            ) : null}
             {UI_V2 && friendPresenceLine ? (
               <PresenceText line={friendPresenceLine} presence={friendPresence} />
             ) : null}
@@ -492,6 +512,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   v2Dot: { position: 'absolute', right: -2, bottom: -2 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 },
+  listening: { fontFamily: Fonts.body, fontSize: 12, color: Colors.spaceDim },
   name: {
     fontFamily: Fonts.black,
     fontSize: 17,
