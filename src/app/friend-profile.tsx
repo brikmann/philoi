@@ -6,6 +6,7 @@ import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTimin
 
 import { ActiveChallengeMarkerChip } from '@/components/active-challenge-marker-chip';
 import { ProfileHero } from '@/components/economy/profile-hero';
+import { FriendProfileIntegrationBlocks } from '@/components/integrations/profile-integration-blocks';
 import { IdentityAbout, WorkingToward } from '@/components/identity/identity-card';
 import { useProfileIdentity } from '@/components/identity/use-profile-identity';
 import { LiveStatusBadge } from '@/components/live-status-badge';
@@ -297,6 +298,9 @@ export function FriendProfileView({ userId }: { userId: string }) {
             and the door to their full hall, where their titles live now. */}
         <WorkingToward identity={identity} />
         <IdentityAbout identity={identity} />
+        {/* CORE-1 §E.24 (mock 33): Listening to · This week · Going, under THEIR switches. Friends
+            only — get_profile_week returns nothing to anyone else, and never their Strava (§B). */}
+        {relationship === 'friends' && <FriendProfileIntegrationBlocks userId={userId} style={styles.integrations} />}
         <ProfileStatsRow hall={theirHall} prCount={null} />
         <ShowcaseWall
           userId={userId}
@@ -333,6 +337,7 @@ const styles = StyleSheet.create({
     paddingTop: 0,
     paddingBottom: Spacing.six,
   },
+  integrations: { marginVertical: Spacing.three },
   // Friend tag + university, one line under the title inside the card.
   metaRow: {
     flexDirection: 'row',

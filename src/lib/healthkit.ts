@@ -94,3 +94,58 @@ export async function getSleepHoursBetween(startDate: Date, endDate: Date): Prom
   }, 0);
   return seconds / 3600;
 }
+
+const WORKOUT_TYPE = 'HKWorkoutTypeIdentifier';
+
+/** A workout as the Health detail screen and the lock-in import see it (CORE-1 §E.23). */
+export type DeviceWorkout = {
+  id: string;
+  kind: 'cardio' | 'strength' | 'other';
+  title: string;
+  startedAt: Date;
+  durationSeconds: number;
+  distanceM: number | null;
+};
+
+// HKWorkoutActivityType raw values (generated enum in @kingstinct/react-native-healthkit). Cardio
+// and strength are the two kinds a lock-in can be; everything else is shown but never imported.
+const HK_CARDIO: Record<number, string> = { 37: 'Run', 52: 'Walk', 13: 'Ride', 24: 'Hike', 46: 'Swim', 16: 'Elliptical', 35: 'Row' };
+const HK_STRENGTH: Record<number, string> = {
+  50: 'Strength workout',
+  20: 'Strength workout',
+  63: 'HIIT',
+  11: 'Cross training',
+};
+
+/** Read-only workout access. Separate from steps so a steps goal never asks for workouts. */
+export async function requestWorkoutAuthorization(): Promise<boolean> {
+  if (!isHealthKitSupported()) return false;
+  const hk = healthKit();
+  const available = await hk.isHealthDataAvailableAsync();
+  if (!available) return false;
+  await hk.requestAuthorization({ toRead: [WORKOUT_TYPE] });
+  return true;
+}
+
+/** Workouts that STARTED in [startDate, endDate]. Reads type, times, duration and distance only. */
+export async function getWorkoutsBetween(startDate: Date, endDate: Date): Promise<DeviceWorkout[]> {
+  if (!isHealthKitSupported()) return [];
+  const hk = healthKit();
+  const rows = await hk.queryWorkoutSamples({ filter: { date: { startDate, endDate } }, limit: 100 });
+  return (rows ?? []).map((w) => {
+    const type = Number(w.workoutActivityType);
+    const kind: DeviceWorkout['kind'] = HK_CARDIO[type] ? 'cardio' : HK_STRENGTH[type] ? 'strength' : 'other';
+    const start = new Date(w.startDate);
+    const end = new Date(w.endDate);
+    const distance = w.totalDistance?.quantity;
+    const unit = w.totalDistance?.unit;
+    return {
+      id: w.uuid,
+      kind,
+      title: HK_CARDIO[type] ?? HK_STRENGTH[type] ?? 'Workout',
+      startedAt: start,
+      durationSeconds: Math.max(0, Math.round((end.getTime() - start.getTime()) / 1000)),
+      distanceM: typeof distance === 'number' ? (unit === 'km' ? distance * 1000 : unit === 'mi' ? distance * 1609.34 : distance) : null,
+    };
+  });
+}

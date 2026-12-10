@@ -210,3 +210,25 @@ export async function getDeviceFitnessGrant(): Promise<boolean | null> {
   if (HealthKit.isHealthKitSupported()) return null;
   return false;
 }
+
+export type DeviceWorkout = HealthKit.DeviceWorkout;
+
+/** Read-only workout access for the Health detail screen (CORE-1 §E.23). */
+export async function requestDeviceWorkoutAuthorization(): Promise<boolean> {
+  if (HealthKit.isHealthKitSupported()) return HealthKit.requestWorkoutAuthorization();
+  if (HealthConnect.isHealthConnectSupported()) return HealthConnect.requestWorkoutAuthorization();
+  return false;
+}
+
+export async function getDeviceWorkoutsBetween(startDate: Date, endDate: Date): Promise<DeviceWorkout[]> {
+  if (HealthKit.isHealthKitSupported()) return HealthKit.getWorkoutsBetween(startDate, endDate);
+  if (HealthConnect.isHealthConnectSupported()) return HealthConnect.getWorkoutsBetween(startDate, endDate);
+  return [];
+}
+
+/** check_ins.source for a workout this phone imports — never 'strava'. */
+export function deviceHealthSource(): 'healthkit' | 'health_connect' | null {
+  if (HealthKit.isHealthKitSupported()) return 'healthkit';
+  if (HealthConnect.isHealthConnectSupported()) return 'health_connect';
+  return null;
+}

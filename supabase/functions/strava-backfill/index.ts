@@ -32,7 +32,14 @@ Deno.serve(async (req) => {
 
     const accessToken = await accessTokenFor(serviceClient, connection);
 
-    const after = Math.floor(new Date(connection.last_synced_at).getTime() / 1000);
+    // "Sync now" on the Strava detail screen (CORE-1 §E.22) sends { lookbackDays: 7 } so the sync log
+    // is filled from the last week even when the cursor says nothing is new. Re-processing is
+    // dedup-safe (the unique index + upsertStravaLockIn), so a repeat only refreshes the log rows.
+    const body = await req.json().catch(() => ({}));
+    const lookbackDays = Math.min(7, Math.max(0, Number(body?.lookbackDays) || 0));
+    const cursorMs = new Date(connection.last_synced_at).getTime();
+    const afterMs = lookbackDays > 0 ? Math.min(cursorMs, Date.now() - lookbackDays * 86_400_000) : cursorMs;
+    const after = Math.floor(afterMs / 1000);
     let processed = 0;
     let latestSeen = new Date(connection.last_synced_at);
 
@@ -58,7 +65,7 @@ Deno.serve(async (req) => {
 
     await serviceClient.from('strava_connections').update({ last_synced_at: new Date().toISOString() }).eq('user_id', user.id);
 
-    return json({ processed });
+    return json({ processed, syncedAt: new Date().toISOString() });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : 'Unknown error.' }, 500);
   }

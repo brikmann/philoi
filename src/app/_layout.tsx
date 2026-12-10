@@ -622,6 +622,10 @@ function RootNavigator() {
         <Stack.Screen name="events" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="event/[id]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="fitness-trackers" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        {/* CORE-1 §E: integration detail screens (mocks 27, 30, 32). Each draws its own SpaceHeader. */}
+        <Stack.Screen name="settings/spotify" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="settings/strava" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="settings/health" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="campus" options={{ title: 'Campus' }} />
         <Stack.Screen name="health-connect-rationale" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="strava-auth" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />

@@ -27,14 +27,17 @@ import { postSessionToAgora } from '@/lib/api/agora';
 import { fetchMyFeedChannels } from '@/lib/api/feed-channels';
 import { fetchMyWeek, fetchPeopleWeek, weekHeadline, type MyWeek, type PeopleWeek } from '@/lib/api/home';
 import { cheerPresetMeta, type ReceivedCheer } from '@/lib/api/lockin-cheers';
+import { fetchLockInMusic, type LockInMusic } from '@/lib/api/integrations';
 import { setCheckInCaption } from '@/lib/api/lock-ins';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
 import { formatDurationClock, formatSessionDuration } from '@/lib/format';
 import { sessionLabel } from '@/lib/goal-types';
+import { isSpotifySupported } from '@/lib/spotify';
 import { fireConfirm } from '@/lib/reward-feedback';
 import type { FeedChannel } from '@/types/social';
 
+import { LockInMusicChip } from '@/components/integrations/spotify-attribution';
 import type { LockInDoneScreenProps } from '@/components/lockin-done-screen';
 import { useEquippedCosmetics } from './equipped';
 import { SectionLabel } from './profile-v2';
@@ -106,6 +109,19 @@ export function SessionDoneV2({
         if (!cancelled) setPeopleWeek(w);
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [checkInId]);
+
+  // The song this lock-in started to (CORE-1 §E.20, mock 28). Spotify builds only; owner-only read.
+  const [music, setMusic] = useState<LockInMusic | null>(null);
+  useEffect(() => {
+    if (!isSpotifySupported()) return;
+    let cancelled = false;
+    fetchLockInMusic(checkInId).then((m) => {
+      if (!cancelled) setMusic(m);
+    });
     return () => {
       cancelled = true;
     };
@@ -208,6 +224,8 @@ export function SessionDoneV2({
         <Text style={styles.goal} numberOfLines={1}>
           {goalLabel.toUpperCase()}
         </Text>
+
+        {music ? <LockInMusicChip title={music.title} url={music.url} /> : null}
 
         <View style={styles.stats}>
           <Stat value={`+${Math.round(xpEarned).toLocaleString()}`} label="XP" accent />

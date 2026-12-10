@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Te
 
 import { CalendarConsentDialog } from '@/components/calendar-consent-dialog';
 import { EmberCta } from '@/components/identity-v2/onboarding-kit';
+import { CalendarProof } from '@/components/integrations/calendar-proof';
 import { V2 } from '@/components/identity-v2/tokens';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
@@ -15,7 +16,7 @@ import { getAddJoinedEvents, getShowFit, setAddJoinedEvents, setShowFit } from '
 import { getErrorMessage } from '@/lib/errors';
 import { canWriteGoogleCalendar } from '@/lib/google-calendar';
 
-// SETTINGS → INTEGRATIONS → GOOGLE CALENDAR (CORE-1 §0 / §A.7, mock 18). A normal, FREE integration:
+// SETTINGS → INTEGRATIONS → GOOGLE CALENDAR (CORE-1 §0 / §A.7 / §E.21, mocks 18 + 29). A normal, FREE integration:
 // no Plus badge, no lock, nothing here reads Philoi+.
 //
 // One Connect, then two switches:
@@ -121,6 +122,9 @@ export default function GoogleCalendarSettingsScreen() {
 
         {showConnected ? (
           <>
+            {/* CORE-1 §E.21 (mock 29): proof it's working, each row tappable. */}
+            <CalendarProof showFit={showFit} />
+
             <View style={styles.card}>
               <SwitchRow
                 title="Show what fits my week"

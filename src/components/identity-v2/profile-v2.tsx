@@ -5,6 +5,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IdentityLine } from '@/components/house/identity-line';
+import { OwnProfileIntegrationBlocks } from '@/components/integrations/profile-integration-blocks';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { ProfileClubs } from '@/components/profile/profile-clubs';
 import { Icon } from '@/components/ui/icon';
@@ -119,6 +120,9 @@ export function ProfileV2Screen() {
             <Stat value={hall ? String(hall.relics.filter((r) => !r.in_progress).length) : '–'} label="Relics" />
             <Stat value={posts ? String(posts.length >= GRID_PREVIEW ? `${GRID_PREVIEW}+` : posts.length) : '–'} label="Posts" />
           </View>
+
+          {/* ④¼ Integrations, as they show up (CORE-1 §E.24, mock 33): Listening to · This week · Going */}
+          <OwnProfileIntegrationBlocks userId={profile.id} showSteps={profile.show_steps === true} />
 
           {/* ④½ Your patterns (PHILOI_PLUS_SPEC §3) — this screen is own-profile only, so is the row. */}
           <Pressable

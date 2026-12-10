@@ -271,6 +271,8 @@ export type Profile = {
   show_live_status?: boolean;
   show_live_activity?: boolean;
   show_last_active?: boolean;
+  /** "Show weekly steps on my profile" (0324, CORE-1 §E.23). Off by default; written via set_my_show_steps. */
+  show_steps?: boolean;
   /**
    * PRIVATE MODE (0170). Only accepted friends can see this user's competitive numbers: off every
    * board and out of search for a non-friend, "Rank muted" on their profile, "Anonymous" at the
@@ -2766,6 +2768,33 @@ export type Database = {
           },
         ];
       };
+      /** 0324 · the Strava sync log. Owner-only read; written by the Strava edge functions. */
+      strava_sync_events: {
+        Row: {
+          id: string;
+          user_id: string;
+          external_id: string;
+          outcome: 'lock_in' | 'too_short' | 'duplicate' | 'not_counted' | 'error';
+          name: string | null;
+          sport_type: string | null;
+          started_at: string | null;
+          moving_seconds: number | null;
+          distance_m: number | null;
+          check_in_id: string | null;
+          duplicate_of: 'healthkit' | 'health_connect' | null;
+          at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      /** 0324 · the song a lock-in started to. Owner-only read; written via set_lock_in_music. */
+      lock_in_music: {
+        Row: { session_id: string; user_id: string; title: string; artist: string | null; url: string; captured_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       synced_activity_details: {
         Row: SyncedActivityDetailRow;
         // Read-only from the client: rows are written by the strava-webhook / strava-backfill
@@ -3098,6 +3127,28 @@ export type Database = {
       club_event_seen: { Args: { p_event_id: string; p_kind?: string }; Returns: undefined };
       // Google Calendar write scope present on the caller's grant (0320).
       my_google_calendar_can_write: { Args: Record<string, never>; Returns: boolean };
+      // Integration detail screens + profile blocks (0324, CORE-1 §E). Row shapes in src/lib/api/integrations.ts.
+      get_profile_week: {
+        Args: { p_user_id: string };
+        Returns: {
+          locked_in_seconds: number;
+          workouts: number;
+          steps: number | null;
+          next_event_id: string | null;
+          next_event_title: string | null;
+          next_event_starts_at: string | null;
+          next_event_club: string | null;
+          next_event_place: string | null;
+        }[];
+      };
+      set_my_show_steps: { Args: { p_on: boolean }; Returns: boolean };
+      set_my_week_steps: { Args: { p_week_start: string; p_steps: number }; Returns: boolean };
+      set_lock_in_music: { Args: { p_session_id: string; p_title: string; p_artist: string | null; p_url: string }; Returns: boolean };
+      get_lockin_music: { Args: { p_check_in_id: string }; Returns: { title: string; artist: string | null; url: string }[] };
+      import_health_workouts: {
+        Args: { p_source: string; p_workouts: unknown };
+        Returns: { external_id: string; outcome: 'lock_in' | 'duplicate' | 'too_short' | 'skipped'; check_in_id: string | null }[];
+      };
       my_club_invites: { Args: Record<string, never>; Returns: import('@/lib/api/clubs').ClubInvite[] };
       club_accept_invite: { Args: { p_invite_id: string }; Returns: string };
       club_leave: { Args: { p_club_id: string }; Returns: undefined };
