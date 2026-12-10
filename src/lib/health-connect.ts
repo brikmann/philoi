@@ -200,3 +200,60 @@ export function openHealthConnectManager(): boolean {
     }
   }
 }
+
+const EXERCISE_SESSION = 'ExerciseSession';
+
+/** A workout as the Health detail screen and the lock-in import see it (CORE-1 §E.23). */
+export type DeviceWorkout = {
+  id: string;
+  kind: 'cardio' | 'strength' | 'other';
+  title: string;
+  startedAt: Date;
+  durationSeconds: number;
+  distanceM: number | null;
+};
+
+// ExerciseType values (react-native-health-connect constants). Cardio and strength are the two kinds
+// a lock-in can be; everything else is shown but never imported.
+const HC_CARDIO: Record<number, string> = { 56: 'Run', 57: 'Run', 79: 'Walk', 8: 'Ride', 9: 'Ride', 37: 'Hike' };
+const HC_STRENGTH: Record<number, string> = { 70: 'Strength workout', 81: 'Strength workout', 36: 'HIIT' };
+
+/** Read-only exercise access (READ_EXERCISE is already declared in app.config.ts). */
+export async function requestWorkoutAuthorization(): Promise<boolean> {
+  if ((await getHealthConnectAvailability()) !== 'available') return false;
+  const hc = healthConnect();
+  await ensureInitialized();
+  const granted = await hc.requestPermission([{ accessType: 'read', recordType: EXERCISE_SESSION }]);
+  return granted.some((p) => p.recordType === EXERCISE_SESSION && p.accessType === 'read');
+}
+
+export function hasWorkoutPermission(): Promise<boolean> {
+  return hasReadPermission(EXERCISE_SESSION);
+}
+
+/** Exercise sessions that STARTED in [startDate, endDate]. Strava's own copies are skipped here
+ * (Strava writes to Health Connect too); the server's ±10-minute rule catches the rest. */
+export async function getWorkoutsBetween(startDate: Date, endDate: Date): Promise<DeviceWorkout[]> {
+  if (!isHealthConnectSupported()) return [];
+  if (!(await hasWorkoutPermission())) return [];
+  const hc = healthConnect();
+  await ensureInitialized();
+  const result = await hc.readRecords(EXERCISE_SESSION, {
+    timeRangeFilter: { operator: 'between', startTime: startDate.toISOString(), endTime: endDate.toISOString() },
+  });
+  return (result.records ?? [])
+    .filter((r) => !/strava/i.test(r.metadata?.dataOrigin ?? ''))
+    .map((r) => {
+      const kind: DeviceWorkout['kind'] = HC_CARDIO[r.exerciseType] ? 'cardio' : HC_STRENGTH[r.exerciseType] ? 'strength' : 'other';
+      const start = new Date(r.startTime);
+      const end = new Date(r.endTime);
+      return {
+        id: r.metadata?.id ?? `${r.startTime}-${r.exerciseType}`,
+        kind,
+        title: r.title?.trim() || HC_CARDIO[r.exerciseType] || HC_STRENGTH[r.exerciseType] || 'Workout',
+        startedAt: start,
+        durationSeconds: Math.max(0, Math.round((end.getTime() - start.getTime()) / 1000)),
+        distanceM: null,
+      };
+    });
+}

@@ -9,6 +9,7 @@ import {
   startLockInSession,
 } from '@/lib/api/lock-ins';
 import { useAuth } from '@/lib/auth/auth-context';
+import { captureLockInMusic } from '@/lib/lockin-music';
 import type { FitnessActivity, GoalType, LockInCategory, LockInSession } from '@/types/database';
 
 // No dedicated gym-routine logger exists yet (the mini-map spec calls for tapping a gym
@@ -155,6 +156,8 @@ export function ActiveSessionProvider({ children }: { children: ReactNode }) {
       two?: { category: LockInCategory; activity?: FitnessActivity | null; courseId?: string | null }
     ) => {
     const created = await startLockInSession(goalType, goalDetail, circleId, two);
+    // CORE-1 §E.20: the song you started to (Spotify builds + "In my lock-ins" only; never blocks).
+    captureLockInMusic(created.id);
     setEndedRemotelyId(null);
     const circleName = await resolveCircleName(created.circle_id);
     const next = fromRow(created, circleName);

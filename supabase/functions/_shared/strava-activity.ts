@@ -58,10 +58,76 @@ type StravaSplit = {
 /** Null if this activity is out of scope (wrong type) or under the floor — the caller should
  * just skip it, not treat either case as an error. */
 export function qualifyingGoalType(activity: StravaActivity): string | null {
+  const verdict = classifyActivity(activity);
+  return verdict.kind === 'ok' ? verdict.goalType : null;
+}
+
+/** Why an activity does or doesn't become a lock-in — the sync log's words (CORE-1 §E.22, mock 30). */
+export function classifyActivity(
+  activity: StravaActivity
+): { kind: 'ok'; goalType: string } | { kind: 'not_counted' } | { kind: 'too_short' } {
   const goalType = GOAL_TYPE_BY_ACTIVITY_TYPE[activity.type];
-  if (!goalType) return null;
-  if (activity.moving_time >= MIN_MOVING_TIME_SECONDS || activity.distance >= MIN_DISTANCE_METERS) return goalType;
-  return null;
+  if (!goalType) return { kind: 'not_counted' };
+  if (activity.moving_time >= MIN_MOVING_TIME_SECONDS || activity.distance >= MIN_DISTANCE_METERS) return { kind: 'ok', goalType };
+  return { kind: 'too_short' };
+}
+
+/** ±10 minutes: the same workout recorded by Apple Health / Health Connect and by Strava. Whichever
+ * reached Philoi first is the lock-in; import_health_workouts (0324) applies the same rule the other
+ * way round. Returns the Health source that already has it, or null. */
+const DEDUP_WINDOW_MS = 10 * 60 * 1000;
+
+export async function healthDuplicateOf(
+  serviceClient: SupabaseClient,
+  userId: string,
+  startDate: string
+): Promise<'healthkit' | 'health_connect' | null> {
+  const start = new Date(startDate).getTime();
+  if (!Number.isFinite(start)) return null;
+  const { data } = await serviceClient
+    .from('check_ins')
+    .select('source')
+    .eq('user_id', userId)
+    .in('source', ['healthkit', 'health_connect'])
+    .is('removed_at', null)
+    .gte('created_at', new Date(start - DEDUP_WINDOW_MS).toISOString())
+    .lte('created_at', new Date(start + DEDUP_WINDOW_MS).toISOString())
+    .limit(1)
+    .maybeSingle();
+  return (data?.source as 'healthkit' | 'health_connect' | undefined) ?? null;
+}
+
+export type StravaSyncOutcome = 'lock_in' | 'too_short' | 'duplicate' | 'not_counted' | 'error';
+
+/** One row per activity in strava_sync_events (0324) — the owner's sync log. Best-effort: a failed
+ * log write must never cost the lock-in. Owner-only by RLS (Strava API Agreement). */
+export async function recordSyncOutcome(
+  serviceClient: SupabaseClient,
+  userId: string,
+  activity: Pick<StravaActivity, 'id'> & Partial<StravaActivity>,
+  outcome: StravaSyncOutcome,
+  extra: { checkInId?: string | null; duplicateOf?: 'healthkit' | 'health_connect' | null } = {}
+): Promise<void> {
+  try {
+    await serviceClient.from('strava_sync_events').upsert(
+      {
+        user_id: userId,
+        external_id: String(activity.id),
+        outcome,
+        name: activity.name ? String(activity.name).slice(0, 200) : null,
+        sport_type: activity.type ? String(activity.type).slice(0, 40) : null,
+        started_at: activity.start_date ?? null,
+        moving_seconds: typeof activity.moving_time === 'number' ? Math.round(activity.moving_time) : null,
+        distance_m: typeof activity.distance === 'number' ? activity.distance : null,
+        check_in_id: extra.checkInId ?? null,
+        duplicate_of: extra.duplicateOf ?? null,
+        at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,external_id' }
+    );
+  } catch (e) {
+    console.error('[strava] sync log write failed:', e instanceof Error ? e.message : e);
+  }
 }
 
 type StravaConnection = {
@@ -235,11 +301,37 @@ export async function processStravaActivity(
   activityId: number
 ): Promise<{ checkInId: string; created: boolean } | null> {
   const accessToken = await accessTokenFor(serviceClient, connection);
-  const activity = await fetchActivity(accessToken, activityId);
-  const goalType = qualifyingGoalType(activity);
-  if (!goalType) return null;
+  let activity: StravaActivity;
+  try {
+    activity = await fetchActivity(accessToken, activityId);
+  } catch (e) {
+    await recordSyncOutcome(serviceClient, connection.user_id, { id: activityId }, 'error');
+    throw e;
+  }
+  const verdict = classifyActivity(activity);
+  if (verdict.kind !== 'ok') {
+    await recordSyncOutcome(serviceClient, connection.user_id, activity, verdict.kind);
+    return null;
+  }
 
-  const result = await upsertStravaLockIn(serviceClient, connection.user_id, activity, goalType);
+  // Already a lock-in (webhook + backfill both saw it, or a re-sync): keep it, whatever Health has since.
+  const { data: existing } = await serviceClient
+    .from('check_ins')
+    .select('id')
+    .eq('user_id', connection.user_id)
+    .eq('source', 'strava')
+    .eq('external_id', String(activity.id))
+    .maybeSingle();
+  if (!existing) {
+    const duplicateOf = await healthDuplicateOf(serviceClient, connection.user_id, activity.start_date);
+    if (duplicateOf) {
+      await recordSyncOutcome(serviceClient, connection.user_id, activity, 'duplicate', { duplicateOf });
+      return null;
+    }
+  }
+
+  const result = await upsertStravaLockIn(serviceClient, connection.user_id, activity, verdict.goalType);
+  await recordSyncOutcome(serviceClient, connection.user_id, activity, 'lock_in', { checkInId: result.checkInId });
   // Non-fatal: the lock-in (the thing that actually matters) already exists by here, so a failed
   // detail write must not take the whole activity down with it — worst case the detail screen
   // shows stats without a map until the next update event re-upserts it.

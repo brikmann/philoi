@@ -25,9 +25,10 @@ const STRAVA_POWERED_BY = require('../../assets/strava/powered-by/api_logo_pwrdB
 // connect / disconnect flow and its consent copy:
 //
 //   Google Calendar          → /google-calendar (read "what fits" + write "add events I join")
-//   Strava, Apple Health /
-//   Health Connect           → /fitness-trackers (the shared tracker screen: connect, last sync, disconnect)
-//   Spotify                  → /settings/spotify
+//   Strava                   → /settings/strava (sync log + Sync now, CORE-1 §E.22)
+//   Apple Health /
+//   Health Connect           → /settings/health (this week + workouts → lock-ins, CORE-1 §E.23)
+//   Spotify                  → /settings/spotify (listening now + where it shows, CORE-1 §E.20)
 //
 // ONLY WHAT CAN ACTUALLY CONNECT IS LISTED (App Review, Guideline 2.1): Strava without its client id,
 // a health store this binary can't reach, and Spotify outside its builds don't render. Whoop stays off
@@ -121,7 +122,7 @@ function StravaRow() {
       blurb="Runs and rides become lock-ins automatically"
       connected={strava.connected}
       loading={strava.loading}
-      href="/fitness-trackers"
+      href={'/settings/strava' as Href}
     />
   );
 }
@@ -137,7 +138,7 @@ function HealthRow({ name }: { name: string }) {
       blurb="Steps and workouts count toward your goals"
       connected={device.connected}
       loading={device.loading}
-      href="/fitness-trackers"
+      href={'/settings/health' as Href}
     />
   );
 }

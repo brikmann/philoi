@@ -79,6 +79,7 @@ import { fetchPeopleActiveNow } from '@/lib/api/home';
 import { SessionAudioSheet } from '@/components/economy/session-audio-sheet';
 import { clearSessionAudioChoice, playEquippedSfx, stopEquippedAmbient } from '@/lib/economy/equipped-audio';
 import { fireIgnite } from '@/lib/reward-feedback';
+import { SessionMusicChip } from '@/components/integrations/session-music-chip';
 
 import { isFirstLockInTutorialDone, markFirstLockInTutorialDone } from '@/lib/tutorial';
 import type {
@@ -1364,6 +1365,8 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           />
         </View>
         <CheerTally cheers={cheersReceived} />
+        {/* CORE-1 §E.20 (mock 28): the song this lock-in started to, linking out to Spotify. */}
+        <SessionMusicChip sessionId={activeSession?.id} />
       </View>
 
       {/* BOTTOM — pinned, natural size. */}

@@ -30,6 +30,12 @@ import { openStravaActivity } from '@/lib/strava';
 const STRAVA_BADGE = require('../../../assets/strava/powered-by/api_logo_pwrdBy_strava_horiz_orange.png');
 const STRAVA_ORANGE = '#FC4C02';
 
+// CORE-1 §E.22 (mock 31) — "Share to your story" for the owner's own Strava run. HIDDEN: Strava's
+// API Agreement (effective 2026-06-01) says Strava data "can only be displayed or disclosed … to that
+// user" and does not address a user exporting their own activity to Instagram. Until Noah gets a
+// written yes from Strava, this stays false. Flip it and wire onShare to the SHARE-1 story builder.
+const STRAVA_STORY_EXPORT_ENABLED = false;
+
 const MAP_HEIGHT = 150;
 
 function formatSyncedAgo(iso: string): string {
@@ -192,6 +198,29 @@ export default function ActivityDetailScreen() {
             </Pressable>
 
             {isGarmin && <Text style={styles.attribution}>Recorded with {detail.deviceName}.</Text>}
+
+            {/* Share vs post (mock 31). Owner-only screen, so this is always the owner reading. */}
+            <View style={styles.onlyYou}>
+              <UiGlyph name="lock" size={12} color={Colors.spaceDim} />
+              <Text style={styles.onlyYouText}>Only you</Text>
+            </View>
+            {STRAVA_STORY_EXPORT_ENABLED ? (
+              <Pressable style={styles.storyButton} accessibilityRole="button">
+                <Text style={styles.storyButtonText}>Share to your story</Text>
+              </Pressable>
+            ) : null}
+            <View style={[styles.storyButton, styles.postDisabled]} accessibilityRole="button" accessibilityState={{ disabled: true }}>
+              <Text style={[styles.storyButtonText, styles.postDisabledText]}>Post to Philoi</Text>
+            </View>
+            <View style={styles.whyCard}>
+              <Text style={styles.whyTitle}>Why can’t I post this?</Text>
+              <Text style={styles.whyText}>
+                Strava doesn’t let apps show your Strava activities to other people, so Strava runs stay on your own history.
+              </Text>
+              <Text style={styles.whyText}>
+                Want runs in the feed? Record them with Apple Health or Health Connect. Those can be posted.
+              </Text>
+            </View>
           </>
         )}
       </ScrollView>
@@ -348,6 +377,30 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: Colors.ink,
   },
+  onlyYou: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'center', marginTop: Spacing.four },
+  onlyYouText: { fontFamily: Fonts.bodySemiBold, fontSize: 12, color: Colors.spaceDim },
+  storyButton: {
+    marginTop: Spacing.three,
+    height: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.navEmber,
+  },
+  storyButtonText: { fontFamily: Fonts.bodyBold, fontSize: 15, color: '#2A0F05' },
+  postDisabled: { backgroundColor: 'transparent', borderWidth: 1, borderColor: Colors.spaceLine, opacity: 0.55 },
+  postDisabledText: { color: Colors.spaceDim },
+  whyCard: {
+    marginTop: Spacing.three,
+    padding: Spacing.three,
+    borderRadius: 14,
+    backgroundColor: Colors.spacePanel,
+    borderWidth: 1,
+    borderColor: Colors.spaceLine,
+    gap: 6,
+  },
+  whyTitle: { fontFamily: Fonts.bodyBold, fontSize: 13.5, color: Colors.ink },
+  whyText: { fontFamily: Fonts.body, fontSize: 12.5, lineHeight: 18, color: Colors.spaceDim },
   attribution: {
     fontFamily: Fonts.body,
     fontSize: 11,
