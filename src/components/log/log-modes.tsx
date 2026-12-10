@@ -28,7 +28,7 @@ export type LogMode = 'friends' | 'places';
 let sessionMode: LogMode = 'friends';
 let hintShown = false;
 
-const LABEL: Record<LogMode, string> = { friends: 'Friends', places: 'Places' };
+const LABEL: Record<LogMode, string> = { friends: 'Home', places: 'Places' };
 
 export function LogModes() {
   const [mode, setModeState] = useState<LogMode>(sessionMode);
@@ -89,7 +89,7 @@ export function LogModes() {
   return (
     <View style={styles.root}>
       <GestureDetector gesture={doubleTap}>
-        <View style={styles.root} accessibilityHint="Double-tap to switch between Friends and Places">
+        <View style={styles.root} accessibilityHint="Double-tap to switch between Home and Places">
           <View style={[styles.root, mode !== 'friends' && styles.hidden]}>
             <DailyLog />
           </View>
