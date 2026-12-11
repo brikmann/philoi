@@ -122,13 +122,21 @@ export async function uploadAgoraVideo(
   const urls = data as { videoKey: string; videoUploadUrl: string; posterUploadUrl: string };
 
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- deferred native import
-  const { backgroundUpload } = require('react-native-compressor') as typeof import('react-native-compressor');
+  const { backgroundUpload, UploadType } = require('react-native-compressor') as typeof import('react-native-compressor');
 
   const [res] = await Promise.all([
     backgroundUpload(
       urls.videoUploadUrl,
       video.uri,
-      { httpMethod: 'PUT', headers: { 'Content-Type': 'video/mp4' } },
+      {
+        // Android's native side reads `uploadType` with ReadableMap.getInt, which throws
+        // NoSuchKeyException when the key is absent (iOS defaults it). Always send it, plus the
+        // mimeType so the body's Content-Type matches the presigned header instead of a guess.
+        uploadType: UploadType.BINARY_CONTENT,
+        mimeType: 'video/mp4',
+        httpMethod: 'PUT',
+        headers: { 'Content-Type': 'video/mp4' },
+      },
       (written, total) => onProgress?.(total > 0 ? written / total : 0)
     ),
     uploadClipAsset(urls.posterUploadUrl, video.posterUri, 'image/jpeg'),

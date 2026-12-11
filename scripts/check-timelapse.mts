@@ -13,6 +13,12 @@ import {
   type CaptureState,
 } from '../src/lib/timelapse/frames.ts';
 import { formatClock, GRACE_MS, graceLine, onBackground, onReturn, SWITCHER_DWELL_MS } from '../src/lib/timelapse/grace.ts';
+import {
+  PERMISSION_SETTLE_MS,
+  permissionPromptActive,
+  resetPermissionPromptForTests,
+  withPermissionPrompt,
+} from '../src/lib/permission-prompt.ts';
 
 let failures = 0;
 function check(name: string, ok: boolean, detail = ''): void {
@@ -93,6 +99,66 @@ console.log('grace');
   check('back after 2h auto-finishes', onReturn(t0, t0 + 2 * 3600_000).kind === 'expired');
   check('clock in the notification reads H:MM:SS', formatClock(6730) === '1:52:10', formatClock(6730));
   check('a clock skew (return before pause) is grace, not negative', onReturn(t0, t0 - 5000).kind === 'grace');
+}
+
+console.log('permission prompt (audit C: the camera dialog paused a new lock-in at 0:00:00)');
+{
+  // The state machine: Philoi's own prompt never pauses, in either mode, whatever the other signals say.
+  check(
+    'camera lock-in + own permission prompt keeps counting',
+    onBackground({ mode: 'camera', screenInteractive: true, inactiveDwellMs: null, permissionPrompt: true }) === 'keep'
+  );
+  check(
+    'timer + app-switch signal + own prompt keeps counting',
+    onBackground({ mode: 'timer', screenInteractive: true, inactiveDwellMs: null, permissionPrompt: true }) === 'keep'
+  );
+  check(
+    'iOS switcher dwell + own prompt keeps counting',
+    onBackground({ mode: 'timer', screenInteractive: null, inactiveDwellMs: SWITCHER_DWELL_MS + 500, permissionPrompt: true }) === 'keep'
+  );
+  // Positive controls: the same signals WITHOUT the prompt still pause, so the checks above discriminate.
+  check(
+    'control: camera lock-in, no prompt, still pauses',
+    onBackground({ mode: 'camera', screenInteractive: true, inactiveDwellMs: null, permissionPrompt: false }) === 'pause'
+  );
+  check(
+    'control: timer app switch, no prompt, still pauses',
+    onBackground({ mode: 'timer', screenInteractive: true, inactiveDwellMs: null }) === 'pause'
+  );
+
+  // The flag, with a fake clock.
+  resetPermissionPromptForTests();
+  let now = 1_000_000;
+  const clock = () => now;
+  check('flag is off before any prompt', !permissionPromptActive(now));
+  let release: (v: boolean) => void = () => {};
+  const pending = withPermissionPrompt(() => new Promise<boolean>((r) => (release = r)), clock);
+  check('flag is on while the prompt is open', permissionPromptActive(now));
+  now += 60_000; // someone reads the dialog for a minute
+  check('flag stays on however long the prompt is open', permissionPromptActive(now));
+  release(true);
+  const granted = await pending;
+  check('the wrapped result passes through', granted === true);
+  check('flag holds through the settle window right after', permissionPromptActive(now + PERMISSION_SETTLE_MS - 1));
+  check('flag clears after the settle window', !permissionPromptActive(now + PERMISSION_SETTLE_MS));
+
+  // A failing request still clears the flag (finally), and nested prompts hold it until the last ends.
+  resetPermissionPromptForTests();
+  now = 2_000_000;
+  await withPermissionPrompt(() => Promise.reject(new Error('no camera')), clock).catch(() => {});
+  check('a rejected prompt clears after the settle window', !permissionPromptActive(now + PERMISSION_SETTLE_MS));
+  resetPermissionPromptForTests();
+  let releaseA: () => void = () => {};
+  let releaseB: () => void = () => {};
+  const a = withPermissionPrompt(() => new Promise<void>((r) => (releaseA = r)), clock);
+  const b = withPermissionPrompt(() => new Promise<void>((r) => (releaseB = r)), clock);
+  releaseA();
+  await a;
+  check('nested: still on while the second prompt is open', permissionPromptActive(now + PERMISSION_SETTLE_MS * 10));
+  releaseB();
+  await b;
+  check('nested: clears after the last one + settle', !permissionPromptActive(now + PERMISSION_SETTLE_MS));
+  resetPermissionPromptForTests();
 }
 
 if (failures > 0) {

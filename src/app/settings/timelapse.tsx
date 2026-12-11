@@ -9,6 +9,7 @@ import { Screen } from '@/components/ui/screen';
 import { SpaceHeader } from '@/components/ui/space-kit';
 import { FOCUS_NUDGE_ANDROID_ENABLED } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
+import { withPermissionPrompt } from '@/lib/permission-prompt';
 import { formatClipDuration } from '@/lib/timelapse/frames';
 import { DEFAULT_TIMELAPSE_PREFS, getTimelapsePrefs, setTimelapsePrefs, type TimelapsePrefs } from '@/lib/timelapse/prefs';
 import { deleteKeptClip, formatBytes, listKeptClips, type KeptClip } from '@/lib/timelapse/storage';
@@ -29,6 +30,19 @@ async function readCameraState(): Promise<CameraState> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- deferred native import
     const { Camera } = require('expo-camera') as typeof import('expo-camera');
     const p = await Camera.getCameraPermissionsAsync();
+    if (p.granted) return 'granted';
+    return p.canAskAgain ? 'unknown' : 'denied';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** "Not now" on the in-app camera explainer leaves the system prompt unasked: ask it from here. */
+async function askCamera(): Promise<CameraState> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- deferred native import
+    const { Camera } = require('expo-camera') as typeof import('expo-camera');
+    const p = await withPermissionPrompt(() => Camera.requestCameraPermissionsAsync());
     if (p.granted) return 'granted';
     return p.canAskAgain ? 'unknown' : 'denied';
   } catch {
@@ -113,18 +127,30 @@ export default function TimelapseSettingsScreen() {
           ))}
 
         <DetailSection>While filming</DetailSection>
-        <DetailSwitchRow
-          title="Film my lock-ins"
-          sub="On: every lock-in starts on the camera. Off: lock-ins start as a plain timer."
-          value={prefs.film}
-          onChange={(film) => update({ film })}
-        />
-        <DetailSwitchRow title="Dim screen" value={prefs.dim} onChange={(dim) => update({ dim })} />
+        {/* T7: each switch sits in its own card, like the rows above. */}
+        <View style={styles.switchCard}>
+          <DetailSwitchRow
+            title="Film my lock-ins"
+            sub="On: every lock-in starts on the camera. Off: lock-ins start as a plain timer."
+            value={prefs.film}
+            onChange={(film) => update({ film })}
+          />
+        </View>
+        <View style={styles.switchCard}>
+          <DetailSwitchRow title="Dim screen" value={prefs.dim} onChange={(dim) => update({ dim })} />
+        </View>
         {showBlocker && (
           <DetailRow
             title="Block distracting apps"
             sub={Platform.OS === 'ios' ? 'Uses Screen Time on iPhone' : 'Uses Focus Nudge on Android'}
             onPress={() => router.push('/focus-nudge')}
+          />
+        )}
+        {camera === 'unknown' && prefs.cameraAsked && prefs.film && (
+          <DetailRow
+            title="Camera is off for Philoi"
+            sub="You chose a plain timer. Tap to let Philoi film your lock-ins."
+            onPress={() => void askCamera().then(setCamera)}
           />
         )}
         {camera === 'denied' && (
@@ -146,4 +172,13 @@ export default function TimelapseSettingsScreen() {
 const styles = StyleSheet.create({
   manage: { fontFamily: Fonts.black, fontSize: 12, color: '#FFB05A' },
   note: { marginTop: 8 },
+  // Same box as detail-kit's DetailRow, so the switch rows read as cards (mock T7).
+  switchCard: {
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: V2.line,
+    backgroundColor: V2.card,
+  },
 });

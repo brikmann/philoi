@@ -14,7 +14,7 @@ import {
 import { Icon } from '@/components/ui/icon';
 import { Colors, Fonts } from '@/constants/theme';
 import { fetchMyPresence, fetchPlaceLiveCounts } from '@/lib/api/presence';
-import { getErrorMessage } from '@/lib/errors';
+import { Sentry } from '@/lib/sentry';
 import { encodeClip } from '@/lib/timelapse/encode';
 import { CLIP_LENGTHS, formatClipDuration, type ClipLength } from '@/lib/timelapse/frames';
 import { postClip, saveClipToLibrary, shareClipToStory } from '@/lib/timelapse/share';
@@ -38,6 +38,19 @@ type Props = {
   onDone: () => void;
 };
 
+type Status = { text: string; error?: boolean; retry?: () => void };
+
+/**
+ * A failed step, said briefly. The raw error (on Android, a whole native stack trace) goes to the
+ * console and Sentry, never onto the screen: it used to fill the panel until it covered the back
+ * button and trapped the person here (device audit C).
+ */
+function failed(action: 'encode' | 'save' | 'story' | 'post', e: unknown, text: string, retry: () => void): Status {
+  console.warn(`[timelapse] ${action} failed:`, e);
+  Sentry.captureException(e, { tags: { area: 'timelapse-clip', action } });
+  return { text, error: true, retry };
+}
+
 async function captureOverlay(ref: React.RefObject<View | null>, size: { width: number; height: number }): Promise<string | null> {
   if (!ref.current) return null;
   try {
@@ -59,13 +72,17 @@ export function TimelapseClipScreen(props: Props) {
   const [clip, setClip] = useState<{ uri: string; length: ClipLength } | null>(null);
   const [encoding, setEncoding] = useState(true);
   const [busy, setBusy] = useState<null | 'story' | 'post' | 'save'>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  // Bumped by Retry after a failed encode, to run it again.
+  const [encodeTry, setEncodeTry] = useState(0);
   const [posted, setPosted] = useState(false);
   const saveRef = useRef<View>(null);
   const stickerRef = useRef<View>(null);
   const encodeSeq = useRef(0);
 
   const duration = formatClipDuration(sessionSeconds);
+  // T5's progress line sits just under the top bar's pills.
+  const barTop = insets.top + 46;
   const sticker: TimelapseStickerData = { duration, label, place: showPlace ? place : null, handle: props.handle };
 
   // The place the person is checked in at, for the (off by default) Location toggle.
@@ -110,7 +127,7 @@ export function TimelapseClipScreen(props: Props) {
         setClip({ uri: res.uri, length });
         setStatus(null);
       } catch (e) {
-        if (alive) setStatus(getErrorMessage(e, 'Couldn’t make the clip.'));
+        if (alive) setStatus(failed('encode', e, 'Couldn’t make the clip.', () => setEncodeTry((n) => n + 1)));
       } finally {
         if (alive && run === encodeSeq.current) setEncoding(false);
       }
@@ -118,7 +135,7 @@ export function TimelapseClipScreen(props: Props) {
     return () => {
       alive = false;
     };
-  }, [sessionId, seqs, length, label, sessionSeconds, checkInId]);
+  }, [sessionId, seqs, length, label, sessionSeconds, checkInId, encodeTry]);
 
   const bake = useCallback(async (): Promise<string> => {
     const overlay = ink === 'none' ? null : await captureOverlay(saveRef, { width: 1080, height: 1920 });
@@ -131,12 +148,12 @@ export function TimelapseClipScreen(props: Props) {
   async function onSave() {
     if (!clip || busy) return;
     setBusy('save');
-    setStatus('Saving…');
+    setStatus({ text: 'Saving…' });
     try {
       const ok = await saveClipToLibrary(await bake());
-      setStatus(ok ? 'Saved to your camera roll' : null);
+      setStatus(ok ? { text: 'Saved to your camera roll' } : null);
     } catch (e) {
-      setStatus(getErrorMessage(e, 'Couldn’t save the clip.'));
+      setStatus(failed('save', e, 'Couldn’t save the clip.', () => void onSave()));
     } finally {
       setBusy(null);
     }
@@ -151,7 +168,7 @@ export function TimelapseClipScreen(props: Props) {
         ink === 'none' ? null : await captureOverlay(stickerRef, { width: 1080, height: Math.round(1080 * 0.9) });
       await shareClipToStory({ cleanUri: clip.uri, stickerUri, bakedUri: bake });
     } catch (e) {
-      setStatus(getErrorMessage(e, 'Couldn’t share the clip.'));
+      setStatus(failed('story', e, 'Couldn’t share the clip.', () => void onStory()));
     } finally {
       setBusy(null);
     }
@@ -160,19 +177,19 @@ export function TimelapseClipScreen(props: Props) {
   async function onPost() {
     if (!clip || busy || posted) return;
     setBusy('post');
-    setStatus('Posting…');
+    setStatus({ text: 'Posting…' });
     try {
       await postClip({
         uri: clip.uri,
         userId: props.userId,
         checkInId,
         body: `Locked in ${duration} · ${label}`,
-        onProgress: (p) => setStatus(`Posting… ${Math.round(p * 100)}%`),
+        onProgress: (p) => setStatus({ text: `Posting… ${Math.round(p * 100)}%` }),
       });
       setPosted(true);
-      setStatus('Posted to your friends');
+      setStatus({ text: 'Posted to your friends' });
     } catch (e) {
-      setStatus(getErrorMessage(e, 'Couldn’t post the clip.'));
+      setStatus(failed('post', e, 'Couldn’t post the clip. Check your connection.', () => void onPost()));
     } finally {
       setBusy(null);
     }
@@ -190,22 +207,19 @@ export function TimelapseClipScreen(props: Props) {
 
   return (
     <View style={styles.root}>
-      {clip ? <ClipPlayer key={clip.uri} uri={clip.uri} /> : <View style={[StyleSheet.absoluteFill, styles.blank]} />}
+      {clip ? (
+        <ClipPlayer key={clip.uri} uri={clip.uri} barTop={barTop} />
+      ) : (
+        <>
+          <View style={[StyleSheet.absoluteFill, styles.blank]} />
+          <ProgressLine top={barTop} progress={0} />
+        </>
+      )}
       {ink !== 'none' && (
         <View style={styles.previewSticker} pointerEvents="none">
           <StickerCard data={sticker} ink={ink} />
         </View>
       )}
-
-      <View style={[styles.top, { top: insets.top + 8 }]}>
-        <Pressable onPress={leave} style={styles.pill} accessibilityRole="button" accessibilityLabel="Done with this clip" hitSlop={8}>
-          <Icon name="back" size={18} color="#FFFFFF" />
-        </Pressable>
-        <View style={styles.pill}>
-          <Icon name="play" size={11} color="#FFFFFF" />
-          <Text style={styles.pillText}>0:{String(length).padStart(2, '0')}</Text>
-        </View>
-      </View>
 
       {encoding && (
         <View style={styles.encoding}>
@@ -235,11 +249,34 @@ export function TimelapseClipScreen(props: Props) {
           />
           <Text style={styles.small}>{place ? (showPlace ? place : 'Off') : 'No place'}</Text>
         </ChipRow>
-        {status ? <Text style={styles.status}>{status}</Text> : null}
+        {status ? (
+          <View style={styles.statusRow}>
+            <Text style={[styles.status, status.error && styles.statusError]} numberOfLines={2}>
+              {status.text}
+            </Text>
+            {status.retry && !busy ? (
+              <Pressable onPress={status.retry} hitSlop={8} accessibilityRole="button" accessibilityLabel="Try again">
+                <Text style={styles.retry}>Retry</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         <View style={styles.actions}>
           <ActionButton label="Share to story" primary flex={1.3} busy={busy === 'story'} disabled={!clip || encoding} onPress={onStory} />
           <ActionButton label={posted ? 'Posted' : 'Post'} flex={1} busy={busy === 'post'} disabled={!clip || encoding || posted} onPress={onPost} />
           <ActionButton label="Save" flex={0.8} busy={busy === 'save'} disabled={!clip || encoding} onPress={onSave} />
+        </View>
+      </View>
+
+      {/* The top bar is drawn AFTER the panel and above it, so nothing in the panel can ever cover
+          the way back. */}
+      <View style={[styles.top, { top: insets.top + 8 }]}>
+        <Pressable onPress={leave} style={styles.pill} accessibilityRole="button" accessibilityLabel="Done with this clip" hitSlop={8}>
+          <Icon name="back" size={18} color="#FFFFFF" />
+        </Pressable>
+        <View style={styles.pill}>
+          <Icon name="play" size={11} color="#FFFFFF" />
+          <Text style={styles.pillText}>0:{String(length).padStart(2, '0')}</Text>
         </View>
       </View>
 
@@ -252,15 +289,38 @@ export function TimelapseClipScreen(props: Props) {
   );
 }
 
-function ClipPlayer({ uri }: { uri: string }) {
+function ClipPlayer({ uri, barTop }: { uri: string; barTop: number }) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- deferred native import, like every expo-video consumer
   const { VideoView, useVideoPlayer } = require('expo-video') as typeof import('expo-video');
+  const [progress, setProgress] = useState(0);
   const player = useVideoPlayer(uri, (p) => {
     p.loop = true;
     p.muted = true;
+    p.timeUpdateEventInterval = 0.1;
     p.play();
   });
-  return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />;
+  useEffect(() => {
+    const sub = player.addListener('timeUpdate', ({ currentTime }) => {
+      const d = player.duration;
+      setProgress(d > 0 ? Math.min(1, Math.max(0, currentTime / d)) : 0);
+    });
+    return () => sub.remove();
+  }, [player]);
+  return (
+    <>
+      <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />
+      <ProgressLine top={barTop} progress={progress} />
+    </>
+  );
+}
+
+/** T5's thin playback line under the top bar: where the loop is. */
+function ProgressLine({ top, progress }: { top: number; progress: number }) {
+  return (
+    <View style={[styles.track, { top }]} pointerEvents="none">
+      <View style={[styles.trackFill, { width: `${Math.round(progress * 1000) / 10}%` }]} />
+    </View>
+  );
 }
 
 function ChipRow({ title, children }: { title: string; children: React.ReactNode }) {
@@ -305,7 +365,9 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
   blank: { backgroundColor: '#0E0A1C' },
   previewSticker: { position: 'absolute', top: '30%', left: 0, right: 0, alignItems: 'center' },
-  top: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between' },
+  top: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', zIndex: 2, elevation: 2 },
+  track: { position: 'absolute', left: 16, right: 16, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.22)', overflow: 'hidden' },
+  trackFill: { height: 3, borderRadius: 2, backgroundColor: '#FFFFFF' },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -334,7 +396,10 @@ const styles = StyleSheet.create({
   chipText: { fontFamily: Fonts.bodyExtraBold, fontSize: 11, color: '#C9BFE6' },
   chipTextOn: { color: '#160F2A' },
   small: { fontFamily: Fonts.body, fontSize: 11, color: Colors.muted },
-  status: { fontFamily: Fonts.bodyBold, fontSize: 12, color: Colors.muted, marginTop: 10, textAlign: 'center' },
+  statusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 10 },
+  status: { flexShrink: 1, fontFamily: Fonts.bodyBold, fontSize: 12, color: Colors.muted, textAlign: 'center' },
+  statusError: { color: '#FFB4A8' },
+  retry: { fontFamily: Fonts.black, fontSize: 12, color: '#FFB05A' },
   actions: { flexDirection: 'row', gap: 8, marginTop: 12 },
   action: { borderRadius: 14, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
   actionPrimary: { backgroundColor: Colors.navEmber },

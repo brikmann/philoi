@@ -67,7 +67,8 @@ export function GraceCard({
 }
 
 const styles = StyleSheet.create({
-  root: { backgroundColor: 'rgba(11,15,26,0.96)', justifyContent: 'flex-end' },
+  // Opaque (T4 mock): a translucent backdrop let the T3 clock and Pause/Finish show through and read doubled.
+  root: { backgroundColor: '#0B0F1A', justifyContent: 'flex-end' },
   bottom: { paddingHorizontal: 16, alignItems: 'stretch' },
   title: { textAlign: 'center', fontFamily: Fonts.black, fontSize: 15, color: Colors.ink },
   line: { textAlign: 'center', fontFamily: Fonts.body, fontSize: 11.5, color: Colors.textTertiary, marginTop: 4 },
