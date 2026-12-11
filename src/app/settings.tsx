@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Alert, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -538,6 +538,15 @@ function SettingsScreen() {
             value={keepScreenAwake}
             onValueChange={handleToggleKeepScreenAwake}
           />
+          {/* TL-1 T7: Settings → Lock-in → Timelapse. */}
+          {!IS_WEB && (
+            <SettingsRow
+              icon={{ nav: 'camera' }}
+              label="Timelapse"
+              description="Film my lock-ins, dim screen, clips on this phone"
+              onPress={() => router.push('/settings/timelapse' as Href)}
+            />
+          )}
         </View>
         <Text style={styles.sectionHint}>
           When a lock-in ends, the screen goes back to your normal auto-lock.

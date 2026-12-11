@@ -20,7 +20,7 @@ import { AGORA_VIDEO_ENABLED, GYM_VIDEO_CLIPS_ENABLED } from '@/constants/featur
 import { attachmentKey, attachmentView, formatVolume, itemAttachments } from '@/lib/agora-attachment';
 import type { AgoraAttachmentView, AgoraLiftView } from '@/lib/agora-attachment';
 import { agoraPhotoUrl } from '@/lib/api/agora';
-import { itemVideo } from '@/lib/api/agora-video';
+import { isTimelapsePost, itemVideo } from '@/lib/api/agora-video';
 import { AgoraVideoTile } from '@/components/agora/agora-video-tile';
 import { formatRelativeTime } from '@/lib/format';
 import { openPostedLink } from '@/lib/share-link';
@@ -241,7 +241,7 @@ function AgoraCardInner({ item, loadout: equipped, onComment, onMore, onOpen, pl
       ) : null}
 
       {video ? (
-        <AgoraVideoTile postId={item.id} video={video} onReport={mine ? undefined : () => onMore(item)} />
+        <AgoraVideoTile postId={item.id} video={video} ambient={isTimelapsePost(item)} onReport={mine ? undefined : () => onMore(item)} />
       ) : null}
 
       <View style={styles.actions}>

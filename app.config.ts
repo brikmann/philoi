@@ -267,14 +267,20 @@ const config: ExpoConfig = {
       'expo-image-picker',
       {
         photosPermission: 'Philoi needs photo access to post a check-in.',
-        cameraPermission: 'Philoi uses your camera so your circle can see you show up.',
+        // TL-1 §6: ONE camera string for every plugin that writes NSCameraUsageDescription (this one
+        // and expo-camera below — the last plugin applied wins, so they must agree). It covers the
+        // timelapse, check-in photos and gym set clips. App Privacy: Photos or Videos = user content,
+        // collected only if posted.
+        cameraPermission:
+          'Philoi uses your camera to film a timelapse of your lock-in, and for photos and set clips you choose to take. Nothing is uploaded unless you post it.',
       },
     ],
     [
       'expo-media-library',
       {
-        photosPermission: 'Philoi needs photo access to save a campfire photo to your library.',
-        savePhotosPermission: 'Philoi needs photo access to save a campfire photo to your library.',
+        // TL-1: Save also writes lock-in timelapse clips to the camera roll.
+        photosPermission: 'Philoi needs photo access to save your campfire photos and lock-in clips to your library.',
+        savePhotosPermission: 'Philoi needs photo access to save your campfire photos and lock-in clips to your library.',
         isAccessMediaLocationEnabled: false,
       },
     ],
@@ -432,7 +438,9 @@ const config: ExpoConfig = {
     [
       'expo-camera',
       {
-        cameraPermission: 'Philoi needs your camera to film a set clip to share with your campfire.',
+        // Same string as expo-image-picker above (TL-1 §6) — see the note there.
+        cameraPermission:
+          'Philoi uses your camera to film a timelapse of your lock-in, and for photos and set clips you choose to take. Nothing is uploaded unless you post it.',
         // Same combined string as the expo-speech-recognition entry above — see the note there.
         microphonePermission:
           'Philoi needs your microphone so you can talk to Cindy, and to record sound when you film a set clip.',

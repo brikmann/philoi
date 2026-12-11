@@ -155,6 +155,16 @@ async function functionError(error: unknown): Promise<Error> {
 
 // ───────────────────────────── playback ─────────────────────────────
 
+/**
+ * TL-1 T6 · a posted lock-in timelapse: a short clip riding with its lock-in. These autoplay muted and
+ * loop on the card (they're 10–30s and silent by construction); every other clip stays tap-to-play.
+ */
+export function isTimelapsePost(item: Pick<AgoraItem, 'attachments'>): boolean {
+  const atts = item.attachments ?? [];
+  const video = itemVideo(item);
+  return Boolean(video && video.duration_s > 0 && video.duration_s <= 31 && atts.some((a) => a?.kind === 'lockin'));
+}
+
 /** The video attachment on a feed item, if it has one. */
 export function itemVideo(item: Pick<AgoraItem, 'attachments'>): AgoraVideoSnapshot | null {
   const snap = (item.attachments ?? []).find((x) => x?.kind === 'video')?.snapshot;

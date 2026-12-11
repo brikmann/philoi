@@ -82,6 +82,13 @@ import { fireIgnite } from '@/lib/reward-feedback';
 import { SessionMusicChip } from '@/components/integrations/session-music-chip';
 
 import { isFirstLockInTutorialDone, markFirstLockInTutorialDone } from '@/lib/tutorial';
+import { GraceCard } from '@/components/timelapse/grace-card';
+import { TimelapseCamera } from '@/components/timelapse/timelapse-camera';
+import { TimelapseClipScreen } from '@/components/timelapse/timelapse-clip-screen';
+import { canMakeClips } from '@/lib/timelapse/encode';
+import { getTimelapsePrefs, setTimelapsePrefs, type TimelapsePrefs } from '@/lib/timelapse/prefs';
+import { clearHonestPause, getTimelapseSession, setSessionMode, useTimelapseSession } from '@/lib/timelapse/session-store';
+import { listFrameSeqs } from '@/lib/timelapse/storage';
 import type {
   CheckIn,
   FitnessActivity,
@@ -243,6 +250,23 @@ function findUniversal(ranks: MyRank[]): MyRank | undefined {
   return ranks.find((r) => r.scope === 'universal');
 }
 
+// TL-1 §1 · camera permission, asked ONCE — the first time someone locks in with filming on. A
+// "no" (or no camera at all) leaves the lock-in a plain timer, never a blocked one (Apple 5.1.1),
+// and nothing asks again on its own: Settings → Timelapse says how to turn it back on.
+async function cameraAllowed(prefs: TimelapsePrefs, mayAsk: boolean): Promise<boolean> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- deferred native import
+    const { Camera } = require('expo-camera') as typeof import('expo-camera');
+    const current = await Camera.getCameraPermissionsAsync();
+    if (current.granted) return true;
+    if (!mayAsk || prefs.cameraAsked || !current.canAskAgain) return false;
+    await setTimelapsePrefs({ cameraAsked: true });
+    return (await Camera.requestCameraPermissionsAsync()).granted;
+  } catch {
+    return false;
+  }
+}
+
 export default function LockInScreenWithBoundary() {
   // A failed RPC on this screen (e.g. a stale PostgREST schema cache right after a migration —
   // this project has hit that exact class of bug before) must never trap the user on a frozen
@@ -368,6 +392,19 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   // they are snapshotted at Stop, the same way the circle is above.
   const [doneCheers, setDoneCheers] = useState<ReceivedCheer[]>([]);
 
+  // ── TIMELAPSE (TL-1) ──
+  // 'camera' films the session (T1–T3); 'timer' is the plain lock-in. Every fresh solo start from the
+  // picker films by default; Room / campfire starts begin as a timer with a "Film this one" chip;
+  // anything that RESUMES a session (widget, Live Activity, notification, Cindy, an auto Strava/
+  // Health lock-in, which the server starts) never opens the camera — those land here without a
+  // fresh start. Gym is left out: the phone is in a pocket and the set-clip recorder owns the camera.
+  const [lockMode, setLockMode] = useState<'camera' | 'timer'>('timer');
+  const [tlPrefs, setTlPrefs] = useState<TimelapsePrefs | null>(null);
+  const [filmChip, setFilmChip] = useState(false);
+  const [clip, setClip] = useState<{ sessionId: string; seqs: number[]; seconds: number; label: string } | null>(null);
+  const [clipDone, setClipDone] = useState(false);
+  const honest = useTimelapseSession();
+
   // The off-screen 9:16 share cards — mounted (but never visible) as soon as their celebration
   // is set, so they're already laid out and ready to capture by the time the user actually
   // taps Share.
@@ -477,8 +514,32 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
             // "Ignite" (PHILOI_UI_SPEC.md §22) — only for a genuinely NEW session, never on
             // resuming an existing one (e.g. reopened from a "still here?" notification).
             fireIgnite();
+            // TL-1 §1: a fresh start is the only thing that opens the camera.
+            const prefs = await getTimelapsePrefs();
+            if (!screenMountedRef.current) return;
+            setTlPrefs(prefs);
+            const isGymStart = typeParam === 'gym' || activityParam === 'strength';
+            if (prefs.film && canMakeClips() && !isGymStart) {
+              if (circleIdParam) setFilmChip(true);
+              else if (await cameraAllowed(prefs, true)) {
+                if (screenMountedRef.current) setLockMode('camera');
+              }
+            }
           } else {
             setError('No active lock-in session to resume.');
+          }
+        } else {
+          // RESUMING (minimise → back, relaunch, widget, notification). Never a new camera start —
+          // but a session that was already filming carries on filming, if the camera is still ours.
+          const current = activeSessionRef.current;
+          const prefs = await getTimelapsePrefs();
+          if (!screenMountedRef.current || !current) return;
+          setTlPrefs(prefs);
+          const store = getTimelapseSession();
+          const wasFilming =
+            store.sessionId === current.id ? store.mode === 'camera' : listFrameSeqs(current.id).length > 0;
+          if (wasFilming && canMakeClips() && (await cameraAllowed(prefs, false))) {
+            if (screenMountedRef.current) setLockMode('camera');
           }
         }
       } catch (e) {
@@ -494,6 +555,33 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   }, [activeLoading, session, typeParam, detailParam, circleIdParam, start, posted, stopping]);
 
   const starting = loading || activeLoading || !activeSession;
+
+  // HonestTimeSync (root) decides camera-vs-timer rules on leaving the app from this.
+  const activeSessionId = activeSession?.id ?? null;
+  useEffect(() => {
+    if (activeSessionId) setSessionMode(activeSessionId, lockMode);
+  }, [activeSessionId, lockMode]);
+
+  /** T1/T3 "Camera off": a plain timer for the rest of this session; frames so far are kept. */
+  const cameraOff = useCallback(() => setLockMode('timer'), []);
+  const flipCamera = useCallback(() => {
+    setTlPrefs((prev) => {
+      const facing = prev?.facing === 'front' ? 'back' : 'front';
+      void setTimelapsePrefs({ facing });
+      return prev ? { ...prev, facing } : prev;
+    });
+  }, []);
+  const countdownDone = useCallback(() => {
+    if (tlPrefs && !tlPrefs.firstRunDone) {
+      void setTimelapsePrefs({ firstRunDone: true });
+    }
+  }, [tlPrefs]);
+  /** Room starts: "Film this one" — the first-time permission ask applies here too. */
+  async function filmThisOne() {
+    const prefs = tlPrefs ?? (await getTimelapsePrefs());
+    setFilmChip(false);
+    if (await cameraAllowed(prefs, true)) setLockMode('camera');
+  }
   useEffect(() => {
     if (!starting) return;
     const timer = setTimeout(() => setStartStalled(true), 12000);
@@ -817,6 +905,9 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
     if (!activeSession || !session) return;
     setStopping(true);
     setError(null);
+    // Close the camera first so no still lands after the snapshot below (and the dim lifts).
+    const modeBeforeStop = lockMode;
+    setLockMode('timer');
     try {
       // The WALLET balance, not profiles.embers (Ember pass §4). These were two different
       // numbers pretending to be one currency: the daily-fire trigger in 0065 pays into
@@ -845,6 +936,19 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
         goalType,
         photoUris: photos.map((p) => p.uri),
       });
+      // TL-1 T5: a session with stills becomes a clip first (Camera off mid-way keeps what was filmed).
+      void clearHonestPause();
+      const filmed = canMakeClips() ? listFrameSeqs(activeSession.id) : [];
+      if (filmed.length > 0) {
+        setClip({
+          sessionId: activeSession.id,
+          seqs: filmed,
+          seconds: checkIn.duration_seconds ?? 0,
+          label: `${sessionLabel(activeSession.goalType, activeSession.category)}${
+            activeSession.goalDetail ? ` · ${activeSession.goalDetail}` : ''
+          }`,
+        });
+      }
 
       // The session's closing beat (PUNCHLIST_12/13). Order matters: the ambient loop is torn down
       // FIRST so the sting lands in silence rather than fighting a bonfire crackle that's still
@@ -924,6 +1028,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
       // is the same "my purchase did nothing" class of bug punchlist 8 §3 fixed for the shop.
       await refetchInventory();
     } catch (e) {
+      setLockMode(modeBeforeStop);
       setError(getErrorMessage(e, 'Could not end your session.'));
       // A session the sweep already closed can never be stopped — find that out rather than
       // leaving Stop to fail on every tap.
@@ -942,6 +1047,42 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
       setFireSharing(false);
     }
   }
+
+  // TL-1 T5: a filmed session's Done screen is the clip; leaving it continues to Session Done.
+  if (posted && postedCheckIn && clip && !clipDone && session) {
+    return (
+      <View style={styles.timelapseRoot}>
+        <TimelapseClipScreen
+          sessionId={clip.sessionId}
+          seqs={clip.seqs}
+          sessionSeconds={clip.seconds}
+          label={clip.label}
+          checkInId={postedCheckIn.id}
+          userId={session.user.id}
+          handle={profile?.handle ?? null}
+          onDone={() => setClipDone(true)}
+        />
+      </View>
+    );
+  }
+
+  // TL-1 T4: back from a pause honest time made — Resume / Finish here, or finish when time's up.
+  const honestPause =
+    honest.returnState && honest.honest && activeSession && honest.honest.sessionId === activeSession.id && !posted
+      ? honest.honest
+      : null;
+  const graceNode = honestPause ? (
+    <GraceCard
+      pausedAtMs={honestPause.pausedAtMs}
+      busy={stopping || pauseBusy}
+      onResume={() => {
+        void clearHonestPause();
+        if (paused) void handlePauseToggle();
+      }}
+      onFinish={() => void handleStop()}
+      onExpire={() => void handleStop()}
+    />
+  ) : null;
 
   // v2 (UI_V2): EVERY stop lands on Session Done. The daily-fire payout below is the retired
   // economy's screen — embers to claim, a rank bar, a placement card (ECONOMY_V2 rides UI_V2) — and
@@ -1056,6 +1197,32 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   // giant flame STAYS but drops to a dimmed background layer with a top scrim over it, and the
   // translucent workout log rides on top. The timer shrinks to a header pill beside an energy
   // chip, the body-doubles collapse to one line, and the CTA becomes "Finish workout."
+  // TL-1 T1–T3: filming. Camera off drops back to the screen below with the clock still running.
+  if (lockMode === 'camera') {
+    return (
+      <View style={styles.timelapseRoot}>
+        <TimelapseCamera
+          sessionId={activeSession.id}
+          label={`${sessionLabel(activeSession.goalType, activeCategory)}${
+            activeSession.goalDetail ? ` · ${activeSession.goalDetail}` : ''
+          }`}
+          elapsedSeconds={elapsedSeconds}
+          paused={paused}
+          firstRun={!tlPrefs?.firstRunDone}
+          facing={tlPrefs?.facing ?? 'back'}
+          dimEnabled={tlPrefs?.dim !== false}
+          busy={stopping || pauseBusy}
+          onCountdownDone={countdownDone}
+          onFlip={flipCamera}
+          onCameraOff={cameraOff}
+          onPauseToggle={handlePauseToggle}
+          onFinish={handleStop}
+        />
+        {graceNode}
+      </View>
+    );
+  }
+
   if (isGym) {
     return (
       <LockInScreenFrame
@@ -1086,6 +1253,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           </View>
         </View>
         <GymScrim />
+        {graceNode}
         <LockInCheerBannerView banner={cheerBanners[0]} onDone={dismissCheerBanner} />
 
         <View style={styles.gymHeader}>
@@ -1266,6 +1434,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
       // time is frozen) and the surge calms.
       overlay={<EquippedFlarePerimeter tier={flareTier} dampen={paused ? PAUSED_FLARE_DAMPEN : 1} />}>
       <DriftingEmbers />
+      {graceNode}
       <LockInCheerBannerView banner={cheerBanners[0]} onDone={dismissCheerBanner} />
 
       {/* TOP — just minimize, a bare chevron-down parked top-LEFT (B1_DECISIONS §4 / LAUNCH_REDESIGN
@@ -1282,6 +1451,17 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           accessibilityRole="button">
           <UiGlyph name="down" size={20} color={Colors.muted} />
         </Pressable>
+        {/* TL-1 §1: a Room / campfire start begins as a timer; filming is one tap away. */}
+        {filmChip && !paused ? (
+          <Pressable
+            onPress={() => void filmThisOne()}
+            style={styles.filmChip}
+            accessibilityRole="button"
+            accessibilityLabel="Film this lock-in as a timelapse">
+            <View style={styles.filmChipDot} />
+            <Text style={styles.filmChipText}>Film this one</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       {/* CENTER — the only flex:1 sibling in this column, so it claims 100% of whatever's left
@@ -1579,6 +1759,35 @@ const styles = StyleSheet.create({
   },
   // LAUNCH_REDESIGN `.chev` — a bare chevron, top-left, no disc. 36px box so the hit area matches
   // the old round button.
+  timelapseRoot: {
+    flex: 1,
+    backgroundColor: '#000',
+  },
+  filmChip: {
+    position: 'absolute',
+    right: Spacing.five,
+    top: Spacing.two,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  filmChipDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#FF4D4D',
+  },
+  filmChipText: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 12,
+    color: Colors.ink,
+  },
   chevron: {
     position: 'absolute',
     top: 0,

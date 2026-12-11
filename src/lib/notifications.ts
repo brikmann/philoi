@@ -34,7 +34,7 @@ const LAST_PUSH_TOKEN_KEY = 'philoi_last_push_token';
 // "Accountability" stays a separate, higher-priority channel from "Messages" so chat volume
 // can never bury a friend-checked-in / streak-at-risk notification — see notify_push()'s
 // p_channel_id param in schema.sql, which routes each push to one of these by name.
-async function ensureNotificationChannels() {
+export async function ensureNotificationChannels() {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync('accountability', {
     name: 'Accountability',
