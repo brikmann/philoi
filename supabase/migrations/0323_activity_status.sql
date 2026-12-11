@@ -264,6 +264,7 @@ begin
   -- (user_presence, 0262, is the other one-row-per-user table; its PK is user_id.)
   if exists (select 1 from information_schema.tables
               where table_schema = 'public'
+                and table_type = 'BASE TABLE'  -- storage only: analytics_user_last_active is an owner-only view
                 and table_name ~ '(online|now_playing|listening|last_active|activity_status|activity_log|activity_history|presence_log|presence_history)'
                 and table_name <> 'spotify_now_playing_cache') then
     raise exception '0323: an activity/listening history table exists';
