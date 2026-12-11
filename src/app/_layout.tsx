@@ -21,6 +21,7 @@ import { EntitlementReconciler } from '@/components/economy/entitlement-reconcil
 import { LoadoutSync } from '@/components/economy/loadout-sync';
 import { FocusNudgeSync } from '@/components/focus-nudge-sync';
 import { LiveActivitySync } from '@/components/live-activity-sync';
+import { HonestTimeSync } from '@/components/timelapse/honest-time-sync';
 import { PresenceHeartbeat } from '@/components/presence-heartbeat';
 import { NavDrawerProvider } from '@/components/nav/app-drawer';
 import { GlobalFooter } from '@/components/nav/global-footer';
@@ -625,6 +626,7 @@ function RootNavigator() {
         {/* CORE-1 §E: integration detail screens (mocks 27, 30, 32). Each draws its own SpaceHeader. */}
         <Stack.Screen name="settings/spotify" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="settings/strava" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="settings/timelapse" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="settings/health" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="campus" options={{ title: 'Campus' }} />
         <Stack.Screen name="health-connect-rationale" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
@@ -874,6 +876,9 @@ function RootLayout() {
                 Screen card has to keep counting. No-ops entirely on a build without the native
                 module compiled in. */}
             <LiveActivitySync />
+            {/* TL-1 §3 honest time: leaving the app pauses the running lock-in (15-min grace), and the
+                screen brightness a timelapse dimmed comes back — even if the session screen is closed. */}
+            <HonestTimeSync />
             {/* Arms the iOS Screen Time shield for the duration of a lock-in and — the part that
                 matters — takes it down when the session ends (APP_BLOCKER_SPEC §B/§D). Renders
                 nothing; mounted here for the same reason as LiveActivitySync, since the shield has

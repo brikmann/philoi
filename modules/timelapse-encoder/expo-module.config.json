@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["TimelapseEncoderModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.timelapseencoder.TimelapseEncoderModule"]
+  }
+}

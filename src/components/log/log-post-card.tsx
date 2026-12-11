@@ -13,7 +13,7 @@ import { NavGlyph } from '@/components/ui/nav-glyph';
 import { Colors, Fonts } from '@/constants/theme';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
 import { agoraPhotoUrl } from '@/lib/api/agora';
-import { itemVideo } from '@/lib/api/agora-video';
+import { isTimelapsePost, itemVideo } from '@/lib/api/agora-video';
 import { useAuth } from '@/lib/auth/auth-context';
 import { formatRelativeTime, formatSessionDuration } from '@/lib/format';
 import { shortSchoolName } from '@/lib/universities';
@@ -162,7 +162,7 @@ export const LogPostCard = memo(function LogPostCard(props: CardProps) {
     <View style={[styles.card, night && styles.cardNight]}>
       <Author item={item} loadout={props.loadout} />
       {video ? (
-        <AgoraVideoTile postId={item.id} video={video} />
+        <AgoraVideoTile postId={item.id} video={video} ambient={isTimelapsePost(item)} />
       ) : img ? (
         <Pressable onPress={open} accessibilityRole="imagebutton" accessibilityLabel="Open post">
           <Image source={{ uri: img }} style={styles.media} contentFit="cover" transition={150} />

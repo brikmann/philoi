@@ -34,11 +34,14 @@ export function AgoraVideoTile({
   postId,
   video,
   onReport,
+  ambient = false,
 }: {
   postId: string;
   video: AgoraVideoSnapshot;
   /** Someone else's post: show the flag. Absent on your own. */
   onReport?: () => void;
+  /** TL-1 T6: a lock-in timelapse — autoplays muted, loops, no controls. */
+  ambient?: boolean;
 }) {
   const [urls, setUrls] = useState<AgoraVideoUrls | null | undefined>(undefined);
   const [playing, setPlaying] = useState(false);
@@ -67,7 +70,9 @@ export function AgoraVideoTile({
 
   return (
     <View style={[styles.tile, { aspectRatio }]}>
-      {playing && urls ? (
+      {ambient && urls ? (
+        <AmbientPlayer uri={urls.videoUrl} />
+      ) : playing && urls ? (
         <InlinePlayer uri={urls.videoUrl} />
       ) : (
         <Pressable
@@ -123,6 +128,17 @@ function InlinePlayer({ uri }: { uri: string }) {
       fullscreenOptions={{ enable: true }}
     />
   );
+}
+
+function AmbientPlayer({ uri }: { uri: string }) {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { VideoView, useVideoPlayer } = require('expo-video') as typeof import('expo-video');
+  const player = useVideoPlayer(uri, (p) => {
+    p.loop = true;
+    p.muted = true;
+    p.play();
+  });
+  return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />;
 }
 
 const styles = StyleSheet.create({

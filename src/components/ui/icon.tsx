@@ -51,7 +51,10 @@ type OwnGlyphName =
   | 'hammer'
   | 'palette'
   | 'temple'
-  | 'burntOut';
+  | 'burntOut'
+  | 'cameraFlip'
+  | 'cameraOff'
+  | 'stop';
 
 const OWN: Record<OwnGlyphName, ReactNode> = {
   // 🌲 A forest — the pine, two tiers and a trunk.
@@ -165,6 +168,22 @@ const OWN: Record<OwnGlyphName, ReactNode> = {
       <Path d="M24 30 C20.5 26.5 27.5 23.5 24 19.5 C20.5 15.5 27.5 12.5 25 8.5" {...S} strokeWidth={2} />
     </G>
   ),
+  // TL-1 timelapse (TIMELAPSE_MOCKS T1/T3): Flip — two opposed arrows, front ↔ back camera.
+  cameraFlip: (
+    <G>
+      <Path d="M8 18 H34 L28 12" {...S} />
+      <Path d="M40 30 H14 L20 36" {...S} />
+    </G>
+  ),
+  // Camera off — the camera body with a slash through it.
+  cameraOff: (
+    <G>
+      <Path d="M8 16 H14 L18 10 H30 L34 16 H40 V38 H8 Z" {...S} />
+      <Path d="M6 6 L42 42" {...S} />
+    </G>
+  ),
+  // Stop / Finish — a rounded square.
+  stop: <Path d="M17 12 H31 A5 5 0 0 1 36 17 V31 A5 5 0 0 1 31 36 H17 A5 5 0 0 1 12 31 V17 A5 5 0 0 1 17 12 Z" {...S} />,
 };
 
 type Source =
@@ -268,6 +287,9 @@ const REGISTRY = {
   forest: { f: 'own', g: 'tree' },
   sprout: { f: 'own', g: 'sprout' },
   'burnt-out': { f: 'own', g: 'burntOut' },
+  'camera-flip': { f: 'own', g: 'cameraFlip' },
+  'camera-off': { f: 'own', g: 'cameraOff' },
+  stop: { f: 'own', g: 'stop' },
   everyone: { f: 'settings', g: 'globe' },
   globe: { f: 'settings', g: 'globe' },
   agora: { f: 'own', g: 'temple' },

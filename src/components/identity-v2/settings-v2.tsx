@@ -533,6 +533,14 @@ export function SettingsV2() {
             <Divider />
             <NavRow icon="color-palette" label="Customize" sub="Card, flare, badge" onPress={() => router.push('/loadout')} />
             <Divider />
+            {/* TL-1 T7: Settings → Lock-in → Timelapse — the permanent "Film my lock-ins" switch. */}
+            <NavRow
+              icon="videocam"
+              label="Timelapse"
+              sub="Film my lock-ins · clips on this phone"
+              onPress={() => router.push('/settings/timelapse' as Href)}
+            />
+            <Divider />
             <NavRow icon="sparkles" label="Philoi+" onPress={() => router.push('/paywall')} />
             <Divider />
             <NavRow icon="bag-handle" label="Shop" onPress={() => router.push('/shop')} />
