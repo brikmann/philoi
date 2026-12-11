@@ -109,7 +109,7 @@ export function FacultyAndVenuePrivacyRows() {
         style={({ pressed }) => pressed && styles.pressed}
         accessibilityRole="button"
         accessibilityLabel="Download your data">
-        <Row icon="down" label="Download your data" sub="JSON + CSV, free.">
+        <Row icon="download" label="Download your data" sub="JSON + CSV, free.">
           <Icon name="forward" size={14} color={V2.faint} />
         </Row>
       </Pressable>

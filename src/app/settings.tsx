@@ -141,7 +141,7 @@ function SettingsToggleRow({
         icon={icon}
         label={label}
         description={description}
-        trailing={<Toggle value={value} onValueChange={onValueChange} />}
+        trailing={<Toggle value={value} onValueChange={onValueChange} accessibilityLabel={label} />}
       />
     </View>
   );

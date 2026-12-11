@@ -1,4 +1,4 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -8,6 +8,7 @@ import { V2 } from '@/components/identity-v2/tokens';
 import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { SpaceHeader, SPACE_GUTTER } from '@/components/ui/space-kit';
+import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
 import { type ClubEventWithFit, fetchEventsWithFit, freeLabel, markEventSeen, syncEventCalendar } from '@/lib/api/events';
 import { getShowFit } from '@/lib/calendar-prefs';
@@ -31,7 +32,14 @@ const TABS: { key: Tab; label: string }[] = [
 
 const FIT_ORDER = { fits: 0, tight: 1, clash: 2 } as const;
 
-export default function EventsScreen() {
+// Club events only exist with clubs on (CLUBS_ENABLED). With them off the drawer hides the row and
+// any stray link or deep link lands on Home instead of an always-empty week.
+export default function EventsRoute() {
+  if (!CLUBS_ENABLED) return <Redirect href="/" />;
+  return <EventsScreen />;
+}
+
+function EventsScreen() {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('fits');
   const [events, setEvents] = useState<ClubEventWithFit[] | null>(null);

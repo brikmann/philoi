@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { SpaceHeader, SPACE_GUTTER } from '@/components/ui/space-kit';
+import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
 import { useGoogleCalendarConnection } from '@/hooks/use-google-calendar-connection';
 import { getAddJoinedEvents, getShowFit, setAddJoinedEvents, setShowFit } from '@/lib/calendar-prefs';
@@ -125,39 +126,45 @@ export default function GoogleCalendarSettingsScreen() {
             {/* CORE-1 §E.21 (mock 29): proof it's working, each row tappable. */}
             <CalendarProof showFit={showFit} />
 
-            <View style={styles.card}>
-              <SwitchRow
-                title="Show what fits my week"
-                sub="Reads times and titles for the next 3 weeks, only for you. Never shown to clubs or friends."
-                value={showFit}
-                onChange={toggleFit}
-              />
-              <View style={styles.divider} />
-              <SwitchRow
-                title="Add events I join"
-                sub="Into a separate “Philoi” calendar, with a 1-hour reminder. Never touches your other calendars."
-                value={addJoined}
-                onChange={toggleAdd}
-              />
-              {needsWriteScope ? (
-                <Pressable onPress={() => setConsent({ switching: true })} accessibilityRole="button" style={styles.allow}>
-                  <Text style={styles.allowText}>Allow Philoi to add events</Text>
-                  <Icon name="forward" size={12} color={V2.ember2} />
-                </Pressable>
-              ) : null}
-            </View>
+            {/* Both switches and the destination are about club events, which only exist with
+                CLUBS_ENABLED. With clubs off the calendar is only read for the coach. */}
+            {CLUBS_ENABLED ? (
+              <>
+                <View style={styles.card}>
+                  <SwitchRow
+                    title="Show what fits my week"
+                    sub="Reads times and titles for the next 3 weeks, only for you. Never shown to clubs or friends."
+                    value={showFit}
+                    onChange={toggleFit}
+                  />
+                  <View style={styles.divider} />
+                  <SwitchRow
+                    title="Add events I join"
+                    sub="Into a separate “Philoi” calendar, with a 1-hour reminder. Never touches your other calendars."
+                    value={addJoined}
+                    onChange={toggleAdd}
+                  />
+                  {needsWriteScope ? (
+                    <Pressable onPress={() => setConsent({ switching: true })} accessibilityRole="button" style={styles.allow}>
+                      <Text style={styles.allowText}>Allow Philoi to add events</Text>
+                      <Icon name="forward" size={12} color={V2.ember2} />
+                    </Pressable>
+                  ) : null}
+                </View>
 
-            <View style={styles.card}>
-              <Text style={styles.label}>Destination</Text>
-              <Text style={styles.name}>“Philoi” calendar</Text>
-              <Text style={styles.detail}>
-                {needsWriteScope
-                  ? 'Not allowed yet — joins open your calendar app instead.'
-                  : addJoined
-                    ? `In ${accountEmail ?? 'your Google account'}. Created the first time you join an event.`
-                    : 'Off — “Going + add to calendar” opens your calendar app instead.'}
-              </Text>
-            </View>
+                <View style={styles.card}>
+                  <Text style={styles.label}>Destination</Text>
+                  <Text style={styles.name}>“Philoi” calendar</Text>
+                  <Text style={styles.detail}>
+                    {needsWriteScope
+                      ? 'Not allowed yet — joins open your calendar app instead.'
+                      : addJoined
+                        ? `In ${accountEmail ?? 'your Google account'}. Created the first time you join an event.`
+                        : 'Off — “Going + add to calendar” opens your calendar app instead.'}
+                  </Text>
+                </View>
+              </>
+            ) : null}
 
             <View style={styles.actions}>
               <Pressable onPress={() => setConsent({ switching: true })} disabled={busy} hitSlop={6} accessibilityRole="button">
@@ -174,8 +181,9 @@ export default function GoogleCalendarSettingsScreen() {
         <View style={styles.privacy}>
           <Icon name="lock" size={13} color={V2.dim} />
           <Text style={styles.privacyText}>
-            Your calendar is read only for you, on request. Clubs see a rounded “going” count, never who added an event or anything about
-            your schedule.
+            {CLUBS_ENABLED
+              ? 'Your calendar is read only for you, on request. Clubs see a rounded “going” count, never who added an event or anything about your schedule.'
+              : 'Your calendar is read only for you, on request. No one else ever sees anything about your schedule.'}
           </Text>
         </View>
       </ScrollView>

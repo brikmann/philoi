@@ -2,6 +2,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 
 import { FlameLogo } from '@/components/ui/flame-logo';
 import { PrimaryButton } from '@/components/ui/primary-button';
+import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 
 // THE CALENDAR CONSENT (GCAL_INTEGRATION_SPEC.md "Privacy — calendar is sensitive").
@@ -30,11 +31,16 @@ import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 // true, this text has to change with it — do not leave a promise on screen that the server no
 // longer keeps.
 
-const LEAD =
-  'So Philoi can see your deadlines and free time, show which club events fit your week, and add the ones you join.';
+// Club events (and the Events screen) only exist with CLUBS_ENABLED. With clubs off the lead drops
+// the events promise and the first promise names only the coach — both still true, just narrower.
+const LEAD = CLUBS_ENABLED
+  ? 'So Philoi can see your deadlines and free time, show which club events fit your week, and add the ones you join.'
+  : 'So Philoi can see your deadlines and free time, and your coach can plan around them.';
 
 const PROMISES = [
-  'Reads only the next few weeks, when your coach or Events asks — never kept beyond a few minutes.',
+  CLUBS_ENABLED
+    ? 'Reads only the next few weeks, when your coach or Events asks — never kept beyond a few minutes.'
+    : 'Reads only the next few weeks, when your coach asks — never kept beyond a few minutes.',
   'Writes only to a separate “Philoi” calendar, and only events you join. Never touches your other calendars.',
   'Never shared with anyone. Not clubs, not your campfire, not other members.',
 ];

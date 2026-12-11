@@ -21,7 +21,8 @@ import { UiGlyph, type UiGlyphName } from './ui-glyph';
 // presentation without warning. Every one of those slots now asks for a SEMANTIC name here.
 //
 // This file owns no art of its own except the handful of glyphs no family had yet (tree, sprout,
-// medal, sparkle, compass, chart, fog, clip, tap, crown, target, hammer, palette, temple, burnt-out).
+// medal, sparkle, compass, chart, fog, clip, tap, crown, target, hammer, palette, temple, burnt-out,
+// download).
 // Everything else delegates to the
 // family that already draws it — nav-glyph, ui-glyph and the glyphs-* sets — all on mock 304's 48
 // grid, 2.6 round stroke, single currentColor. One name = one drawing, app-wide.
@@ -54,7 +55,8 @@ type OwnGlyphName =
   | 'burntOut'
   | 'cameraFlip'
   | 'cameraOff'
-  | 'stop';
+  | 'stop'
+  | 'download';
 
 const OWN: Record<OwnGlyphName, ReactNode> = {
   // 🌲 A forest — the pine, two tiers and a trunk.
@@ -184,6 +186,13 @@ const OWN: Record<OwnGlyphName, ReactNode> = {
   ),
   // Stop / Finish — a rounded square.
   stop: <Path d="M17 12 H31 A5 5 0 0 1 36 17 V31 A5 5 0 0 1 31 36 H17 A5 5 0 0 1 12 31 V17 A5 5 0 0 1 17 12 Z" {...S} />,
+  // Download your data — an arrow dropping into an open tray (not 'down', which reads as "expand").
+  download: (
+    <G>
+      <Path d="M24 8 V29 M15 20.5 L24 29.5 L33 20.5" {...S} />
+      <Path d="M9 30 V38.5 H39 V30" {...S} />
+    </G>
+  ),
 };
 
 type Source =
@@ -253,6 +262,7 @@ const REGISTRY = {
   back: { f: 'ui', g: 'back' },
   forward: { f: 'ui', g: 'forward' },
   down: { f: 'ui', g: 'down' },
+  download: { f: 'own', g: 'download' },
   filter: { f: 'ui', g: 'filter' },
   external: { f: 'ui', g: 'external' },
   key: { f: 'social', g: 'key' },

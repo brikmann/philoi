@@ -22,7 +22,9 @@ import { getStepLadderLastSyncedAt } from '@/lib/step-ladder-sync';
 import { getStravaLastSyncedAt, isStravaSupported } from '@/lib/strava';
 import { WHOOP_ALL_METRIC_SCOPES } from '@/lib/whoop';
 
-const STRAVA_POWERED_BY = require('../../assets/strava/powered-by/api_logo_pwrdBy_strava_horiz_orange.png');
+// The WHITE variant: Strava's guidelines pair it with dark backgrounds. The orange lockup's grey
+// "POWERED BY" was illegible on these near-black screens (device audit D).
+const STRAVA_POWERED_BY = require('../../assets/strava/powered-by/api_logo_pwrdBy_strava_horiz_white.png');
 
 // FITNESS TRACKERS (mock 314) — the one screen every fitness-connect prompt points at: the Home
 // setup card, the Lock In Gym/Run prompt, the fitness board banner, and the Profile/Settings rows.
@@ -182,7 +184,7 @@ export default function FitnessTrackersScreen() {
         {/* Official "Powered by Strava" lockup — required wherever Strava-derived data shows up. */}
         {isStravaSupported() && (
           <View style={styles.poweredByRow}>
-            <Image source={STRAVA_POWERED_BY} style={styles.poweredByImage} resizeMode="contain" />
+            <Image source={STRAVA_POWERED_BY} style={styles.poweredByImage} resizeMode="contain" accessibilityLabel="Powered by Strava" />
           </View>
         )}
       </ScrollView>
