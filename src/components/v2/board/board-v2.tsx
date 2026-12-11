@@ -6,9 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MetricPickerSheet } from '@/components/fitness/metric-picker-sheet';
 import { AppTopBar } from '@/components/nav/app-top-bar';
-import { FlameLogo } from '@/components/ui/flame-logo';
 import { Icon, type IconName } from '@/components/ui/icon';
-import { V2, V2_EMBER_GRADIENT } from '@/components/v2/tokens';
+import { V2 } from '@/components/v2/tokens';
 import { Colors, Fonts } from '@/constants/theme';
 import { useMetricCatalog, useMetricLeaderboard } from '@/hooks/use-metric-leaderboard';
 import { usePublicLoadouts } from '@/hooks/use-public-loadouts';
@@ -45,7 +44,8 @@ import { XpRow } from './xp-row';
 //   • "Locked in right now": friends → get_people_active_now; campus/program → the in-scope rows
 //     whose presence says locked_in, so the count matches the board you're on.
 //   • A row opens that person's profile (your own row opens yours).
-//   • Start a lock-in → /lock-in, the one lock-in start route: the 4-tile picker (FIX-B).
+//   • No pinned "Start a lock-in" dock (mock 2 · Board, audit A): the tab bar's centre flame is
+//     the one lock-in start, and it opens the same 4-tile picker at /lock-in.
 
 type Board = 'xp' | 'hours' | 'fitness';
 type V2Scope = 'my_uni' | 'my_program' | 'friends';
@@ -482,23 +482,6 @@ export function BoardV2() {
         )}
       </View>
 
-      {/* Pinned: the one action that moves you up. Your place is the line above the rows. In the
-          layout flow (not floated over the list) so it reads as the Board's own footer button, not a
-          second "Start a lock-in" screen showing under the board (QA round 3). It opens the one
-          4-tile picker at /lock-in. */}
-      <View style={styles.dock}>
-        <Pressable
-          style={styles.ctaWrap}
-          onPress={() => router.push('/lock-in')}
-          accessibilityRole="button"
-          accessibilityLabel="Start a lock-in">
-          <LinearGradient colors={[...V2_EMBER_GRADIENT]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.cta}>
-            <FlameLogo size={20} color={V2.ctaInk} />
-            <Text style={styles.ctaText}>Start a lock-in</Text>
-          </LinearGradient>
-        </Pressable>
-      </View>
-
       <MetricPickerSheet
         visible={pickerOpen}
         catalog={catalog}
@@ -618,23 +601,6 @@ const styles = StyleSheet.create({
   },
   metricLabel: { flexShrink: 1, color: V2.ink, fontSize: 13, fontFamily: Fonts.bodyBold },
   loader: { marginTop: 40 },
-  dock: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, flexDirection: 'row', alignItems: 'stretch', gap: 10 },
-  ctaWrap: { flex: 1 },
-  cta: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 15,
-    borderRadius: 16,
-    shadowColor: V2.ember,
-    shadowOpacity: 0.45,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  ctaText: { color: V2.ctaInk, fontSize: 16, fontFamily: Fonts.black },
   notice: {
     margin: 16,
     padding: 18,

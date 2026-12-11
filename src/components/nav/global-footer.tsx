@@ -39,7 +39,7 @@ const TAB_PATHS: Record<string, TabKey> = {
 // v2 (UI_V2, FEED_AND_NAV §4): Log · Map · [Lock in] · Board · Chat. Old routes keep resolving and
 // light the slot that now owns them — the Agora (/social) is part of the Log, Challenges sit under
 // Board, the lock-in picker lights the center. /profile lights nothing of its own (it's the header
-// avatar now), so it keeps the last slot.
+// avatar now), so no slot lights there (V2_UNLIT_PATHS).
 const V2_TAB_PATHS: Record<string, V2TabKey> = {
   '/': 'log',
   '/social': 'log',
@@ -49,6 +49,10 @@ const V2_TAB_PATHS: Record<string, V2TabKey> = {
   '/challenges': 'board',
   '/chat': 'chat',
 };
+
+// Screens that are no tab's child, so no slot lights (audit A): your own profile is the header
+// avatar's, and lighting the tab you came from (Map, say) read as "you're on the Map".
+const V2_UNLIT_PATHS = new Set(['/profile']);
 
 /** Path prefixes with no footer. Matched as `path === p || path.startsWith(p + '/')`. */
 const HIDDEN: string[] = [
@@ -134,7 +138,7 @@ function GlobalFooterV2() {
 
   const bar = (
     <BottomBarV2
-      active={onTab ?? lastTab}
+      active={onTab ?? (V2_UNLIT_PATHS.has(pathname) ? null : lastTab)}
       sessionLive={Boolean(activeSession)}
       bottomInset={insets.bottom}
       club={Boolean(activeClub)}

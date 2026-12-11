@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
@@ -16,7 +17,7 @@ import { setClubSignupIntent } from '@/lib/club/signup-intent';
 import { getErrorMessage } from '@/lib/errors';
 
 import { EmberCta, onboardingStyles as os, V2Field } from './onboarding-kit';
-import { V2 } from './tokens';
+import { V2, V2_EMBER_GRADIENT } from './tokens';
 
 // v2 WELCOME (B1_DECISIONS §1): pill, flame, name, then Apple / Google stacked full width. Email +
 // password sits behind a quiet link for App Store review and QA accounts. A session from any path
@@ -92,6 +93,8 @@ export function OnboardingWelcome() {
         <View style={styles.intent} accessibilityRole="tablist">
           {(['student', 'club'] as const).map((k) => {
             const on = intent === k;
+            // Mock 1: the selected Student pill is the solid ember gradient with dark ink on it.
+            const ember = on && k === 'student';
             return (
               <Pressable
                 key={k}
@@ -99,11 +102,21 @@ export function OnboardingWelcome() {
                   setIntent(k);
                   setError(null);
                 }}
-                style={[styles.intentItem, on && (k === 'club' ? styles.intentOnClub : styles.intentOn)]}
+                style={[styles.intentItem, on && k === 'club' && styles.intentOnClub]}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: on }}>
-                <FlameLogo size={14} ramp={k === 'club' ? 'club' : 'ember'} color={on ? undefined : V2.dim} />
-                <Text style={[styles.intentLabel, on && styles.intentLabelOn]}>{k === 'student' ? 'Student' : 'Club'}</Text>
+                {ember ? (
+                  <LinearGradient
+                    colors={V2_EMBER_GRADIENT}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={[StyleSheet.absoluteFill, styles.intentFill]}
+                  />
+                ) : null}
+                <FlameLogo size={14} ramp={k === 'club' ? 'club' : 'ember'} color={ember ? V2.onEmber : on ? undefined : V2.dim} />
+                <Text style={[styles.intentLabel, on && styles.intentLabelOn, ember && styles.intentLabelEmber]}>
+                  {k === 'student' ? 'Student' : 'Club'}
+                </Text>
               </Pressable>
             );
           })}
@@ -338,10 +351,11 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 999,
   },
-  intentOn: { backgroundColor: 'rgba(255,122,47,0.16)', borderWidth: 1, borderColor: 'rgba(255,122,47,0.5)' },
+  intentFill: { borderRadius: 999 },
   intentOnClub: { backgroundColor: 'rgba(185,139,255,0.16)', borderWidth: 1, borderColor: 'rgba(185,139,255,0.55)' },
   intentLabel: { fontFamily: Fonts.bodyBold, fontSize: 13, color: V2.dim },
   intentLabelOn: { color: V2.ink },
+  intentLabelEmber: { color: V2.onEmber, fontFamily: Fonts.black },
   // flex: 1 centres the brand in whatever space the buttons leave, as the mock does.
   brand: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28 },
   flameZone: { width: 120, height: 110, alignItems: 'center', justifyContent: 'center' },

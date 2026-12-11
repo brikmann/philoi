@@ -168,7 +168,7 @@ export function PlaceSheet({
           {/* friends here */}
           <Text style={[V2_LABEL, styles.section]}>Friends here</Text>
           {!verified ? (
-            <Text style={styles.quiet}>Verify your campus to see friends here.</Text>
+            <Text style={styles.quiet}>Verify your campus email to see friends here.</Text>
           ) : here.length === 0 ? (
             <Text style={styles.quiet}>None of your friends are checked in here.</Text>
           ) : (

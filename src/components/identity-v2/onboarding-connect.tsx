@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { FlameLogo } from '@/components/ui/flame-logo';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { FITNESS_SYNC_ENABLED } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
@@ -27,8 +28,10 @@ import { V2 } from './tokens';
 // back to the list → "You're set" (23) on Continue. Every integration is FREE: nothing here reads
 // Philoi+ and nothing may (CORE-1's one rule).
 //
-// Never a dead end: a failed or abandoned connect shows "Couldn't connect {name}. Try again or
-// skip." with Retry, and Skip for now always leaves.
+// Never a dead end: a connect that FAILED shows "Couldn't connect {name}. Try again or skip." with
+// Retry, and Skip for now always leaves. Backing out is not a failure (audit A #5): a declined or
+// dismissed Health / Calendar / Spotify sheet just returns to the list, the row still says Connect.
+// Strava keeps the message, because its false can also be an exchange that didn't land.
 //
 // ⚠️ DROID-1 scope notes, so nobody reads more into this than is here:
 //   · Calendar (22) lists this week's events that fit, from CORE-1 §A's events_fit_for_me (falls
@@ -88,7 +91,7 @@ export function ConnectStep({ onNext }: { onNext: () => void }) {
       } else {
         ok = await spotify.connect();
       }
-      if (!ok) setPhase({ kind: 'failed', key, detail: null });
+      if (!ok) setPhase(key === 'strava' ? { kind: 'failed', key, detail: null } : { kind: 'list' });
       else setPhase(key === 'spotify' ? { kind: 'list' } : { kind: 'success', key });
     } catch (e) {
       setPhase({ kind: 'failed', key, detail: getErrorMessage(e, '') || null });
@@ -486,35 +489,50 @@ function YoureSet({
 }) {
   const { profile } = useAuth();
   const first = profile?.display_name?.trim().split(/\s+/)[0];
-  const lines: { key: Key; title: string; sub: string; show: boolean }[] = [
-    { key: 'strava', title: 'Runs become lock-ins', sub: 'From Strava · only you see the details', show: true },
+  // Mock 23: one plain-words line per integration, ticked when it's on. An unticked row keeps its
+  // plain-words title and says where to turn it on. No cards, and no product-name rows.
+  const lines: { key: Key; title: string; sub: string; off: string; show: boolean }[] = [
+    { key: 'strava', title: 'Runs become lock-ins', sub: 'From Strava · only you see the details', off: 'Connect Strava in Settings', show: true },
     {
       key: 'health',
       title: stepGoal ? 'Steps count toward your goal' : 'Steps count toward your goals',
       sub: stepGoal ? `${stepGoal.toLocaleString()} a day · from ${HEALTH_NAME}` : `From ${HEALTH_NAME}`,
+      off: `Connect ${HEALTH_NAME} in Settings`,
       show: true,
     },
-    { key: 'calendar', title: 'Events that fit, one tap to join', sub: 'From Google Calendar', show: showCalendar },
-    { key: 'spotify', title: 'Your lock-in anthem', sub: 'From Spotify', show: showSpotify },
+    { key: 'calendar', title: 'Events that fit, one tap to join', sub: 'From Google Calendar', off: 'Connect Google Calendar in Settings', show: showCalendar },
+    {
+      key: 'spotify',
+      title: 'Your lock-in anthem',
+      sub: 'From Spotify',
+      off: 'You can add your anthem as a link on your profile',
+      show: showSpotify,
+    },
   ];
+  const shown = lines.filter((l) => l.show);
+  const anyOn = shown.some((l) => connected[l.key]);
   return (
     <>
-      <StepHeading title={first ? `You're set, ${first}` : "You're set"} sub="Here's what happens on its own now." />
-      <View style={styles.list}>
-        {lines
-          .filter((l) => l.show)
-          .map((l) => {
-            const on = connected[l.key];
-            return (
-              <View key={l.key} style={[os.card, styles.actRow, !on && styles.rowOff]}>
-                <View style={[styles.tick, on && styles.tickOn]}>{on ? <Icon name="check" size={12} color={V2.onEmber} /> : null}</View>
-                <View style={styles.flex}>
-                  <Text style={styles.rowName}>{on ? l.title : NAME[l.key]}</Text>
-                  <Text style={styles.rowBlurb}>{on ? l.sub : 'Not connected · connect later in Settings'}</Text>
-                </View>
+      <View style={styles.setHead}>
+        <FlameLogo size={44} />
+        <Text style={styles.setTitle}>{first ? `You're set, ${first}` : "You're set"}</Text>
+        <Text style={styles.setSub}>
+          {anyOn ? "Here's what happens on its own now." : 'Connect any of these later in Settings and they run on their own.'}
+        </Text>
+      </View>
+      <View style={styles.setList}>
+        {shown.map((l) => {
+          const on = connected[l.key];
+          return (
+            <View key={l.key} style={styles.setRow}>
+              <View style={[styles.tick, on && styles.tickOn]}>{on ? <Icon name="check" size={12} color={V2.onEmber} /> : null}</View>
+              <View style={styles.flex}>
+                <Text style={[styles.rowName, !on && styles.rowNameOff]}>{l.title}</Text>
+                <Text style={styles.rowBlurb}>{on ? l.sub : anyOn ? `Not connected · ${l.off.charAt(0).toLowerCase()}${l.off.slice(1)}` : l.off}</Text>
               </View>
-            );
-          })}
+            </View>
+          );
+        })}
       </View>
       <EmberCta label="Continue" onPress={onNext} style={styles.cta} />
     </>
@@ -528,7 +546,6 @@ const styles = StyleSheet.create({
   list: { marginTop: 14, gap: 10 },
   row: { gap: 10 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  rowOff: { opacity: 0.6 },
   rowIcon: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   rowName: { fontFamily: Fonts.bodyBold, fontSize: 14.5, color: V2.ink },
   rowBlurb: { fontFamily: Fonts.body, fontSize: 11.5, lineHeight: 15.5, color: V2.dim, marginTop: 2 },
@@ -550,6 +567,12 @@ const styles = StyleSheet.create({
   panel: { marginTop: 14, alignItems: 'center', gap: 6, paddingVertical: 18 },
   panelText: { fontFamily: Fonts.body, fontSize: 13, color: V2.dim, textAlign: 'center' },
   actRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  setRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
+  rowNameOff: { color: V2.dim },
+  setHead: { alignItems: 'center', marginTop: 28, gap: 8 },
+  setTitle: { fontFamily: Fonts.black, fontSize: 26, color: V2.ink, textAlign: 'center', marginTop: 6 },
+  setSub: { fontFamily: Fonts.body, fontSize: 13.5, lineHeight: 19, color: V2.dim, textAlign: 'center' },
+  setList: { marginTop: 24, gap: 16, paddingHorizontal: 4 },
   tag: { fontFamily: Fonts.bodyBold, fontSize: 11, color: V2.ember2 },
   fitTag: { fontFamily: Fonts.bodySemiBold, fontSize: 12, marginTop: 6 },
   note: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 10 },

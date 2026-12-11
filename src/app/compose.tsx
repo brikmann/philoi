@@ -342,9 +342,9 @@ export default function ComposeScreen() {
             onPress={() => router.push(verifyRoute)}
             style={styles.verifyRow}
             accessibilityRole="button"
-            accessibilityLabel="Verify your school email to tag campus places">
+            accessibilityLabel="Verify your campus email to tag campus places">
             <Icon name="campus" size={15} color={V2.dim} />
-            <Text style={styles.verifyText}>Verify your school email to tag campus places</Text>
+            <Text style={styles.verifyText}>Verify your campus email to tag campus places</Text>
             <Icon name="forward" size={13} color={V2.dim} />
           </Pressable>
         ) : (

@@ -7,7 +7,6 @@ import { Icon } from '@/components/ui/icon';
 import { Fonts } from '@/constants/theme';
 import { useCampusVerified } from '@/hooks/use-campus-verified';
 import { useAuth } from '@/lib/auth/auth-context';
-import { shortSchoolName } from '@/lib/universities';
 
 import { V2, V2_RADIUS } from './tokens';
 
@@ -24,7 +23,7 @@ const DISMISS_KEY = 'philoi_verify_campus_card_dismissed:';
 export function VerifyCampusCard() {
   const { session } = useAuth();
   const userId = session?.user.id ?? null;
-  const { verified, canVerify, university } = useCampusVerified();
+  const { verified, canVerify } = useCampusVerified();
   // null = still reading the flag: render nothing rather than flash the card.
   const [dismissed, setDismissed] = useState<boolean | null>(null);
 
@@ -46,20 +45,18 @@ export function VerifyCampusCard() {
     if (userId) AsyncStorage.setItem(DISMISS_KEY + userId, '1').catch(() => {});
   }
 
-  const school = university ? shortSchoolName(university) : 'your school';
-
   return (
     <View style={styles.card}>
       <Pressable
         style={styles.body}
         onPress={() => router.push('/campus')}
         accessibilityRole="button"
-        accessibilityLabel={`Verify your ${school} email`}>
+        accessibilityLabel="Verify your campus email">
         <View style={styles.icon}>
           <Icon name="campus" size={18} color={V2.ember2} />
         </View>
         <View style={styles.flex}>
-          <Text style={styles.title}>Verify your {school} email</Text>
+          <Text style={styles.title}>Verify your campus email</Text>
           <Text style={styles.sub}>Unlocks the campus Map and Campus board. Takes a minute.</Text>
         </View>
         <Icon name="forward" size={14} color={V2.dim} />

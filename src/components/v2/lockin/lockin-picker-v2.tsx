@@ -147,7 +147,7 @@ export function LockInPickerV2() {
                     onPress={() => start(t)}
                     style={({ pressed }) => [styles.tileWrap, suggested && styles.tileSuggested, pressed && styles.tilePressed]}
                     accessibilityRole="button"
-                    accessibilityLabel={`Start a ${t.label} lock-in`}>
+                    accessibilityLabel={`Start a lock-in: ${t.label}`}>
                     <LinearGradient
                       colors={[...t.colors]}
                       start={{ x: 0.33, y: 0 }}
