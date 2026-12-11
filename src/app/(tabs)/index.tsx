@@ -48,8 +48,8 @@ export default function HomeScreen() {
     if (params.pane === 'rooms' || params.pane === 'friends' || params.pane === 'home') setPane(params.pane);
   }
 
-  // v2 (UI_V2): this tab is the Log — Friends ↔ Places by double-tap (FEED_AND_NAV §3), no visible
-  // panes (rooms live in Chat). The moon beside the globals is Afterglow night mode (§5).
+  // v2 (UI_V2): this tab is the Log — Home ↔ Places via the pill under the top bar, or a double-tap
+  // (FEED_AND_NAV §3; rooms live in Chat). The moon beside the globals is Afterglow night mode (§5).
   // Club mode (S2, EVENTS_AND_CLUBS §2): Home is the club's dashboard, never a personal feed.
   if (UI_V2 && activeClub) {
     return (
@@ -64,9 +64,9 @@ export default function HomeScreen() {
     return (
       <SafeAreaView edges={['top']} style={styles.safe}>
         <AppTopBar right={<AfterglowModeButton />} />
-        {/* QA3: campus email verification is offered here, after onboarding — never inside it. */}
-        <VerifyCampusCard />
-        <LogModes />
+        {/* QA3: campus email verification is offered here, after onboarding — never inside it. It
+            sits under the Home | Places pill and is dismissible (the close button is remembered per account). */}
+        <LogModes banner={<VerifyCampusCard />} />
       </SafeAreaView>
     );
   }

@@ -172,7 +172,7 @@ export default function RoomChatScreen() {
               {channel}
             </Text>
             <Text style={styles.sub} numberOfLines={1}>
-              {gate?.room.emoji} {gate?.room.name}
+              {gate?.room.name}
               {online > 0 ? ` · ${online} online` : ''}
             </Text>
           </Pressable>

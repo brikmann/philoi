@@ -111,14 +111,6 @@ export default function GrindAlikeDetailScreen() {
     }
   }
 
-  // Exactly what friend-profile.tsx's Challenge does — the committed h2h create flow, pre-filled.
-  function handleChallenge() {
-    router.push({
-      pathname: '/challenge/create',
-      params: { opponentId: d.user_id, opponentName: d.display_name, mode: 'h2h' },
-    });
-  }
-
   function handleMessage() {
     router.push({ pathname: '/dm/[friendId]', params: { friendId: d.user_id } });
   }
@@ -194,18 +186,12 @@ export default function GrindAlikeDetailScreen() {
               <Text style={[styles.btnText, styles.btnTextOn]}>Add friend</Text>
             </Pressable>
           )}
-          <Pressable style={[styles.btn, styles.btnPrimary]} onPress={handleChallenge}>
-            <View style={styles.btnIcon}>
-              <SocialGlyph name="swords" size={16} color="#2A0F05" />
-            </View>
-            <Text style={[styles.btnText, styles.btnTextPrimary]}>Challenge</Text>
-          </Pressable>
         </View>
 
         <Text style={styles.mini}>
           {relation === 'friends'
             ? `You and ${firstName} are friends — cheer and message are open.`
-            : `Add ${firstName} as a friend to cheer & message, or send a friendly challenge on a shared goal.`}
+            : `Add ${firstName} as a friend to cheer & message.`}
         </Text>
       </ScrollView>
 
@@ -333,15 +319,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.green,
     borderColor: Colors.green,
   },
-  btnPrimary: {
-    backgroundColor: Colors.navEmber,
-    borderColor: Colors.navEmber,
-    shadowColor: Colors.navEmber,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 6,
-  },
   btnIcon: {
     marginRight: 6,
   },
@@ -352,10 +329,6 @@ const styles = StyleSheet.create({
   },
   btnTextOn: {
     color: Colors.ink,
-  },
-  btnTextPrimary: {
-    fontFamily: Fonts.black,
-    color: '#2A0F05',
   },
   mini: {
     fontFamily: Fonts.body,

@@ -5,7 +5,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CosmeticAvatar, useResolvedLoadout } from '@/components/economy/public-identity';
 import { FriendPingSheet } from '@/components/friend-ping-sheet';
-import { HouseSeal } from '@/components/house/house-seal';
 import { LiveStatusBadge } from '@/components/live-status-badge';
 import { LockinGoalPicker } from '@/components/lockin-goal-picker';
 import { EmberSearchBar } from '@/components/ui/ember-search-bar';
@@ -23,7 +22,6 @@ import {
 } from '@/hooks/use-public-loadouts';
 import { useMyActiveLockIns } from '@/hooks/use-my-active-lockins';
 import { usePresence } from '@/hooks/use-presence';
-import { useSocialChallenges } from '@/hooks/use-social-challenges';
 import { friendStatusLine, nudgeToLockIn, type Friend } from '@/lib/api/friends';
 import { getErrorMessage } from '@/lib/errors';
 import { GOAL_TYPE_META } from '@/lib/goal-types';
@@ -31,12 +29,11 @@ import type { PingResult, PresenceRow } from '@/types/database';
 
 // Friend ping — "Your people" (design-mocks/21, PHILOI_UI_SPEC.md §4b/§16). Person-first entry:
 // real (mutually-accepted) friends grouped by live state, each with a state-aware quick action
-// (join their session vs. nudge them) and a tap-to-open sheet with the challenge deep-links.
+// (join their session vs. nudge them) and a tap-to-open sheet (lock in with / nudge).
 function PeopleScreenContent() {
   const router = useRouter();
   const { friends, loading, error } = useFriends();
   const activeLockIns = useMyActiveLockIns();
-  const { challenges: socialChallenges } = useSocialChallenges();
   const [search, setSearch] = useState('');
   const [sheetFriend, setSheetFriend] = useState<Friend | null>(null);
   const [pickerVisible, setPickerVisible] = useState(false);
@@ -117,6 +114,8 @@ function PeopleScreenContent() {
     router.push({ pathname: '/dm/[friendId]', params: { friendId: f.friend_id } });
   }
 
+  const sheetLockedIn = sheetFriend ? goalByUser.has(sheetFriend.friend_id) : false;
+
   // The sheet's primary action mirrors the row quick button: join if they're locked in, else nudge.
   function handleSheetPrimary() {
     if (!sheetFriend) return;
@@ -128,38 +127,6 @@ function PeopleScreenContent() {
       // needs the sheet to still be open.
       handleNudge(sheetFriend);
     }
-  }
-
-  function handleChallenge(f: Friend, mode: 'h2h' | 'group') {
-    setSheetFriend(null);
-    // shared_circle_id is optional now (§16 — friend-to-friend, no shared campfire required):
-    // real friends may not share one at all, so only pass it when it actually exists rather
-    // than sending the literal string "null". The create screen still pre-fills the opponent
-    // either way (see challenge/create.tsx's opponentPrefilled) — it just also needs a campfire
-    // picked when there's no shared one, pending the fuller campfire-optional H2H flow.
-    const params = new URLSearchParams({ mode });
-    if (f.shared_circle_id) params.set('circleId', f.shared_circle_id);
-    if (mode === 'h2h') {
-      params.set('opponentId', f.friend_id);
-      params.set('opponentName', f.display_name);
-    }
-    router.push(`/challenge/create?${params.toString()}` as Parameters<typeof router.push>[0]);
-  }
-
-  const sheetLockedIn = sheetFriend ? goalByUser.has(sheetFriend.friend_id) : false;
-  // Punchlist 2, §5: "the H2H option still shows even when you already have an accepted
-  // challenge with that person" — an existing active h2h with this friend replaces the
-  // "Challenge — head to head" row with "View challenge" instead of offering a second one.
-  const sheetActiveH2H = sheetFriend
-    ? (socialChallenges.find(
-        (c) => c.mode === 'h2h' && c.status === 'active' && (c.created_by === sheetFriend.friend_id || c.opponent_id === sheetFriend.friend_id)
-      ) ?? null)
-    : null;
-
-  function handleViewChallenge() {
-    if (!sheetActiveH2H) return;
-    setSheetFriend(null);
-    router.push({ pathname: '/watch/[challengeId]', params: { challengeId: sheetActiveH2H.id, mode: 'h2h' } });
   }
 
   return (
@@ -236,10 +203,6 @@ function PeopleScreenContent() {
         goalLabel={sheetFriend ? (goalByUser.get(sheetFriend.friend_id) ?? null) : null}
         onPrimary={handleSheetPrimary}
         lastPing={lastPing}
-        activeH2H={Boolean(sheetActiveH2H)}
-        onChallengeH2H={() => sheetFriend && handleChallenge(sheetFriend, 'h2h')}
-        onViewChallenge={handleViewChallenge}
-        onChallengeGroup={() => sheetFriend && handleChallenge(sheetFriend, 'group')}
       />
 
       <LockinGoalPicker
@@ -307,12 +270,10 @@ function FriendRow({
         {lockedIn && <View style={styles.liveDot} />}
       </View>
       <View style={styles.who}>
-        {/* The house seal beside the name, outside its text so a long name truncates first. */}
         <View style={styles.nameRow}>
           <Text style={styles.name} numberOfLines={1}>
             {friend.display_name}
           </Text>
-          <HouseSeal userId={friend.friend_id} size={15} style={styles.seal} />
         </View>
         {/* One status line: live presence ("Online now" / "Active 2h ago") when there is any, else
             the lock-in line ("Locked in now · Gym", "Last locked in 3d ago"). */}
@@ -398,9 +359,6 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     color: Colors.ink,
     flexShrink: 1,
-  },
-  seal: {
-    marginLeft: 5,
   },
   status: {
     fontFamily: Fonts.body,

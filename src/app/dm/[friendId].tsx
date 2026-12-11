@@ -15,7 +15,6 @@ import { ChatAttachmentList } from '@/components/chat/chat-attachments';
 import { ChatComposer } from '@/components/chat/chat-composer';
 import { ChatMessageSheet } from '@/components/chat/chat-message-sheet';
 import { ChatMuteButton } from '@/components/chat/chat-mute-button';
-import { PublicTitle } from '@/components/economy/loadout-bits';
 import { CosmeticAvatar } from '@/components/economy/public-identity';
 import { ReportBlockSheet } from '@/components/report-block-sheet';
 import { EmberFill } from '@/components/ui/ember-fill';
@@ -274,12 +273,8 @@ export default function DmThreadScreen() {
             {UI_V2 && friendPresenceLine ? (
               <PresenceText line={friendPresenceLine} presence={friendPresence} />
             ) : null}
-            {/* Their Title sits where the campfire's member/heat line sits — the one line under the
-                name that says who you are looking at. It falls back to the handle when nothing is
-                equipped, rather than leaving the row a name and a gap. */}
-            {friendLoadout.title ? (
-              <PublicTitle loadout={friendLoadout} compact />
-            ) : friend?.handle ? (
+            {/* The handle under the name (no cosmetic title — those are retired from display). */}
+            {friend?.handle ? (
               <Text style={styles.handle} numberOfLines={1}>
                 @{friend.handle}
               </Text>
@@ -358,14 +353,6 @@ export default function DmThreadScreen() {
                         </View>
                       )}
                       <View style={styles.msgBody}>
-                        {/* The campfire's sender line, minus the name — see the note at the top of
-                            this file. The Title is the part a two-person room does NOT already
-                            say, so it is the part that stays. */}
-                        {!isOwn && loadouts[item.sender_id]?.title ? (
-                          <View style={styles.senderLine}>
-                            <PublicTitle loadout={loadouts[item.sender_id] ?? {}} compact />
-                          </View>
-                        ) : null}
                         {sharedPlace ? (
                           <Pressable onLongPress={() => handleMore(item)} style={isOwn && styles.attachmentsOwn}>
                             <SharedLocationCard placeName={sharedPlace} own={isOwn} />

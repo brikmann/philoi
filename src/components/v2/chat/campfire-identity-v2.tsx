@@ -2,13 +2,14 @@ import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Crest } from '@/components/crest';
+import { Icon } from '@/components/ui/icon';
 import { V2 } from '@/components/v2/tokens';
 import type { CampfireMember } from '@/types/database';
 
 import { useChatPresence } from './use-chat-presence';
 
 // CAMPFIRE v2 · THE FIRE-CREST HEADER IDENTITY (agent 10). The block left of the campfire's top-bar
-// buttons: the crest tinted to the fire's flame colour (with the fire's emoji on it), the name, and
+// buttons: the crest tinted to the fire's flame colour (bare — no emoji icons in chat chrome), the name, and
 // a member avatar stack with how many are locked in / on campus right now. The presence counts are
 // the same batched reads the chat list uses (get_presence + friends_on_map), never a new signal.
 
@@ -16,14 +17,12 @@ const STACK = 5;
 
 export function CampfireIdentityV2({
   name,
-  emoji,
   flame,
   members,
   memberCount,
   isOwner,
 }: {
   name: string;
-  emoji: string | null | undefined;
   /** The fire's equipped flame colour (useFlameRamp().mid). */
   flame: string;
   members: CampfireMember[];
@@ -48,13 +47,14 @@ export function CampfireIdentityV2({
     <View style={styles.row}>
       <View style={styles.crest}>
         <Crest primary={flame} secondary={V2.gold} size={46} />
-        {emoji ? <Text style={styles.emoji}>{emoji}</Text> : null}
       </View>
       <View style={styles.text}>
-        <Text style={styles.name} numberOfLines={1}>
-          {name}
-          {isOwner ? ' 👑' : ''}
-        </Text>
+        <View style={styles.nameRow}>
+          <Text style={styles.name} numberOfLines={1}>
+            {name}
+          </Text>
+          {isOwner ? <Icon name="crown" size={14} color={V2.gold} /> : null}
+        </View>
         <View style={styles.stackRow}>
           <View style={styles.stack}>
             {members.slice(0, STACK).map((m, i) => (
@@ -79,9 +79,9 @@ export function CampfireIdentityV2({
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
   crest: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
-  emoji: { position: 'absolute', fontSize: 15, top: 15 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 },
   text: { flex: 1, minWidth: 0, gap: 3 },
-  name: { color: V2.ink, fontSize: 16.5, fontWeight: '800' },
+  name: { color: V2.ink, fontSize: 16.5, fontWeight: '800', flexShrink: 1 },
   stackRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   stack: { flexDirection: 'row' },
   face: {

@@ -284,7 +284,6 @@ export default function GroupScreen() {
             // avatars, and who is locked in / on campus right now.
             <CampfireIdentityV2
               name={group?.name ?? '…'}
-              emoji={group?.emoji}
               flame={ramp.mid}
               members={members}
               memberCount={memberCount}

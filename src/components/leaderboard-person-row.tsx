@@ -1,8 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { EquippedHexGlow } from '@/components/economy/loadout-bits';
 import { PublicIdentity, useResolvedLoadout } from '@/components/economy/public-identity';
-import { HouseSealInline } from '@/components/house/house-seal';
 import { IdentityLine } from '@/components/house/identity-line';
 import { LiveStatusBadge } from '@/components/live-status-badge';
 import { RankBadge } from '@/components/rank-badge';
@@ -75,8 +73,7 @@ export function LeaderboardPersonRow({
    *  badge lands, and on its own for someone with no program. */
   university?: string | null;
 }) {
-  // Resolved once and shared: EquippedHexGlow draws YOUR halo when handed `undefined`, so it must
-  // never see the raw prop.
+  // Resolved once and shared with the identity block.
   const resolved = useResolvedLoadout(userId, loadout);
 
   return (
@@ -91,12 +88,7 @@ export function LeaderboardPersonRow({
         size={30}
         loadout={resolved}
         motion="reduced"
-        suffix={
-          <>
-            <HouseSealInline userId={userId} size={14} />
-            {isMe ? ' · you' : null}
-          </>
-        }
+        suffix={isMe ? ' · you' : null}
         sub={
           <>
             {/* One truncating line: at 320pt the school is what gives way, never the tier. */}
@@ -109,7 +101,6 @@ export function LeaderboardPersonRow({
         }
       />
       <View>
-        <EquippedHexGlow size={24} loadout={resolved} />
         <RankBadge tier={tier} division={division} size={24} />
       </View>
       <View style={styles.valueColumn}>

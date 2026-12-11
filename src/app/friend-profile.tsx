@@ -4,13 +4,12 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { ActiveChallengeMarkerChip } from '@/components/active-challenge-marker-chip';
 import { ProfileHero } from '@/components/economy/profile-hero';
 import { FriendProfileIntegrationBlocks } from '@/components/integrations/profile-integration-blocks';
 import { IdentityAbout, WorkingToward } from '@/components/identity/identity-card';
 import { useProfileIdentity } from '@/components/identity/use-profile-identity';
 import { LiveStatusBadge } from '@/components/live-status-badge';
-import { ProfileStatsRow, TrophyHallLink } from '@/components/profile/profile-flex';
+import { ProfileStatsRow } from '@/components/profile/profile-flex';
 import { ShowcaseWall, useShowcaseData } from '@/components/profile/showcase-wall';
 import { useTrophyHall } from '@/hooks/use-trophy-hall';
 import { ReportBlockSheet } from '@/components/report-block-sheet';
@@ -24,13 +23,12 @@ import { usePresenceOf } from '@/hooks/use-presence';
 import { usePublicLoadout } from '@/hooks/use-public-loadouts';
 import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth/auth-context';
-import { competitionOptedIn } from '@/lib/competition';
 import { respondFriendRequest, sendFriendRequest } from '@/lib/api/friend-requests';
-import { fetchActiveChallengeMarker, fetchRelationshipWith } from '@/lib/api/leaderboard-social';
+import { fetchRelationshipWith } from '@/lib/api/leaderboard-social';
 import { fetchProfileById } from '@/lib/api/profile';
 import { blockUser } from '@/lib/api/agora';
 import { getErrorMessage } from '@/lib/errors';
-import type { ActiveChallengeMarker, Profile, ProfileRelationship } from '@/types/database';
+import type { Profile, ProfileRelationship } from '@/types/database';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -92,7 +90,7 @@ export function FriendProfileView({ userId }: { userId: string }) {
   const router = useRouter();
   const { profile: myProfile } = useAuth();
 
-  // §4 — their hall feeds the stats row, the Showcase's medals and relics, and the hall door.
+  // §4 — their hall feeds the stats row (hours locked in, streak).
   const theirHall = useTrophyHall(userId);
   // THEIR loadout, not yours — every cosmetic on this screen is driven by this one read.
   const loadout = usePublicLoadout(userId);
@@ -109,7 +107,6 @@ export function FriendProfileView({ userId }: { userId: string }) {
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [relationship, setRelationship] = useState<ProfileRelationship>('none');
-  const [marker, setMarker] = useState<ActiveChallengeMarker | null>(null);
   const [relationshipBusy, setRelationshipBusy] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -117,7 +114,6 @@ export function FriendProfileView({ userId }: { userId: string }) {
     if (!userId || userId === myProfile?.id) return;
     fetchProfileById(userId).then(setProfile).catch(() => {});
     fetchRelationshipWith(userId).then(setRelationship).catch(() => {});
-    fetchActiveChallengeMarker(userId).then(setMarker).catch(() => {});
   }, [userId, myProfile?.id]);
 
   useEffect(() => {
@@ -157,30 +153,11 @@ export function FriendProfileView({ userId }: { userId: string }) {
     }
   }
 
-  function handleChallenge() {
-    router.push({
-      pathname: '/challenge/create',
-      params: { opponentId: userId, opponentName: profile!.display_name, mode: 'h2h' },
-    });
-  }
-
-  // Head to head (mock 292) — any stats, side by side, with a ⚔ hand-off to a real duel. Not gated
-  // on friendship or on their rank being public: versus() is the one that says "they keep their
-  // stats private", and it says it on the compare screen rather than as a missing button here.
-  function handleHeadToHead() {
-    router.push({ pathname: '/versus', params: { with: userId } });
-  }
-
   // WS3 · the 1:1 thread (MESSAGING_DM_SPEC.md). Rendered only for an accepted friend, because
   // friends-only is the server's rule too — dm_open_thread refuses a non-friend — and a button
   // whose only outcome is "You can only message friends." is worse than no button.
   function handleMessage() {
     router.push({ pathname: '/dm/[friendId]', params: { friendId: userId } });
-  }
-
-  function handleWatch() {
-    if (!marker?.can_watch) return;
-    router.push({ pathname: '/watch/[challengeId]', params: { challengeId: marker.challenge_id, mode: marker.mode } });
   }
 
   async function handleBlock() {
@@ -264,16 +241,9 @@ export function FriendProfileView({ userId }: { userId: string }) {
               <Text style={styles.actMessageText}>Message</Text>
             </Pressable>
           )}
-          <Pressable style={styles.actChallenge} onPress={handleChallenge}>
-            <SocialGlyph name="bolt" size={15} color="#2A0F05" />
-            <Text style={styles.actChallengeText}>Challenge</Text>
-          </Pressable>
+          {/* No Challenge / Head to head here: a profile is personal, not comparative (rank is a
+              belt, challenges are retired). The /challenge and /versus routes still exist. */}
         </View>
-        <Pressable style={styles.actVersus} onPress={handleHeadToHead} accessibilityLabel={`Head to head with ${profile.display_name}`}>
-          <SocialGlyph name="swords" size={15} color={Colors.legend} />
-          <Text style={styles.actVersusText}>Head to head</Text>
-          <Text style={styles.actVersusSub}>Compare any stats</Text>
-        </Pressable>
         {/* PLUS §3f (F1/F2) · their patterns beside yours. Friends only; the screen itself tells
             "private" (no paywall) from "locked" (Philoi+) via friend_shares_patterns. */}
         {UI_V2 && relationship === 'friends' && (
@@ -287,31 +257,16 @@ export function FriendProfileView({ userId }: { userId: string }) {
           </Pressable>
         )}
 
-        {marker && (
-          <View style={styles.markerRow}>
-            <ActiveChallengeMarkerChip marker={marker} onWatch={marker.can_watch ? handleWatch : undefined} />
-          </View>
-        )}
-
         {/* Mock 325's one scroll, the same blocks as your own profile: the aspiration, About,
-            stats inline, then the Showcase wall — the read that says "this person is serious" —
-            and the door to their full hall, where their titles live now. */}
+            stats inline, then the Showcase wall (lifts + longest lock-in). No relics, medals or
+            Trophy Hall door — retired-economy cosmetics stay off profiles. */}
         <WorkingToward identity={identity} />
         <IdentityAbout identity={identity} />
         {/* CORE-1 §E.24 (mock 33): Listening to · This week · Going, under THEIR switches. Friends
             only — get_profile_week returns nothing to anyone else, and never their Strava (§B). */}
         {relationship === 'friends' && <FriendProfileIntegrationBlocks userId={userId} style={styles.integrations} />}
         <ProfileStatsRow hall={theirHall} prCount={null} />
-        <ShowcaseWall
-          userId={userId}
-          isOwn={false}
-          hall={theirHall}
-          identity={identity}
-          prs={[]}
-          longest={showcase.longest}
-          showPlacements={competitionOptedIn(myProfile)}
-        />
-        <TrophyHallLink userId={userId} />
+        <ShowcaseWall userId={userId} isOwn={false} identity={identity} prs={[]} longest={showcase.longest} />
       </ScrollView>
 
       <ReportBlockSheet
@@ -419,9 +374,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.spaceDim,
   },
-  // WS3 · Message. A panel button rather than a second ember fill: the row already has one
-  // primary (Challenge), and two competing fills side by side read as a choice you have to make
-  // rather than two things you can do.
+  // WS3 · Message. A panel button rather than a second ember fill: the row's one primary is the
+  // friend action, and two competing fills side by side read as a choice you have to make.
   actMessage: {
     flex: 1,
     flexDirection: 'row',
@@ -440,25 +394,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.ink,
   },
-  actChallenge: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    minHeight: 44,
-    backgroundColor: Colors.navEmber,
-    borderRadius: 14,
-    paddingVertical: Spacing.two,
-  },
-  actChallengeText: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 13,
-    color: '#2A0F05',
-  },
-  // A row of its own under the actions rather than a fourth button squeezed into them: it's a
-  // place you go (a whole comparison), not a one-tap action like the three above. Legend purple —
-  // secondary, so it never competes with the ember Challenge beside it.
+  // A row of its own under the actions (Patterns): a place you go, not a one-tap action. Legend
+  // purple — secondary, so it never competes with the ember friend action above.
   actVersus: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -480,8 +417,5 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.body,
     fontSize: 11,
     color: Colors.spaceDim,
-  },
-  markerRow: {
-    marginTop: 14,
   },
 });

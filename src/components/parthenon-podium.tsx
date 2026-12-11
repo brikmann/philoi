@@ -3,9 +3,7 @@ import { useId } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-import { PublicTitle } from '@/components/economy/loadout-bits';
 import { FlareAura } from '@/components/economy/public-identity';
-import { HouseSealInline } from '@/components/house/house-seal';
 import { LiveStatusBadge } from '@/components/live-status-badge';
 import { RankBadge } from '@/components/rank-badge';
 import { Crown } from '@/components/ui/crown';
@@ -218,13 +216,7 @@ function PodiumColumn({
           userId={item.key}
           style={[styles.name, item.isMe && styles.nameMe]}
           numberOfLines={1}
-          suffix={
-            <>
-              {/* The house seal only — a podium column is a third of the screen, no room for the line. */}
-              <HouseSealInline userId={item.key} size={13} />
-              {item.isMe ? ' · you' : null}
-            </>
-          }>
+          suffix={item.isMe ? ' · you' : null}>
           {shortName(item.displayName)}
         </BurningName>
       ) : (
@@ -232,7 +224,6 @@ function PodiumColumn({
           {item.name}
         </Text>
       )}
-      {item.kind === 'person' ? <PublicTitle loadout={loadout} compact /> : null}
       {item.kind === 'person' ? <LiveStatusBadge presence={item.presence} centered /> : null}
       <View style={styles.valueRow}>
         {item.kind === 'person' && <RankBadge tier={item.tier} division={item.division} size={15} />}

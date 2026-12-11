@@ -7,9 +7,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BurningName } from '@/components/burning-name';
 import { EquippedCardBackdrop } from '@/components/economy/applied-art';
 import { ItemArt } from '@/components/economy/item-art';
-import { PublicTitle } from '@/components/economy/loadout-bits';
 import { CosmeticAvatar } from '@/components/economy/public-identity';
-import { HouseSealInline } from '@/components/house/house-seal';
 import { IdentityLine } from '@/components/house/identity-line';
 import { IconText } from '@/components/ui/icon';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
@@ -165,14 +163,12 @@ function AgoraCardInner({ item, loadout: equipped, onComment, onMore, onOpen, pl
           </Pressable>
         ) : (
         <Pressable style={styles.headText} onPress={openAuthor} accessibilityRole="button" accessibilityLabel={authorLabel}>
-          {/* The author line is name · patron · program, plus their one flair (copy/declutter pass).
-              No rank — a tier is a personal belt, compared only in opt-in Standings — and no handle
-              or campus pill: the profile behind the tap carries both. The house seal stays with the
-              name (mock 288); the name wraps rather than clipping. */}
-          <BurningName userId={item.user_id} style={styles.name} numberOfLines={2} suffix={<HouseSealInline userId={item.user_id} size={14} />}>
+          {/* The author line is name · program. No rank — a tier is a personal belt, compared only in
+              opt-in Standings — no handle or campus pill (the profile behind the tap carries both), and
+              no retired cosmetics (title, patron seal). The name wraps rather than clipping. */}
+          <BurningName userId={item.user_id} style={styles.name} numberOfLines={2}>
             {item.display_name}
           </BurningName>
-          <PublicTitle loadout={loadout} compact />
           <View style={styles.metaRow}>
             <IdentityLine userId={item.user_id} showSchool={false} style={styles.identity} />
             <Text style={styles.time}>{time}</Text>

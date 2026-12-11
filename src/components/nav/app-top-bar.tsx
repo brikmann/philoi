@@ -16,9 +16,18 @@ import { useNotifications } from '@/hooks/use-notifications';
 // its place and carries the 1:1 DM unread count the old bottom-bar Chat slot used to. Group chats live
 // in Rooms (Home → Rooms), never behind this icon.
 
-export function AppTopBar({ title, right }: { title?: string; right?: ReactNode }) {
+export function AppTopBar({
+  title,
+  right,
+  showMessages = true,
+}: {
+  title?: string;
+  right?: ReactNode;
+  /** Off on the Chat tab: that list already holds every DM, and its own New-message button sits here. */
+  showMessages?: boolean;
+}) {
   const router = useRouter();
-  const onMessages = usePathname() === '/messages';
+  const onMessages = usePathname() === '/messages' || !showMessages;
   const { open } = useNavDrawer();
   const { unread, refreshCount } = useNotifications();
   const dmUnread = useDmUnread();

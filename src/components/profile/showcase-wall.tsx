@@ -3,39 +3,30 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ItemArt } from '@/components/economy/item-art';
-import { seasonLabel } from '@/components/profile/trophy-hall-section';
-import { Icon } from '@/components/ui/icon';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { fetchLongestLockIn, fetchMyShowcasePrs, type ShowcasePr, type ShowcaseSession } from '@/lib/api/showcase';
-import { getItem } from '@/lib/economy/catalog';
-import { featuredTrophies, formatPlacement } from '@/lib/economy/milestone-badges';
-import { RARITY_COLOR, rarityGlow } from '@/lib/economy/rarity';
 import { formatSessionDuration } from '@/lib/format';
 import { GOAL_TYPE_META, LOCK_IN_CATEGORY_META } from '@/lib/goal-types';
-import type { TrophyHall } from '@/types/database';
 import type { ProfileIdentity } from '@/types/social';
 
 // Mock 325's SHOWCASE — the serious wall. The hero of the lower profile: someone lands here and
-// the first thing under the stats is the heaviest lift, the longest session and the best medal,
-// so "this person is serious" reads before anything else does.
+// the first thing under the stats is the heaviest lift and the longest session, so "this person is
+// serious" reads before anything else does. Medals and relics are retired-economy cosmetics and no
+// longer draw here (device audit B / product call); they stay in the data and the Trophy Hall route.
 //
 // AUTO-PICKED, NOT CURATED. Every tile is the top of something the server already ranks (e1RM,
 // duration, placement, rarity), so the wall can't be gamed into a brag it didn't earn and nobody
 // has to arrange it. Earned things only — no cosmetic reaches this grid.
 //
-// Order is the read order of the mock: a lift, the longest lock-in, a placement medal, then
-// whatever fills out the rows (more lifts, then relics). Six tiles at most, always an even count
-// so the 2-up grid never ends on a lone half-width tile.
+// Order is the read order of the mock: a lift, the longest lock-in, then more lifts. Six tiles at
+// most, always an even count so the 2-up grid never ends on a lone half-width tile.
 
 const MAX_TILES = 6;
 
 type Tile =
   | { key: string; kind: 'pr'; pr: ShowcasePr }
   | { key: string; kind: 'win'; label: string }
-  | { key: string; kind: 'session'; session: ShowcaseSession }
-  | { key: string; kind: 'medal'; title: string; sub: string }
-  | { key: string; kind: 'relic'; itemKey: string };
+  | { key: string; kind: 'session'; session: ShowcaseSession };
 
 /** The two reads behind the wall's lifts and session, plus the PR count the stats row shows. */
 export function useShowcaseData(userId: string | null | undefined, isOwn: boolean) {
@@ -75,59 +66,30 @@ export function useShowcaseData(userId: string | null | undefined, isOwn: boolea
 export function ShowcaseWall({
   userId,
   isOwn,
-  hall,
   identity,
   prs,
   longest,
-  showPlacements = true,
 }: {
   userId: string;
   isOwn: boolean;
-  hall: TrophyHall | null;
   identity: ProfileIdentity | null;
   prs: ShowcasePr[];
   longest: ShowcaseSession | null;
-  /**
-   * Phase 8.5 · a season tile says "#3 of 40" — a placement — so it only draws for a viewer who
-   * opted into competition. Off, the medal still shows, as the relic it also is (art, no number).
-   */
-  showPlacements?: boolean;
 }) {
   const router = useRouter();
-  const openHall = () => router.push({ pathname: '/trophy-hall', params: { userId } });
 
   const lifts: Tile[] = prs.map((pr) => ({ key: `pr-${pr.id}`, kind: 'pr', pr }));
   // Someone else's PRs are owner-only rows; their latest one still reaches us as their recent win.
   if (!isOwn && identity?.recent_win?.kind === 'pr') {
     lifts.push({ key: 'win-pr', kind: 'win', label: identity.recent_win.label });
   }
-  const medals: Tile[] = (showPlacements ? (hall?.seasons ?? []) : [])
-    .filter((s) => !s.hidden)
-    .sort((a, b) => a.placement / Math.max(a.board_size, 1) - b.placement / Math.max(b.board_size, 1))
-    .slice(0, 1)
-    .map((s) => ({
-      key: `season-${s.season_id}`,
-      kind: 'medal',
-      title: (s.medal_key ? getItem(s.medal_key)?.name : null) ?? s.title ?? formatPlacement(s.placement, s.board_size),
-      sub: `${seasonLabel(s.season_id)} · ${formatPlacement(s.placement, s.board_size).split(' · ').pop()}`,
-    }));
-  // A placement medal also rides hall.relics, so the season tile above would otherwise repeat it.
-  const medalKeys = new Set(medals.length > 0 ? (hall?.seasons ?? []).map((s) => s.medal_key) : []);
-  const relics: Tile[] = hall
-    ? featuredTrophies(hall.relics, MAX_TILES)
-        .filter((t) => !medalKeys.has(t.key))
-        .map((t) => ({ key: `relic-${t.key}`, kind: 'relic', itemKey: t.key }))
-    : [];
-
   const tiles: Tile[] = [];
   const push = (t: Tile | undefined) => {
     if (t && tiles.length < MAX_TILES) tiles.push(t);
   };
   push(lifts[0]);
   push(longest ? { key: `session-${longest.id}`, kind: 'session', session: longest } : undefined);
-  push(medals[0]);
   lifts.slice(1).forEach(push);
-  relics.forEach(push);
   if (tiles.length > 1 && tiles.length % 2 === 1) tiles.pop();
 
   if (tiles.length === 0) {
@@ -136,7 +98,7 @@ export function ShowcaseWall({
       <View style={styles.section}>
         <Text style={styles.heading}>Showcase</Text>
         <View style={styles.empty}>
-          <Text style={styles.emptyText}>Your best work lands here — a PR, your longest lock-in, a season medal.</Text>
+          <Text style={styles.emptyText}>Your best work lands here — a PR, your longest lock-in.</Text>
         </View>
       </View>
     );
@@ -155,7 +117,7 @@ export function ShowcaseWall({
                 ? () => router.push('/lock-in-history')
                 : t.kind === 'pr'
                   ? () => router.push('/fitness')
-                  : openHall
+                  : undefined
             }
           />
         ))}
@@ -164,7 +126,7 @@ export function ShowcaseWall({
   );
 }
 
-function ShowcaseTile({ tile, onPress }: { tile: Tile; onPress: () => void }) {
+function ShowcaseTile({ tile, onPress }: { tile: Tile; onPress?: () => void }) {
   if (tile.kind === 'pr' || tile.kind === 'win') {
     const title = tile.kind === 'pr' ? (tile.pr.weight > 0 ? `${formatLb(tile.pr.weight)} lb ${tile.pr.exercise}` : tile.pr.exercise) : tile.label;
     const sub =
@@ -189,51 +151,16 @@ function ShowcaseTile({ tile, onPress }: { tile: Tile; onPress: () => void }) {
     );
   }
 
-  if (tile.kind === 'session') {
-    const s = tile.session;
-    const discipline = s.category ? LOCK_IN_CATEGORY_META[s.category]?.label : GOAL_TYPE_META[s.goal_type]?.label;
-    return (
-      <Pressable style={[styles.tile, styles.sessionTile]} onPress={onPress} accessibilityRole="button" accessibilityLabel={`Longest lock-in, ${formatSessionDuration(s.duration_seconds)}`}>
-        <Text style={styles.big} numberOfLines={1} adjustsFontSizeToFit>
-          {formatSessionDuration(s.duration_seconds)}
-        </Text>
-        <Text style={styles.t}>Longest lock-in</Text>
-        <Text style={styles.s} numberOfLines={1}>
-          {[discipline, s.goal_detail].filter(Boolean).join(' · ')}
-        </Text>
-      </Pressable>
-    );
-  }
-
-  if (tile.kind === 'medal') {
-    return (
-      <Pressable style={[styles.tile, styles.medalTile]} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${tile.title}, ${tile.sub}`}>
-        <Icon name="medal" size={30} color={Colors.gold} />
-        <Text style={[styles.t, styles.center]} numberOfLines={2}>
-          {tile.title}
-        </Text>
-        <Text style={[styles.s, styles.center, { color: Colors.gold }]} numberOfLines={1}>
-          {tile.sub}
-        </Text>
-      </Pressable>
-    );
-  }
-
-  const item = getItem(tile.itemKey);
-  if (!item) return <View style={styles.tile} />;
+  const s = tile.session;
+  const discipline = s.category ? LOCK_IN_CATEGORY_META[s.category]?.label : GOAL_TYPE_META[s.goal_type]?.label;
   return (
-    <Pressable
-      style={[styles.tile, styles.medalTile, { borderColor: RARITY_COLOR[item.rarity] + '70' }]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={item.name}>
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: rarityGlow(item.rarity, 0.14) }]} />
-      <ItemArt item={item} size={52} />
-      <Text style={[styles.t, styles.center]} numberOfLines={1}>
-        {item.name}
+    <Pressable style={[styles.tile, styles.sessionTile]} onPress={onPress} accessibilityRole="button" accessibilityLabel={`Longest lock-in, ${formatSessionDuration(s.duration_seconds)}`}>
+      <Text style={styles.big} numberOfLines={1} adjustsFontSizeToFit>
+        {formatSessionDuration(s.duration_seconds)}
       </Text>
-      <Text style={[styles.s, styles.center, { color: RARITY_COLOR[item.rarity] }]} numberOfLines={1}>
-        {item.type === 'MEDAL' ? 'Medal' : 'Relic'}
+      <Text style={styles.t}>Longest lock-in</Text>
+      <Text style={styles.s} numberOfLines={1}>
+        {[discipline, s.goal_detail].filter(Boolean).join(' · ')}
       </Text>
     </Pressable>
   );
@@ -313,12 +240,6 @@ const styles = StyleSheet.create({
   sessionTile: {
     backgroundColor: '#1F1538',
   },
-  medalTile: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    backgroundColor: '#22190E',
-  },
   big: {
     fontFamily: Fonts.black,
     fontSize: 24,
@@ -335,9 +256,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: Colors.muted,
     marginTop: 1,
-  },
-  center: {
-    textAlign: 'center',
   },
   empty: {
     borderRadius: 13,

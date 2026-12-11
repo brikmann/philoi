@@ -1,8 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { PublicTitle } from '@/components/economy/loadout-bits';
 import { CosmeticAvatar } from '@/components/economy/public-identity';
-import { HouseSeal } from '@/components/house/house-seal';
 import { IdentityLine } from '@/components/house/identity-line';
 import { VERSUS_THEM_TEXT } from '@/components/versus/versus-bar';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
@@ -27,13 +25,11 @@ export function VersusPerson({ userId, name, avatarUrl, university, side }: Vers
     <View style={[styles.card, side === 'you' ? styles.cardYou : styles.cardThem]}>
       <CosmeticAvatar userId={userId} name={name} avatarUrl={avatarUrl} size={42} loadout={loadout} motion="reduced" />
       <View style={styles.nameRow}>
-        <HouseSeal userId={userId} size={14} />
         <Text style={[styles.name, side === 'you' ? styles.nameYou : styles.nameThem]} numberOfLines={1}>
           {side === 'you' ? 'You' : name}
         </Text>
       </View>
       <IdentityLine userId={userId} university={university} numberOfLines={2} style={styles.identity} />
-      <PublicTitle loadout={loadout} compact />
     </View>
   );
 }

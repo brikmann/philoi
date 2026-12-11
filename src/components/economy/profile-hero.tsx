@@ -8,8 +8,6 @@ import { FlareBorder, type FlareBorderMotion } from '@/components/economy/flare-
 import type { FlareTier } from '@/components/economy/flare-perimeter';
 import { publicBannerStyle } from '@/components/economy/public-identity';
 import { SeasonChip } from '@/components/economy/season-chip';
-import { HouseSeal } from '@/components/house/house-seal';
-import { IdentityLine } from '@/components/house/identity-line';
 import { RankBadge } from '@/components/rank-badge';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
@@ -25,10 +23,13 @@ import type { RankTierName } from '@/types/database';
 //   1. FLARE border    — the equipped flare as an animated perimeter around the whole card
 //   2. Banner mat      — a thin frame in the banner's colours between the flare and the card
 //   3. CARD backdrop   — the equipped card's scene behind everything
-//   4. Avatar          — the PERSON (photo, else initial), ringed by the equipped HALO
-//   5. Burning name    — a Flame Pass holder's name, on fire, with the HOUSE SEAL beside it and
-//                        "Heir to {Patron} · {Program}" under it (mock 288)
-//   6. Title           — the equipped title in its own gradient (loadout-bits)
+//   4. Avatar          — the PERSON (photo, else initial) in the plain base ring. The equipped HALO
+//                        only draws where `showHalo` asks for it (the legacy loadout previews):
+//                        halos are retired-economy cosmetics and stay off profiles.
+//   5. Burning name    — no house seal and no patron line beside/under it any more (patron
+//                        titles are retired from profiles)
+//   6. Title           — only where the caller passes one (the legacy loadout previews), never on
+//                        a profile
 //   7. Rank strip      — the earned rank hex + the Emberfall season chip (footer)
 //
 // ONE component, used by the own profile, someone else's profile, the inventory header and the
@@ -61,7 +62,7 @@ export function ProfileHero({
   motion = 'full',
   title,
   nameSuffix,
-  houseLine = true,
+  showHalo = false,
   trailing,
   footer,
   children,
@@ -85,10 +86,9 @@ export function ProfileHero({
   title?: ReactNode;
   /** Plain text after the name — never on fire (BurningName's `suffix`). */
   nameSuffix?: ReactNode;
-  /** "Heir to {Patron} · {Program}" under the name. Off where the caller draws a fuller house row
-   *  of its own (your own profile, which adds the title and the change-program link). The seal
-   *  beside the name stays either way. */
-  houseLine?: boolean;
+  /** Draw the equipped Halo around the avatar. Off by default — profiles show the plain avatar; only
+   *  the legacy loadout previews (where you equip one) turn it on. */
+  showHalo?: boolean;
   /** Right of the identity block — the loadout preview's flame. */
   trailing?: ReactNode;
   /** Under the identity row, inside the card — the rank strip. */
@@ -110,7 +110,7 @@ export function ProfileHero({
           <View style={styles.inner}>
             <View style={styles.idRow}>
               <EquippedAvatarHalo
-                haloId={loadout.halo?.id}
+                haloId={showHalo ? loadout.halo?.id : undefined}
                 size={avatarSize}
                 auraTier={auraTier}
                 motion={motion === 'full' ? 'full' : 'still'}>
@@ -123,13 +123,10 @@ export function ProfileHero({
                 )}
               </EquippedAvatarHalo>
               <View style={styles.info}>
-                {/* The seal sits OUTSIDE the name's text so a long name truncates and the house
-                    stays. Nothing renders without one — the name line is then exactly as before. */}
                 <View style={styles.nameRow}>
                   <BurningName userId={userId} style={styles.name} suffix={nameSuffix} hero fit>
                     {name}
                   </BurningName>
-                  <HouseSeal userId={userId} size={22} style={styles.seal} />
                 </View>
                 {handle ? (
                   <Text style={styles.handle} numberOfLines={1}>
@@ -137,8 +134,6 @@ export function ProfileHero({
                   </Text>
                 ) : null}
                 {/* The school is the caller's own row (children), so not repeated here. */}
-                {/* Phase 9 · the epic lockup: "Heracles of Kinesiology". */}
-                {houseLine ? <IdentityLine userId={userId} form="epic" style={styles.house} /> : null}
                 {title ? <View style={styles.title}>{title}</View> : null}
                 {children}
               </View>
@@ -239,13 +234,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     color: Colors.ink,
     flexShrink: 1,
-  },
-  seal: {
-    marginLeft: 6,
-  },
-  house: {
-    fontSize: 12,
-    marginTop: 1,
   },
   handle: {
     fontFamily: Fonts.body,

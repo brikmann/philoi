@@ -10,7 +10,8 @@ import type { TrophyHall } from '@/types/database';
 // that aren't the card, the identity blocks or the Showcase wall.
 
 /**
- * Lifetime hours · streak · relics · PRs, one compact row (no Stats tab any more).
+ * Lifetime hours · streak · PRs, one compact row (no Stats tab any more). Relics left the row with
+ * the rest of the retired-economy cosmetics.
  *
  * Every number comes off the trophy hall's own stats, which the server computes the same way for
  * a visitor as for the owner, except PRs: those rows are owner-only, so `prCount` is null on
@@ -21,7 +22,6 @@ export function ProfileStatsRow({ hall, prCount }: { hall: TrophyHall | null; pr
   const seconds = hall.stats.total_seconds;
   // Whole hours once there are any — "312h" is the flex; a first-week profile still reads "45m".
   const lockedIn = seconds >= 3600 ? `${Math.floor(seconds / 3600).toLocaleString()}h` : `${Math.floor(seconds / 60)}m`;
-  const relics = hall.relics.filter((r) => !r.in_progress).length;
 
   return (
     <View style={styles.stats}>
@@ -32,7 +32,6 @@ export function ProfileStatsRow({ hall, prCount }: { hall: TrophyHall | null; pr
         </IconText>
         <Text style={styles.label}>Streak</Text>
       </View>
-      <Stat value={String(relics)} label="Relics" tone={Colors.legend} />
       {prCount !== null ? <Stat value={String(prCount)} label="PRs" /> : null}
     </View>
   );

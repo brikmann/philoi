@@ -25,9 +25,10 @@ import { V2, V2_RADIUS } from './tokens';
 // PROFILE / YOU v2 (agents/13_profile.md, PHILOI_v2_DIRECTION §6) — identity, not leaderboard.
 //
 //   hero card    — the equipped card theme behind, the avatar wearing its flare aura (spinning for
-//                  Aurora/Sparkle) + the equipped flame badge, name, @handle, patron · program
+//                  Aurora/Sparkle) + the equipped flame badge, name, @handle, program · school
+//                  (patron titles are retired from display — IdentityLine no longer draws them)
 //   chips        — streak · program · lifetime XP (no rank belt: ranks are retired)
-//   bio · stats  — hours locked in, longest streak, relics, posts
+//   bio · stats  — hours locked in, longest streak, posts (relics retired from profiles)
 //   Your Log     — a 3-up grid of your posts; the first tile is the door into the Archive
 //   clubs        — the existing ProfileClubs block
 //
@@ -117,7 +118,6 @@ export function ProfileV2Screen() {
           <View style={styles.stats}>
             <Stat value={hours === null ? '–' : `${hours.toLocaleString()}h`} label="Locked in" />
             <Stat value={String(profile.longest_streak ?? 0)} label="Best streak" />
-            <Stat value={hall ? String(hall.relics.filter((r) => !r.in_progress).length) : '–'} label="Relics" />
             <Stat value={posts ? String(posts.length >= GRID_PREVIEW ? `${GRID_PREVIEW}+` : posts.length) : '–'} label="Posts" />
           </View>
 

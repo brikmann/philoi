@@ -13,7 +13,7 @@ import { ClaimHouseCard } from '@/components/house/claim-house-card';
 import { IdentityAbout, WorkingToward } from '@/components/identity/identity-card';
 import { useProfileIdentity } from '@/components/identity/use-profile-identity';
 import { ProfileClubs } from '@/components/profile/profile-clubs';
-import { ProfileStatsRow, TrophyHallLink } from '@/components/profile/profile-flex';
+import { ProfileStatsRow } from '@/components/profile/profile-flex';
 import { ShowcaseWall, useShowcaseData } from '@/components/profile/showcase-wall';
 import { useTrophyHall } from '@/hooks/use-trophy-hall';
 import { usePublicLoadouts } from '@/hooks/use-public-loadouts';
@@ -50,7 +50,7 @@ export default function ProfileRoute() {
 // Showcase → Trophy Hall → (opt-in) Standings.
 //
 // IDENTITY-FIRST (Phase 8.5, mock 338): who you are and what you're chasing lead; the effort is
-// personal (hours, streak, relics — none ranked against anyone). No rank on a profile (QA3);
+// personal (hours, streak — none ranked against anyone). No rank on a profile (QA3);
 // a season placement tile only draws for a viewer who opted into competition, and Standings is a
 // quiet dashed link at the very bottom, not a button beside Edit. No About/Stats/Showcase tabs, and nothing that makes it a settings hub: grind-alikes
 // live in the drawer and search, trackers in their own prompts, the loadout behind ✎ Edit.
@@ -82,7 +82,7 @@ function ProfileScreen() {
   const auraTier = useAuraTier(isOwn ? activeSession : null);
   const flareSurge = useFlareSurge(isOwn ? activeSession : null);
 
-  // One hall read serves the stats row, the Showcase's medals and relics, and the hall door.
+  // One hall read serves the stats row (hours, streak).
   const hall = useTrophyHall(viewingUserId);
   // The identity layer (0272). Fails soft to nothing until it loads or when the dial keeps a
   // visitor out — every block that reads it then simply isn't drawn.
@@ -148,10 +148,8 @@ function ProfileScreen() {
         </View>
       )}
       <ScrollView contentContainerStyle={styles.container}>
-        {/* ① THE IDENTITY CARD (mocks 248 + 325) — flare border, banner mat, card, the person ringed
-            by their halo, the name in its flame, @handle, "Heir to {Patron} · {Program}", campus,
-            and no rank (QA3). No title on this line any more (§14): what someone bought is
-            not what they want to be, so titles live in the Trophy Hall. */}
+        {/* ① THE IDENTITY CARD (mocks 248 + 325) — flare border, banner mat, card, the person (plain
+            avatar), the name in its flame, @handle, campus, and no rank (QA3). */}
         <ProfileHero
           userId={viewingUserId}
           name={profile.display_name}
@@ -162,7 +160,8 @@ function ProfileScreen() {
           auraTier={auraTier}
           flareSurge={flareSurge}
           // QA3 · no rank strip on any profile (tier, division, XP-to-next) — competition switch or not.
-          houseLine>
+          // No halo, title, patron line or seal either: retired-economy cosmetics stay off profiles.
+        >
           {profile.university && (
             // Your school's board is Standings' My Uni scope (ui_pass2 §8) — but only for someone who
             // opted into competition (connection-first). Otherwise the campus is just where you study.
@@ -190,23 +189,14 @@ function ProfileScreen() {
         {/* No patron chosen yet → the "Pick your patron" prompt (Phase 9; it hides itself once picked). */}
         {isOwn ? <ClaimHouseCard /> : null}
 
-        {/* ② the aspiration · ③ About · ④ stats inline · ⑤ the Showcase wall · the hall door. */}
+        {/* ② the aspiration · ③ About · ④ stats inline · ⑤ the Showcase wall. */}
         <WorkingToward identity={identity} />
         <IdentityAbout identity={identity} />
         {isOwn ? <ProfileClubs /> : null}
         <ProfileStatsRow hall={hall} prCount={showcase.prCount} />
         {viewingUserId ? (
-          <ShowcaseWall
-            userId={viewingUserId}
-            isOwn={isOwn}
-            hall={hall}
-            identity={identity}
-            prs={showcase.prs}
-            longest={showcase.longest}
-            showPlacements={competing}
-          />
+          <ShowcaseWall userId={viewingUserId} isOwn={isOwn} identity={identity} prs={showcase.prs} longest={showcase.longest} />
         ) : null}
-        {viewingUserId ? <TrophyHallLink userId={viewingUserId} /> : null}
 
         {/* Mock 338: Standings is reachable, not a status line — a dashed tertiary link, last thing on
             the page, that opens on your friends (Phase 2). */}

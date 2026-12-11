@@ -15,7 +15,6 @@ import {
   flareSignature,
   type SignatureMark,
 } from '@/components/economy/flare-signature';
-import { PublicTitle } from '@/components/economy/loadout-bits';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useMotionActive } from '@/hooks/use-motion-active';
 import { usePublicLoadout, type PublicLoadout } from '@/hooks/use-public-loadouts';
@@ -217,8 +216,10 @@ function AuraBed({ colour, box, reach }: { colour: string; box: number; reach: n
 // ─────────────────────────── the avatar ───────────────────────────
 
 /**
- * An avatar wearing its owner's equipped gear: the Halo as a ring (via EquippedAvatarHalo, which
- * already draws each halo's own style at any size) with the Flare glowing behind it.
+ * An avatar wearing its owner's equipped gear: the Flare glowing behind it, in the plain base ring.
+ * The equipped Halo (via EquippedAvatarHalo, which draws each halo's own style at any size) only
+ * draws with `showHalo` — the cosmetic previews. Halos are retired-economy cosmetics, so the
+ * avatars beside names (chat, DMs, people, members, the Agora) show the plain ring.
  *
  * Pass `loadout` on list rows — see the batching note above.
  */
@@ -231,6 +232,7 @@ export function CosmeticAvatar({
   motion = 'full',
   lit = false,
   auraTier = 0,
+  showHalo = false,
 }: {
   userId: string | null | undefined;
   /** Used for the initial when there is no photo. */
@@ -242,6 +244,8 @@ export function CosmeticAvatar({
   /** The people-tab "locked in now" state — a live signal, deliberately not a cosmetic. */
   lit?: boolean;
   auraTier?: AuraTier;
+  /** Draw the equipped Halo — only for cosmetic previews (locker, gallery, tour art). */
+  showHalo?: boolean;
 }) {
   const resolved = useResolvedLoadout(userId, loadout);
 
@@ -249,7 +253,7 @@ export function CosmeticAvatar({
     <View style={styles.avatarStack}>
       <FlareAura loadout={resolved} size={size} motion={motion} />
       <EquippedAvatarHalo
-        haloId={resolved.halo?.id}
+        haloId={showHalo ? resolved.halo?.id : undefined}
         size={size}
         auraTier={auraTier}
         motion={motion === 'full' ? 'full' : 'still'}>
@@ -268,10 +272,8 @@ export function CosmeticAvatar({
 }
 
 /**
- * The full identity block: avatar + gear, the name, and the equipped Title UNDER the name.
- *
- * The title goes beneath rather than beside deliberately — it is a tagline, and inline it competes
- * with the name for the same line and truncates first on a narrow row.
+ * The full identity block: avatar + gear, the name, and the `sub` line under it. No equipped Title:
+ * titles are retired-economy cosmetics and stay off rows beside names.
  */
 export function PublicIdentity({
   userId,
@@ -285,7 +287,6 @@ export function PublicIdentity({
   suffix,
   sub,
   nameStyle,
-  compactTitle = true,
 }: {
   userId: string | null | undefined;
   name: string;
@@ -301,7 +302,6 @@ export function PublicIdentity({
   /** The line under the title — a status, a rank label, a handle. */
   sub?: ReactNode;
   nameStyle?: TextStyle;
-  compactTitle?: boolean;
 }) {
   const resolved = useResolvedLoadout(userId, loadout);
   const column = align === 'column';
@@ -323,7 +323,6 @@ export function PublicIdentity({
         <BurningName userId={userId} style={[styles.name, nameStyle]} numberOfLines={1} suffix={suffix}>
           {name}
         </BurningName>
-        <PublicTitle loadout={resolved} compact={compactTitle} />
         {sub}
       </View>
     </View>

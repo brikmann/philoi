@@ -158,6 +158,7 @@ export default function InventoryScreen() {
             loadout={loadout}
             avatarSize={PREVIEW_AVATAR}
             auraTier={auraTier}
+            showHalo
             title={loadout.title ? <EquippedTitle /> : <Text style={styles.noTitle}>No title equipped</Text>}
             trailing={flame ? <ItemArt item={flame} size={34} /> : null}
           />

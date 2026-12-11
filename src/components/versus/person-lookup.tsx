@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { PublicTitle } from '@/components/economy/loadout-bits';
 import { CosmeticAvatar } from '@/components/economy/public-identity';
-import { HouseSealInline } from '@/components/house/house-seal';
 import { IdentityLine } from '@/components/house/identity-line';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { UiGlyph } from '@/components/ui/ui-glyph';
@@ -98,11 +96,9 @@ function LookupRow({ person, loadout, onPress }: { person: PersonSearchResult; l
       <View style={styles.who}>
         <Text style={styles.name} numberOfLines={1}>
           {person.display_name}
-          <HouseSealInline userId={person.user_id} size={13} />
           {person.handle ? <Text style={styles.handle}> @{person.handle}</Text> : null}
         </Text>
         <IdentityLine userId={person.user_id} university={person.university} style={styles.identity} />
-        <PublicTitle loadout={loadout} compact />
       </View>
       <UiGlyph name="forward" size={14} color={Colors.spaceFaint} />
     </Pressable>

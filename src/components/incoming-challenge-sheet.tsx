@@ -10,7 +10,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { PublicTitle } from '@/components/economy/loadout-bits';
 import { CosmeticAvatar, useResolvedLoadout } from '@/components/economy/public-identity';
 import { RewardRays } from '@/components/economy/reward-reveal';
 import { CompeteGlyph } from '@/components/ui/glyphs-compete';
@@ -103,7 +102,6 @@ function Fighter({
       <Text style={styles.fighterName} numberOfLines={1}>
         {name}
       </Text>
-      <PublicTitle loadout={loadout} compact />
     </View>
   );
 }
