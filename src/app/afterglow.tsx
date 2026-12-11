@@ -13,6 +13,7 @@ import { Fonts } from '@/constants/theme';
 import { AFTERGLOW_WINDOW_LABEL } from '@/lib/afterglow';
 import { fetchAgoraFeed } from '@/lib/api/agora';
 import { withPostMeta } from '@/lib/log-meta';
+import { thisWeekendWindow } from '@/lib/souvenirs/data';
 import type { AgoraItem } from '@/types/database';
 
 // ── AFTERGLOW REVEAL (PHILOI_v2_DIRECTION §4/§6, mock "Afterglow reveal") ──
@@ -193,6 +194,14 @@ export default function AfterglowScreen() {
 
   const photos = (moments ?? []).map(feedCardImage).filter((u): u is string => Boolean(u));
   const count = moments?.length ?? 0;
+  // "Share your night" only while Afterglow is open AND this weekend has a moment in it — a closed or
+  // empty night has nothing to share, so the button doesn't offer it (device audit B).
+  const [weekend] = useState(() => thisWeekendWindow());
+  const tonight = (moments ?? []).filter((m) => {
+    const t = Date.parse(m.created_at);
+    return t >= weekend.fromMs && t <= weekend.toMs;
+  }).length;
+  const canShareNight = status.open && tonight > 0;
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   // Scene geometry (from the mock's 780px phone, scaled to this screen).
@@ -323,14 +332,17 @@ export default function AfterglowScreen() {
           />
           <Text style={styles.ctaText}>Back to the Log</Text>
         </Pressable>
-        {/* SOUVENIRS §3 · your own night as a story: your photos, one tap to Instagram / Snap. */}
-        <Pressable
-          style={styles.shareNight}
-          onPress={() => router.push('/afterglow-story')}
-          accessibilityRole="button"
-          accessibilityLabel="Share your night">
-          <Text style={styles.shareNightText}>Share your night</Text>
-        </Pressable>
+        {/* SOUVENIRS §3 · your own night as a story: your photos, one tap to Instagram / Snap.
+            Hidden while Afterglow is closed or the night is still empty. */}
+        {canShareNight ? (
+          <Pressable
+            style={styles.shareNight}
+            onPress={() => router.push('/afterglow-story')}
+            accessibilityRole="button"
+            accessibilityLabel="Share your night">
+            <Text style={styles.shareNightText}>Share your night</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

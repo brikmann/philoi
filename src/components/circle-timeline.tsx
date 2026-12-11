@@ -25,7 +25,6 @@ import { LockInEventCard } from '@/components/lock-in-event-card';
 import { PhotoViewer } from '@/components/photo-viewer';
 import { SocialChallengeCard } from '@/components/social-challenge-card';
 import { EmberFill } from '@/components/ui/ember-fill';
-import { PublicTitle } from '@/components/economy/loadout-bits';
 import { CosmeticAvatar } from '@/components/economy/public-identity';
 import { usePublicLoadouts } from '@/hooks/use-public-loadouts';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -681,7 +680,6 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
           {!isOwn && (
             <View style={styles.senderLine}>
               <Text style={styles.sender}>{message.profiles.display_name}</Text>
-              <PublicTitle loadout={authorLoadouts[message.user_id] ?? {}} compact />
             </View>
           )}
           <Pressable

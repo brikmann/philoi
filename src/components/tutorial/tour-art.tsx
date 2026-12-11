@@ -125,6 +125,7 @@ export function ProfileChip({
               size={30}
               loadout={loadout}
               motion={reduceMotion ? 'reduced' : 'full'}
+              showHalo
             />
           </View>
           <View style={styles.chipText}>

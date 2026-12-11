@@ -1,7 +1,6 @@
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/ui/avatar';
-import { SocialGlyph } from '@/components/ui/glyphs-social';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
@@ -20,12 +19,6 @@ type FriendPingSheetProps = {
    *  sheet SHOWS it — a nudge that was rate-limited or reached no device must not read the same as
    *  one that buzzed a phone (0172/0207). */
   lastPing: PingResult | null;
-  /** An accepted/active H2H already exists with this friend (punchlist 2, §5) — the H2H row
-   * becomes "View challenge" instead of offering to start a second one. */
-  activeH2H: boolean;
-  onChallengeH2H: () => void;
-  onViewChallenge: () => void;
-  onChallengeGroup: () => void;
 };
 
 /**
@@ -43,9 +36,9 @@ const PING_RESULT_COPY: Record<string, string> = {
 };
 
 // The friend ping sheet (design-mocks/21) — same branded bottom-sheet pattern as the campfire
-// options sheet (mock 19): a header for the tapped friend + up to three actions. The primary
-// action is state-dependent (join their live session vs. nudge them to start one); the two
-// challenge rows deep-link into the challenge creator with this friend pre-selected.
+// options sheet (mock 19): a header for the tapped friend + its action. The action is
+// state-dependent (join their live session vs. nudge them to start one). The two challenge rows
+// left with the retired challenge entry points on people surfaces (the routes still exist).
 export function FriendPingSheet({
   visible,
   onClose,
@@ -54,10 +47,6 @@ export function FriendPingSheet({
   goalLabel,
   onPrimary,
   lastPing,
-  activeH2H,
-  onChallengeH2H,
-  onViewChallenge,
-  onChallengeGroup,
 }: FriendPingSheetProps) {
   // Locked-in status uses the live goal; otherwise the streak / last-locked-in line (no rank).
   const status = friend ? friendStatusLine(friend, lockedIn ? (goalLabel ?? 'a session') : null) : '';
@@ -94,28 +83,6 @@ export function FriendPingSheet({
                   ? `Join ${friend?.display_name ?? 'their'}'s session right now`
                   : (PING_RESULT_COPY[lastPing ?? 'idle'] ?? 'Send a “lock in?” right now')}
               </Text>
-            </View>
-            <UiGlyph name="forward" size={14} color={Colors.spaceFaint} />
-          </Pressable>
-
-          <Pressable style={styles.act} onPress={activeH2H ? onViewChallenge : onChallengeH2H}>
-            <View style={[styles.actIcon, styles.iSword]}>
-              <SocialGlyph name="swords" size={18} color={Colors.gold} />
-            </View>
-            <View style={styles.actText}>
-              <Text style={styles.actTitle}>{activeH2H ? 'View challenge' : 'Challenge — head to head'}</Text>
-              <Text style={styles.actSub}>{activeH2H ? "You're already racing them — see live standings" : 'Race for XP or lock-in time'}</Text>
-            </View>
-            <UiGlyph name="forward" size={14} color={Colors.spaceFaint} />
-          </Pressable>
-
-          <Pressable style={styles.act} onPress={onChallengeGroup}>
-            <View style={[styles.actIcon, styles.iGroup]}>
-              <SocialGlyph name="people" size={19} color={Colors.legend} />
-            </View>
-            <View style={styles.actText}>
-              <Text style={styles.actTitle}>Challenge — as a group</Text>
-              <Text style={styles.actSub}>Rally a campfire behind a goal</Text>
             </View>
             <UiGlyph name="forward" size={14} color={Colors.spaceFaint} />
           </Pressable>
@@ -197,12 +164,6 @@ const styles = StyleSheet.create({
   // group — replacing mock 21's warm-achiever / selected-purple / one-off teal tiles.
   iLock: {
     backgroundColor: 'rgba(255,122,47,0.14)',
-  },
-  iSword: {
-    backgroundColor: 'rgba(255,209,102,0.12)',
-  },
-  iGroup: {
-    backgroundColor: 'rgba(185,139,255,0.14)',
   },
   actText: {
     flex: 1,

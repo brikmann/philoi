@@ -236,6 +236,7 @@ function MiniProfile({
               size={avatar}
               loadout={loadout}
               motion="full"
+              showHalo
             />
           </View>
           <View style={styles.who}>
@@ -330,6 +331,7 @@ function MiniLeaderboardRow({
           size={30}
           loadout={loadout}
           motion="reduced"
+          showHalo
         />
         <View style={styles.who}>
           <View style={styles.nameLine}>
@@ -544,6 +546,7 @@ function StatusStage({
             size={96}
             loadout={loadout}
             motion="full"
+            showHalo
           />
           <Text style={styles.avatarName} numberOfLines={1}>
             {name}
@@ -650,6 +653,7 @@ function UseStage({
                   size={54}
                   loadout={loadout}
                   motion="reduced"
+                  showHalo
                 />
                 <Text style={styles.shareName} numberOfLines={1}>
                   {name}

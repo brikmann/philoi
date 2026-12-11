@@ -114,7 +114,7 @@ function ProfileStage({ item }: { item: CatalogItem }) {
               />
             )}
           </View>
-          <CosmeticAvatar userId={null} name={PREVIEW_NAME} size={92} loadout={loadout} motion="full" />
+          <CosmeticAvatar userId={null} name={PREVIEW_NAME} size={92} loadout={loadout} motion="full" showHalo />
         </View>
 
         <View style={styles.nameRow}>

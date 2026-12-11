@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
 
@@ -10,12 +10,13 @@ import { V2 } from '@/components/v2/tokens';
 import { Fonts } from '@/constants/theme';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
 
-// THE LOG'S TWO MODES (FEED_AND_NAV §3): Friends ↔ Places, with NO visible toggle.
+// THE LOG'S TWO MODES (FEED_AND_NAV §3): Home ↔ Places.
 //
-//   · Double-tap the feed (two taps < 320ms, no drag) switches mode. A transient pill names the mode
-//     you landed in, then fades.
+//   · A visible Home | Places pill sits under the top bar (device audit B: double-tap alone was
+//     undiscoverable). It is styled like the Map's Friends | Places pill (LAUNCH_REDESIGN_v2 mock 8).
+//   · Double-tap the feed (two taps < 320ms, no drag) still switches mode, as a shortcut.
 //   · The last mode is remembered for the app session (module memory — a per-device convenience;
-//     a cold start opens on Friends).
+//     a cold start opens on Home).
 //   · Both modes stay mounted so switching back is instant and keeps your scroll position; the hidden
 //     one stops polling.
 //
@@ -26,47 +27,52 @@ import { useAfterglowMode } from '@/lib/afterglow-mode';
 export type LogMode = 'friends' | 'places';
 
 let sessionMode: LogMode = 'friends';
-let hintShown = false;
 
-const LABEL: Record<LogMode, string> = { friends: 'Home', places: 'Places' };
+const MODES: { key: LogMode; label: string }[] = [
+  { key: 'friends', label: 'Home' },
+  { key: 'places', label: 'Places' },
+];
 
-export function LogModes() {
+// ── The Log's in-theme notice ──
+// A short, dark toast under the mode pill. The header's moon lives in AppTopBar (a sibling of
+// LogModes), so it reaches the notice through this tiny module-level channel rather than a context.
+type NoticeListener = (text: string) => void;
+const noticeListeners = new Set<NoticeListener>();
+
+function showLogNotice(text: string) {
+  AccessibilityInfo.announceForAccessibility(text);
+  noticeListeners.forEach((listener) => listener(text));
+}
+
+/**
+ * The Log tab: the Home | Places pill, an optional banner under it (campus verification), then the
+ * two modes. `banner` is passed in so the pill can sit directly under the top bar.
+ */
+export function LogModes({ banner }: { banner?: ReactNode }) {
   const [mode, setModeState] = useState<LogMode>(sessionMode);
-  // The first time the Log is seen this session, the pill says how to switch (there is no button).
-  const [showHint] = useState(() => !hintShown);
-  const [pillText, setPillText] = useState<string>(() =>
-    showHint ? `${LABEL[sessionMode]} · double-tap for ${LABEL[sessionMode === 'friends' ? 'places' : 'friends']}` : LABEL[sessionMode]
-  );
-  const pill = useSharedValue(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeShown = useSharedValue(0);
 
-  const animatePill = useCallback(
-    (hold: number) => {
-      pill.set(withSequence(withTiming(1, { duration: 140 }), withDelay(hold, withTiming(0, { duration: 260 }))));
-    },
-    [pill]
-  );
-
-  const flash = useCallback(
-    (text: string) => {
-      setPillText(text);
-      animatePill(900);
-    },
-    [animatePill]
-  );
-
-  useEffect(() => {
-    if (!showHint) return;
-    hintShown = true;
-    animatePill(2200);
-  }, [showHint, animatePill]);
+  const setMode = useCallback((next: LogMode) => {
+    sessionMode = next;
+    setModeState(next);
+  }, []);
 
   const toggle = useCallback(() => {
     // sessionMode always mirrors `mode`, so it is the current value without a stale closure.
-    const next: LogMode = sessionMode === 'friends' ? 'places' : 'friends';
-    sessionMode = next;
-    setModeState(next);
-    flash(LABEL[next]);
-  }, [flash]);
+    setMode(sessionMode === 'friends' ? 'places' : 'friends');
+  }, [setMode]);
+
+  useEffect(() => {
+    const listener: NoticeListener = (text) => {
+      setNotice(text);
+      noticeShown.set(withSequence(withTiming(1, { duration: 160 }), withDelay(3400, withTiming(0, { duration: 260 }))));
+    };
+    noticeListeners.add(listener);
+    return () => {
+      noticeListeners.delete(listener);
+    };
+  }, [noticeShown]);
 
   const doubleTap = useMemo(
     () =>
@@ -81,36 +87,51 @@ export function LogModes() {
     [toggle]
   );
 
-  const pillStyle = useAnimatedStyle(() => ({
-    opacity: pill.value,
-    transform: [{ translateY: (1 - pill.value) * -6 }],
+  const noticeStyle = useAnimatedStyle(() => ({
+    opacity: noticeShown.value,
+    transform: [{ translateY: (1 - noticeShown.value) * -6 }],
   }));
 
   return (
     <View style={styles.root}>
-      <GestureDetector gesture={doubleTap}>
-        <View style={styles.root} accessibilityHint="Double-tap to switch between Home and Places">
-          <View style={[styles.root, mode !== 'friends' && styles.hidden]}>
-            <DailyLog />
-          </View>
-          <View style={[styles.root, mode !== 'places' && styles.hidden]}>
-            <PlacesDeck active={mode === 'places'} doubleTap={doubleTap} />
-          </View>
+      <View style={styles.switchRow}>
+        <View style={styles.switch} accessibilityRole="tablist">
+          {MODES.map((m) => {
+            const on = mode === m.key;
+            return (
+              <Pressable
+                key={m.key}
+                onPress={() => setMode(m.key)}
+                hitSlop={{ top: 6, bottom: 6 }}
+                style={[styles.segment, on && styles.segmentOn]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={m.label}>
+                <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{m.label}</Text>
+              </Pressable>
+            );
+          })}
         </View>
-      </GestureDetector>
-      <Animated.View pointerEvents="none" style={[styles.pill, pillStyle]}>
-        <View style={[styles.pillDot, mode === 'places' && styles.pillDotPlaces]} />
-        <Text style={styles.pillText}>{pillText}</Text>
-      </Animated.View>
-      {/* Screen readers can't double-tap a region as a gesture: give them a real control. */}
-      <Pressable
-        style={styles.a11ySwitch}
-        onPress={toggle}
-        accessibilityRole="button"
-        accessibilityLabel={`Switch to ${LABEL[mode === 'friends' ? 'places' : 'friends']}`}
-        importantForAccessibility="yes"
-        accessible
-      />
+      </View>
+      {banner}
+      <View style={styles.root}>
+        <GestureDetector gesture={doubleTap}>
+          <View style={styles.root}>
+            <View style={[styles.root, mode !== 'friends' && styles.hidden]}>
+              <DailyLog />
+            </View>
+            <View style={[styles.root, mode !== 'places' && styles.hidden]}>
+              <PlacesDeck active={mode === 'places'} doubleTap={doubleTap} />
+            </View>
+          </View>
+        </GestureDetector>
+        {notice ? (
+          <Animated.View pointerEvents="none" style={[styles.notice, noticeStyle]}>
+            <Icon name="moon" size={15} color={V2.legend} />
+            <Text style={styles.noticeText}>{notice}</Text>
+          </Animated.View>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -121,7 +142,8 @@ export function AfterglowModeButton() {
   return (
     <Pressable
       onPress={() => {
-        if (!setOn(!on) && !status.open) Alert.alert('Afterglow', `${status.reason}`.trim() || 'Afterglow opens on weekend nights.');
+        // Outside the window: an in-theme notice under the mode pill, never a stock system Alert.
+        if (!setOn(!on) && !status.open) showLogNotice(`${status.reason}`.trim() || 'Afterglow opens on weekend nights.');
       }}
       hitSlop={6}
       style={[styles.moonBtn, on && styles.moonBtnOn]}
@@ -137,24 +159,41 @@ export function AfterglowModeButton() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   hidden: { display: 'none' },
-  pill: {
-    position: 'absolute',
-    top: 8,
-    alignSelf: 'center',
+  // Mock 8's pill: a dark capsule, the selected segment a light chip with dark ink.
+  switchRow: { alignItems: 'center', paddingBottom: 10 },
+  switch: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingVertical: 7,
-    paddingHorizontal: 14,
+    padding: 3,
     borderRadius: 999,
     backgroundColor: 'rgba(14,10,28,.92)',
     borderWidth: 1,
     borderColor: V2.line,
   },
-  pillDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: V2.ember2 },
-  pillDotPlaces: { backgroundColor: '#39D98A' },
-  pillText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: V2.ink },
-  a11ySwitch: { position: 'absolute', width: 1, height: 1, opacity: 0 },
+  segment: { paddingVertical: 6, paddingHorizontal: 18, borderRadius: 999 },
+  segmentOn: { backgroundColor: V2.ink },
+  segmentText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: V2.dim },
+  segmentTextOn: { color: V2.bg },
+  notice: {
+    position: 'absolute',
+    top: 4,
+    left: 20,
+    right: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: 'rgba(14,10,28,.96)',
+    borderWidth: 1,
+    borderColor: 'rgba(185,139,255,0.4)',
+    shadowColor: '#000',
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 10,
+  },
+  noticeText: { flex: 1, fontFamily: Fonts.bodySemiBold, fontSize: 13, lineHeight: 18, color: V2.ink },
   moonBtn: {
     width: 36,
     height: 36,

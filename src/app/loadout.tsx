@@ -181,6 +181,7 @@ function LoadoutScreen() {
           loadout={loadout}
           avatarSize={60}
           auraTier={auraTier}
+          showHalo
           title={loadout.title ? <EquippedTitle /> : <Text style={styles.noTitle}>No title equipped</Text>}
           trailing={
             flame ? (

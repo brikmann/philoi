@@ -15,8 +15,11 @@ import { shortUniversityName } from '@/lib/story-sticker/data';
 //   'plain'             — the profile's identity line — "Heracles · Kinesiology · Laurier"
 //   'epic'              — the profile hero + share cards — "Heracles of Kinesiology"
 //
-// No trait bracket, ever — `represents` is sort metadata. The program is the one lit word: it's what
-// tells two Heracleses at the same school apart.
+// No trait bracket, ever — `represents` is sort metadata. The program is the one lit word.
+//
+// PATRON TITLES ARE RETIRED FROM DISPLAY (device audit B / product call): the patron half no longer
+// draws on any form, so every caller beside a name reads "Kinesiology · Laurier". The patron stays
+// in the data (identity badge, patron picker); only this line stopped rendering it.
 //
 // One <Text>, so it can stand alone OR nest inside a caller's own line (a board row's tier label
 // runs into it as one truncating sentence). `leading` is the separator for that case, drawn only
@@ -51,14 +54,13 @@ export function IdentityLine({
   style?: StyleProp<TextStyle>;
 }) {
   const badge = useIdentityBadge(userId);
-  const patron = badge?.patron_name?.trim() || null;
   const programFull = badge?.program_name || badge?.program_abbrev || null;
   const programShort = badge?.program_abbrev || badge?.program_name || null;
   const schoolName = badge?.university || university;
   const school = form !== 'epic' && showSchool && schoolName ? shortUniversityName(schoolName) : null;
 
   if (form === 'epic') {
-    const line = epicLockup(patron, programFull);
+    const line = epicLockup(null, programFull);
     if (!line) return null;
     return (
       <Text style={[styles.line, style]} numberOfLines={numberOfLines}>
@@ -70,7 +72,6 @@ export function IdentityLine({
 
   const program = form === 'plain' ? programFull : programShort;
   const parts: { text: string; lit?: boolean }[] = [];
-  if (patron) parts.push({ text: patron });
   if (program) parts.push({ text: program, lit: true });
   if (school) parts.push({ text: school });
   if (parts.length === 0) return null;

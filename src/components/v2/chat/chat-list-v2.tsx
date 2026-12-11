@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppTopBar } from '@/components/nav/app-top-bar';
+import { Icon } from '@/components/ui/icon';
 import { V2Section } from '@/components/v2/composer-blocks';
 import { V2 } from '@/components/v2/tokens';
 import { useChatSupport } from '@/hooks/use-chat-support';
@@ -161,8 +162,11 @@ export function ChatListV2() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
+      {/* One DM entry point on this tab: New message. The global Messages plane would open a
+          second list of the same DMs, so it is off here (device audit B). */}
       <AppTopBar
         title="Chat"
+        showMessages={false}
         right={
           <Pressable
             onPress={() => router.push('/people')}
@@ -294,7 +298,7 @@ export function ChatListV2() {
                 accessibilityRole="button"
                 accessibilityLabel={`${c.name}${unread > 0 ? `, ${unread} unread` : ''}`}>
                 <View>
-                  {c.kind === 'dm' ? <Face name={c.name} url={c.avatarUrl} /> : <RoomTile emoji={c.emoji} />}
+                  {c.kind === 'dm' ? <Face name={c.name} url={c.avatarUrl} /> : <RoomTile kind={c.kind} />}
                   {c.kind === 'dm' ? (
                     <PresenceDot presence={p} style={styles.faceDot} />
                   ) : roomLive > 0 ? (
@@ -352,7 +356,7 @@ function PinnedCampfire({ chat, live, onPress }: { chat: CampfireChat; live: num
   return (
     <Pressable onPress={onPress} style={styles.pinCard} accessibilityRole="button" accessibilityLabel={`Open ${chat.name}`}>
       <View style={styles.pinTile}>
-        <Text style={styles.pinEmoji}>{chat.emoji || '🔥'}</Text>
+        <Icon name="campfire" size={26} color={V2.ember2} />
       </View>
       <View style={styles.rowText}>
         <View style={styles.rowTop}>
@@ -390,10 +394,12 @@ function Face({ name, url, size = 46 }: { name: string; url: string | null; size
   );
 }
 
-function RoomTile({ emoji }: { emoji: string }) {
+// Rooms draw a glyph for what they ARE (campfire / forest), never the stored emoji — the chat UI
+// carries no emoji icons (device audit B).
+function RoomTile({ kind }: { kind: 'campfire' | 'forest' }) {
   return (
     <View style={styles.roomTile}>
-      <Text style={styles.roomEmoji}>{emoji || '🌲'}</Text>
+      <Icon name={kind === 'forest' ? 'forest' : 'campfire'} size={22} color={kind === 'forest' ? '#39D98A' : V2.ember2} />
     </View>
   );
 }
@@ -479,7 +485,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  roomEmoji: { fontSize: 22 },
   unread: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: V2.ember, alignItems: 'center', justifyContent: 'center' },
   unreadText: { color: V2.ctaInk, fontSize: 11.5, fontWeight: '800' },
   pinCard: {
@@ -503,7 +508,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pinEmoji: { fontSize: 26 },
   pinName: { flex: 1, color: V2.ink, fontSize: 16, fontWeight: '800' },
   pinLive: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: V2.ember },

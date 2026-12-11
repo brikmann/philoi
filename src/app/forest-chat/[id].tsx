@@ -7,10 +7,10 @@ import { ChatAttachmentList } from '@/components/chat/chat-attachments';
 import { ChatComposer } from '@/components/chat/chat-composer';
 import { ChatMessageSheet } from '@/components/chat/chat-message-sheet';
 import { ChatMuteButton } from '@/components/chat/chat-mute-button';
-import { PublicTitle } from '@/components/economy/loadout-bits';
 import { CosmeticAvatar } from '@/components/economy/public-identity';
 import { EmberFill } from '@/components/ui/ember-fill';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { SpaceIconButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
@@ -133,8 +133,8 @@ export default function ForestChatScreen() {
         accessibilityRole="button"
         accessibilityLabel={`Open ${name}`}>
         <View style={styles.roomGlyph}>
-          {/* The forest's emoji is the owner's choice — content, not chrome. */}
-          <Text style={styles.roomEmoji}>{forest?.emoji ?? ''}</Text>
+          {/* A glyph, not the forest's stored emoji: no emoji icons in chat chrome (device audit B). */}
+          <Icon name="forest" size={17} color="#39D98A" />
         </View>
         <View style={styles.whoText}>
           <Text style={styles.name} numberOfLines={1}>
@@ -230,7 +230,6 @@ export default function ForestChatScreen() {
                             <Text style={styles.senderName} numberOfLines={1}>
                               {senderName}
                             </Text>
-                            {loadout.title ? <PublicTitle loadout={loadout} compact /> : null}
                           </View>
                         ) : null}
                         {hasText ? (
@@ -339,9 +338,6 @@ const styles = StyleSheet.create({
     borderColor: Colors.spaceLine,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  roomEmoji: {
-    fontSize: 17,
   },
   whoText: {
     flex: 1,

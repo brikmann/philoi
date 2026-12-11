@@ -5,7 +5,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 
 import { EquippedCardBackdrop } from '@/components/economy/applied-art';
-import { HouseSeal } from '@/components/house/house-seal';
 import { IdentityLine } from '@/components/house/identity-line';
 import { Avatar } from '@/components/ui/avatar';
 import { Colors, Fonts } from '@/constants/theme';
@@ -132,7 +131,6 @@ export function BoardRow({
           <Text style={styles.name} numberOfLines={1}>
             {row.is_me ? 'You' : row.display_name}
           </Text>
-          {row.patron_key ? <HouseSeal patronKey={row.patron_key} size={13} /> : null}
         </View>
         {title ? (
           <Text
