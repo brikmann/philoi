@@ -64,9 +64,9 @@ export default function HomeScreen() {
     return (
       <SafeAreaView edges={['top']} style={styles.safe}>
         <AppTopBar right={<AfterglowModeButton />} />
-        {/* QA3: campus email verification is offered here, after onboarding — never inside it. It
-            sits under the Home | Places pill and is dismissible (the close button is remembered per account). */}
-        <LogModes banner={<VerifyCampusCard />} />
+        {/* QA3: campus email verification lives at the top of the Log feed (daily-log header), after
+            onboarding — never inside it — and scrolls away with the feed. */}
+        <LogModes />
       </SafeAreaView>
     );
   }

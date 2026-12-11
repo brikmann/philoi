@@ -8,6 +8,7 @@ import { AfterglowSection } from '@/components/log/afterglow-section';
 import { ClubEventsStrip } from '@/components/log/club-events-strip';
 import { logKindOf, LogPostCard, StudyMoment } from '@/components/log/log-post-card';
 import { StoryRail } from '@/components/log/story-rail';
+import { VerifyCampusCard } from '@/components/identity-v2/verify-campus-card';
 import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
@@ -201,6 +202,8 @@ export function DailyLog() {
         ItemSeparatorComponent={Separator}
         ListHeaderComponent={
           <View>
+            {/* Scrolls away with the feed (audit B #6); dismissible, remembered per account. */}
+            <VerifyCampusCard />
             <StoryRail items={friendItems} liveFriendIds={liveFriendIds} />
             <AfterglowSection items={items ?? []} />
             <ClubEventsStrip />
