@@ -176,7 +176,7 @@ function ToggleRow({
   return (
     <View style={[styles.row, disabled && styles.disabled]}>
       <RowBody icon={icon} label={label} sub={sub} />
-      <Toggle value={value} onValueChange={onChange} disabled={disabled} />
+      <Toggle value={value} onValueChange={onChange} disabled={disabled} accessibilityLabel={label} />
     </View>
   );
 }
@@ -527,7 +527,7 @@ export function SettingsV2() {
             <NavRow
               icon="albums"
               label="Archive"
-              sub="Posts · Weekly Logs"
+              sub="Weeks · Posts"
               onPress={() => router.push('/archive' as Href)}
             />
             <Divider />
@@ -542,8 +542,8 @@ export function SettingsV2() {
             />
             <Divider />
             <NavRow icon="sparkles" label="Philoi+" onPress={() => router.push('/paywall')} />
-            <Divider />
-            <NavRow icon="bag-handle" label="Shop" onPress={() => router.push('/shop')} />
+            {/* No Shop row: the shop is retired under ECONOMY_V2 (always on with UI_V2) and /shop
+                only redirects to /loadout, which is the Customize row above. */}
           </Group>
 
           {/* ③ ACCOUNT — the production screen's rows and handlers. */}

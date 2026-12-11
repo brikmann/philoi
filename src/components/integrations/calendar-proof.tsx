@@ -2,6 +2,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 
 import { DetailRow, DetailSection, dayTimeLabel } from '@/components/integrations/detail-kit';
+import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { fetchEventsWithFit, type ClubEventWithFit } from '@/lib/api/events';
 import { supabase } from '@/lib/supabase';
 
@@ -9,6 +10,9 @@ import { supabase } from '@/lib/supabase';
 // tap-through: events that fit this week (§A's events-fit-for-me), what's already in the Philoi
 // calendar, and one real example of what the coach (Cindy) reads from the window (gcal-window, the
 // member's own JWT — their own calendar only, shown only to them).
+//
+// The two event rows are club events and open /events, so they ride CLUBS_ENABLED: with clubs off
+// only the Cindy row is drawn (and the events reads are skipped).
 
 type CalEvent = { title: string; start: string; end: string; allDay: boolean; busy: boolean };
 
@@ -36,13 +40,15 @@ export function CalendarProof({ showFit }: { showFit: boolean }) {
   useFocusEffect(
     useCallback(() => {
       let live = true;
-      const now = new Date();
-      fetchEventsWithFit({ includeFit: showFit })
-        .then((r) => live && setFits(r.events.filter((e) => e.fit && e.fit.fit !== 'clash')))
-        .catch(() => live && setFits([]));
-      fetchEventsWithFit({ includeFit: false, from: now, to: new Date(now.getTime() + 30 * 86_400_000) })
-        .then((r) => live && setGoing(r.events.filter((e) => e.i_am_going)))
-        .catch(() => live && setGoing([]));
+      if (CLUBS_ENABLED) {
+        const now = new Date();
+        fetchEventsWithFit({ includeFit: showFit })
+          .then((r) => live && setFits(r.events.filter((e) => e.fit && e.fit.fit !== 'clash')))
+          .catch(() => live && setFits([]));
+        fetchEventsWithFit({ includeFit: false, from: now, to: new Date(now.getTime() + 30 * 86_400_000) })
+          .then((r) => live && setGoing(r.events.filter((e) => e.i_am_going)))
+          .catch(() => live && setGoing([]));
+      }
       supabase.functions
         .invoke('gcal-window', { body: {} })
         .then(({ data }) => live && setCindy(data?.connected ? cindyExample((data.events ?? []) as CalEvent[]) : null))
@@ -66,18 +72,22 @@ export function CalendarProof({ showFit }: { showFit: boolean }) {
   return (
     <>
       <DetailSection>What it’s doing for you</DetailSection>
-      <DetailRow
-        title={fits === null ? 'Checking this week…' : `${fits.length} club event${fits.length === 1 ? '' : 's'} fit this week`}
-        sub={fits === null ? null : fitSub}
-        tag={fits?.length ? 'See' : null}
-        onPress={() => router.push('/events')}
-      />
-      <DetailRow
-        title={going === null ? 'Checking…' : `Going: ${going.length} event${going.length === 1 ? '' : 's'} in your Philoi calendar`}
-        sub={next ? `${next.title} · ${dayTimeLabel(next.starts_at)} · reminder 1h before` : going ? 'Tap Going on an event and it lands here.' : null}
-        tag={next ? 'Open' : null}
-        onPress={next ? () => router.push({ pathname: '/event/[id]', params: { id: next.id } }) : () => router.push('/events')}
-      />
+      {CLUBS_ENABLED ? (
+        <>
+          <DetailRow
+            title={fits === null ? 'Checking this week…' : `${fits.length} club event${fits.length === 1 ? '' : 's'} fit this week`}
+            sub={fits === null ? null : fitSub}
+            tag={fits?.length ? 'See' : null}
+            onPress={() => router.push('/events')}
+          />
+          <DetailRow
+            title={going === null ? 'Checking…' : `Going: ${going.length} event${going.length === 1 ? '' : 's'} in your Philoi calendar`}
+            sub={next ? `${next.title} · ${dayTimeLabel(next.starts_at)} · reminder 1h before` : going ? 'Tap Going on an event and it lands here.' : null}
+            tag={next ? 'Open' : null}
+            onPress={next ? () => router.push({ pathname: '/event/[id]', params: { id: next.id } }) : () => router.push('/events')}
+          />
+        </>
+      ) : null}
       <DetailRow
         title="Cindy plans around your classes"
         sub={cindy === undefined ? 'Reading your week…' : (cindy ?? 'She’ll use your calendar as soon as there’s something on it.')}

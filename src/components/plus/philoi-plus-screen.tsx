@@ -58,6 +58,14 @@ const SEL = '#FFB05A';
 const BEN = '#C9BFE6';
 const X_INK = '#A99CBD';
 
+/**
+ * Below this window height the hero tightens (less top air, smaller flame) so all three plans clear
+ * the sticky footer on first paint. Device audit D: on a 360x800dp Android the Annual row sat
+ * half-hidden under Continue, and a swipe on the flame pages the carousel instead of the screen, so
+ * people never found the third plan. Taller phones keep the full mock hero.
+ */
+const COMPACT_HERO_BELOW = 860;
+
 /** How long the offering gets before the screen falls back to list prices. */
 const PRICE_TIMEOUT_MS = 8000;
 
@@ -128,6 +136,8 @@ function useStorePrices(): PriceState {
 export function PhiloiPlusScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const compact = windowHeight < COMPACT_HERO_BELOW;
   const { status: priceStatus, prices } = useStorePrices();
   const { isPlus: active, refresh } = usePhiloiPlus();
   const [selected, setSelected] = useState<PhiloiPlusPlan['key']>('semester');
@@ -209,9 +219,9 @@ export function PhiloiPlusScreen() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 46 }]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + (compact ? 14 : 46) }]}
         showsVerticalScrollIndicator={false}>
-        <ColourwayCarousel />
+        <ColourwayCarousel compact={compact} />
 
         <Text style={styles.title} accessibilityRole="header">
           Philoi+
@@ -326,7 +336,7 @@ export function PhiloiPlusScreen() {
 }
 
 /** The flame preview: swipe the flame sideways or tap a dot to try each colourway. */
-function ColourwayCarousel() {
+function ColourwayCarousel({ compact }: { compact: boolean }) {
   const { width } = useWindowDimensions();
   const scroller = useRef<ScrollView>(null);
   const [index, setIndex] = useState(0);
@@ -352,8 +362,8 @@ function ColourwayCarousel() {
         style={styles.carousel}
         accessibilityLabel={`Flame colour preview: ${COLOURWAYS[index]?.name ?? ''}`}>
         {COLOURWAYS.map((c) => (
-          <View key={c.key} style={[styles.page, { width }]}>
-            <PreviewFlame ramp={c.ramp} size={84} />
+          <View key={c.key} style={[styles.page, compact && styles.pageCompact, { width }]}>
+            <PreviewFlame ramp={c.ramp} size={compact ? 64 : 84} />
           </View>
         ))}
       </ScrollView>
@@ -424,6 +434,7 @@ const styles = StyleSheet.create({
 
   carousel: { flexGrow: 0 },
   page: { alignItems: 'center', justifyContent: 'center', height: 92 },
+  pageCompact: { height: 70 },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 5, marginTop: 10 },
   dotRing: {
     width: 17,

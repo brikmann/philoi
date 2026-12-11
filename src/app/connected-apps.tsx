@@ -6,6 +6,7 @@ import { FITNESS_SYNC_SOURCES } from '@/components/fitness-sync-prompt';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { SpaceHeader, SPACE_GUTTER } from '@/components/ui/space-kit';
+import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useFitnessConnection } from '@/hooks/use-fitness-connection';
 import { useGoogleCalendarConnection } from '@/hooks/use-google-calendar-connection';
@@ -16,7 +17,9 @@ import { isSpotifySupported } from '@/lib/spotify';
 import { isStravaSupported } from '@/lib/strava';
 
 // Official Strava brand asset (developers.strava.com/guidelines — never redraw it).
-const STRAVA_POWERED_BY = require('../../assets/strava/powered-by/api_logo_pwrdBy_strava_horiz_orange.png');
+// The WHITE variant: Strava's guidelines pair it with dark backgrounds. The orange lockup's grey
+// "POWERED BY" was illegible on these near-black screens (device audit D).
+const STRAVA_POWERED_BY = require('../../assets/strava/powered-by/api_logo_pwrdBy_strava_horiz_white.png');
 
 // SETTINGS → INTEGRATIONS (CORE-1 §0, CORE_MOCKS 18). The hub: Google Calendar, Strava, Apple Health /
 // Health Connect and — only in builds with SPOTIFY_CLIENT_ID — Spotify, listed as EQUALS. Every one is
@@ -95,7 +98,8 @@ function GoogleCalendarRow() {
       iconColor="#5B93F5"
       iconBg="#1b2436"
       name="Google Calendar"
-      blurb="See which club events fit your week, and add the ones you join"
+      // Club events only exist with clubs on; otherwise the calendar is the coach's view of your week.
+      blurb={CLUBS_ENABLED ? 'See which club events fit your week, and add the ones you join' : 'Your coach plans around your classes and deadlines'}
       connected={supported && connected}
       connectedDetail={accountEmail}
       loading={loading}
@@ -206,7 +210,7 @@ export default function ConnectedAppsScreen() {
             secondary to Philoi's own mark. */}
         {showStrava ? (
           <View style={styles.poweredByRow}>
-            <Image source={STRAVA_POWERED_BY} style={styles.poweredByImage} resizeMode="contain" />
+            <Image source={STRAVA_POWERED_BY} style={styles.poweredByImage} resizeMode="contain" accessibilityLabel="Powered by Strava" />
           </View>
         ) : null}
       </ScrollView>

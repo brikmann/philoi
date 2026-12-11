@@ -25,7 +25,9 @@ import { formatDistanceKm, formatSessionDuration } from '@/lib/format';
 import { getStravaLastSyncedAt, isStravaSupported } from '@/lib/strava';
 
 // Official "Powered by Strava" lockup (developers.strava.com/guidelines — never redraw it).
-const STRAVA_POWERED_BY = require('../../../assets/strava/powered-by/api_logo_pwrdBy_strava_horiz_orange.png');
+// The WHITE variant: Strava's guidelines pair it with dark backgrounds. The orange lockup's grey
+// "POWERED BY" was illegible on these near-black screens (device audit D).
+const STRAVA_POWERED_BY = require('../../../assets/strava/powered-by/api_logo_pwrdBy_strava_horiz_white.png');
 
 // Settings → Integrations → Strava (CORE-1 §E.22, mock 30). Free, like every integration.
 //
@@ -197,7 +199,7 @@ export default function StravaSettingsScreen() {
 
         {supported ? (
           <View style={styles.pby}>
-            <Image source={STRAVA_POWERED_BY} style={styles.pbyImg} resizeMode="contain" />
+            <Image source={STRAVA_POWERED_BY} style={styles.pbyImg} resizeMode="contain" accessibilityLabel="Powered by Strava" />
           </View>
         ) : null}
       </ScrollView>

@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -8,6 +8,7 @@ import { V2 } from '@/components/identity-v2/tokens';
 import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { SpaceHeader, SPACE_GUTTER } from '@/components/ui/space-kit';
+import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
 import {
   type ClubEventWithFit,
@@ -42,7 +43,13 @@ import { getErrorMessage } from '@/lib/errors';
 
 type Confirm = { result: JoinResult } | null;
 
-export default function EventDetailScreen() {
+// Behind CLUBS_ENABLED, like /events: no clubs, no club events to open.
+export default function EventDetailRoute() {
+  if (!CLUBS_ENABLED) return <Redirect href="/" />;
+  return <EventDetailScreen />;
+}
+
+function EventDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const [event, setEvent] = useState<ClubEventWithFit | null | undefined>(undefined);

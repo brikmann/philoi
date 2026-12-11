@@ -90,7 +90,7 @@ export default function NotificationsSettingsScreen() {
               <Text style={styles.rowLabel}>All notifications</Text>
               <Text style={styles.rowDescription}>Master switch — off silences every push below</Text>
             </View>
-            <Toggle value={prefs.master} onValueChange={(v) => update({ master: v })} />
+            <Toggle value={prefs.master} onValueChange={(v) => update({ master: v })} accessibilityLabel="All notifications" />
           </View>
         </View>
 
@@ -137,6 +137,7 @@ export default function NotificationsSettingsScreen() {
                     value={!masterOff && on}
                     disabled={masterOff}
                     onValueChange={(v) => update(categoryPatch(cat.key, v))}
+                    accessibilityLabel={cat.label}
                   />
                 </Pressable>
 
@@ -152,6 +153,7 @@ export default function NotificationsSettingsScreen() {
                           value={!subOff && isPrefKeyEnabled(prefsRecord, item.key)}
                           disabled={subOff}
                           onValueChange={(v) => update({ [item.key]: v })}
+                          accessibilityLabel={item.label}
                         />
                       </View>
                     ))}
@@ -165,6 +167,7 @@ export default function NotificationsSettingsScreen() {
                           value={!subOff && isTypeKeyEnabled(prefsRecord, item.key)}
                           disabled={subOff}
                           onValueChange={(v) => update({ [item.key]: v })}
+                          accessibilityLabel={item.label}
                         />
                       </View>
                     ))}
@@ -212,6 +215,7 @@ export default function NotificationsSettingsScreen() {
               value={!masterOff && prefs.reminder_enabled}
               disabled={masterOff}
               onValueChange={(v) => update({ reminder_enabled: v })}
+              accessibilityLabel="Remind me to lock in"
             />
           </View>
           {prefs.reminder_enabled && !masterOff ? (
@@ -245,6 +249,7 @@ export default function NotificationsSettingsScreen() {
                   value={!masterOff && prefs.placement_enabled}
                   disabled={masterOff}
                   onValueChange={(v) => update({ placement_enabled: v })}
+                  accessibilityLabel="Where you stand"
                 />
               </View>
               {prefs.placement_enabled && !masterOff ? (
@@ -268,7 +273,7 @@ export default function NotificationsSettingsScreen() {
               <Text style={styles.rowLabel}>Quiet hours</Text>
               <Text style={styles.rowDescription}>Pause notifications overnight, in your local time</Text>
             </View>
-            <Toggle value={prefs.quiet_enabled} onValueChange={(v) => update({ quiet_enabled: v })} />
+            <Toggle value={prefs.quiet_enabled} onValueChange={(v) => update({ quiet_enabled: v })} accessibilityLabel="Quiet hours" />
           </View>
           {prefs.quiet_enabled && (
             <>
@@ -296,7 +301,7 @@ export default function NotificationsSettingsScreen() {
               <Text style={styles.rowLabel}>Show message previews</Text>
               <Text style={styles.rowDescription}>Show the message text on your lock screen</Text>
             </View>
-            <Toggle value={showPreviews} onValueChange={handleTogglePreviews} />
+            <Toggle value={showPreviews} onValueChange={handleTogglePreviews} accessibilityLabel="Show message previews" />
           </View>
         </View>
       </ScrollView>

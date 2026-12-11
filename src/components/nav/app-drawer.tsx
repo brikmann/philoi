@@ -53,8 +53,11 @@ const YOU_ROWS: NavRow[] = [
   { key: 'profile', label: 'Profile', icon: 'profile', route: '/profile', match: ['/profile', '/edit-profile'] },
   // Your own analytics (PHILOI_PLUS_SPEC §3). Self only by construction: /patterns has no ?userId=.
   { key: 'patterns', label: 'Your patterns', icon: 'profile', glyph: 'chart', route: '/patterns', match: ['/patterns', '/patterns-story'] },
-  // CORE-1 §A: this week's club events + what fits your calendar. Free; no Plus gate.
-  { key: 'events', label: 'Events', icon: 'profile', glyph: 'calendar', route: '/events', match: ['/events', '/event'] },
+  // CORE-1 §A: this week's club events + what fits your calendar. Free; no Plus gate. Club events
+  // only exist with clubs on, so the row rides CLUBS_ENABLED like the CLUBS group below.
+  ...(CLUBS_ENABLED
+    ? [{ key: 'events', label: 'Events', icon: 'profile', glyph: 'calendar', route: '/events', match: ['/events', '/event'] } satisfies NavRow]
+    : []),
   { key: 'customize', label: 'Customize', icon: 'customize', route: '/loadout', match: ['/loadout', '/inventory', '/cosmetic-gallery'] },
   { key: 'collection', label: 'Collection', icon: 'inventory', route: '/collection' },
   // Mock 3: the PLUS chip marks the row for everyone (it names the tier, it isn't a "you have it" badge).

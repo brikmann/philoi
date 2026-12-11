@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Switch, Text
 
 import { FlameLogo } from '@/components/ui/flame-logo';
 import { Icon, type IconName } from '@/components/ui/icon';
-import { FITNESS_SYNC_ENABLED } from '@/constants/feature-flags';
+import { CLUBS_ENABLED, FITNESS_SYNC_ENABLED } from '@/constants/feature-flags';
 import { Fonts } from '@/constants/theme';
 import { useFitnessConnection } from '@/hooks/use-fitness-connection';
 import { useGoogleCalendarConnection } from '@/hooks/use-google-calendar-connection';
@@ -43,12 +43,19 @@ import { V2 } from './tokens';
 //     rather than shown as a made-up 0.
 
 const STRAVA_CONNECT_BUTTON = require('../../../assets/strava/connect-button/btn_strava_connect_with_orange_x2.png');
-const STRAVA_POWERED_BY = require('../../../assets/strava/powered-by/api_logo_pwrdBy_strava_horiz_orange.png');
+// The WHITE variant: Strava's guidelines pair it with dark backgrounds. The orange lockup's grey
+// "POWERED BY" was illegible on these near-black screens (device audit D).
+const STRAVA_POWERED_BY = require('../../../assets/strava/powered-by/api_logo_pwrdBy_strava_horiz_white.png');
 
 type Key = 'calendar' | 'strava' | 'health' | 'spotify';
 type Phase = { kind: 'list' } | { kind: 'success'; key: Key } | { kind: 'failed'; key: Key; detail: string | null } | { kind: 'set' };
 
 const HEALTH_NAME = Platform.OS === 'ios' ? 'Apple Health' : 'Health Connect';
+// Club events only exist with clubs on (CLUBS_ENABLED). With them off the calendar is the coach's
+// view of your week, so its copy says that instead of promising events that never come.
+const CALENDAR_BLURB = CLUBS_ENABLED
+  ? 'See which club events fit your week, and add the ones you join'
+  : 'Your coach plans around your classes and deadlines';
 const NAME: Record<Key, string> = { calendar: 'Google Calendar', strava: 'Strava', health: HEALTH_NAME, spotify: 'Spotify' };
 
 export function ConnectStep({ onNext }: { onNext: () => void }) {
@@ -129,7 +136,7 @@ export function ConnectStep({ onNext }: { onNext: () => void }) {
     <>
       <StepHeading kicker="BRING YOUR STUFF" title="Connect what you already use" sub="All free. Skip any of them; you can connect later in Settings." />
       <View style={styles.list}>
-        {calendar.supported ? row('calendar', 'calendar', '#4f9bff', 'See which club events fit your week, and add the ones you join') : null}
+        {calendar.supported ? row('calendar', 'calendar', '#4f9bff', CALENDAR_BLURB) : null}
         {row('strava', 'run', '#fc4c02', 'Runs and rides become lock-ins automatically', !isStravaSupported())}
         {row('health', 'heart', '#ff5fa2', 'Steps and workouts count toward your goals', !healthSupported)}
         {/* Only in builds that carry SPOTIFY_CLIENT_ID (src/lib/spotify.ts) — never production. */}
@@ -390,6 +397,25 @@ function HealthConnected({ onNext, onGoal }: { onNext: () => void; onGoal: (targ
 // ───────────────────────────────────── 22 · Calendar connected ────────────────────────────────────
 
 function CalendarConnected({ onNext }: { onNext: () => void }) {
+  if (!CLUBS_ENABLED) return <CalendarConnectedNoClubs onNext={onNext} />;
+  return <CalendarConnectedEvents onNext={onNext} />;
+}
+
+/** Clubs off: no events to fit or join, so the panel says what the calendar does do. */
+function CalendarConnectedNoClubs({ onNext }: { onNext: () => void }) {
+  return (
+    <>
+      <StepHeading kicker="CALENDAR CONNECTED" title="Your coach can see your week" />
+      <View style={[os.card, styles.panel]}>
+        <Icon name="calendar" size={18} color="#4f9bff" />
+        <Text style={styles.panelText}>Your coach plans around your classes and deadlines. Only you see your calendar.</Text>
+      </View>
+      <EmberCta label="Next" onPress={onNext} style={styles.cta} />
+    </>
+  );
+}
+
+function CalendarConnectedEvents({ onNext }: { onNext: () => void }) {
   const [addJoined, setAddJoined] = useState(true);
   // null = loading. This week's events that fit (fits or tight) from events_fit_for_me (CORE-1 §A.1).
   const [fitting, setFitting] = useState<ClubEventWithFit[] | null>(null);
@@ -500,7 +526,13 @@ function YoureSet({
       off: `Connect ${HEALTH_NAME} in Settings`,
       show: true,
     },
-    { key: 'calendar', title: 'Events that fit, one tap to join', sub: 'From Google Calendar', off: 'Connect Google Calendar in Settings', show: showCalendar },
+    {
+      key: 'calendar',
+      title: CLUBS_ENABLED ? 'Events that fit, one tap to join' : 'Your coach plans around your week',
+      sub: 'From Google Calendar',
+      off: 'Connect Google Calendar in Settings',
+      show: showCalendar,
+    },
     {
       key: 'spotify',
       title: 'Your lock-in anthem',

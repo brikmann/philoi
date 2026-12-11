@@ -19,8 +19,9 @@ import { freeArchiveSince } from '@/lib/term';
 
 // ARCHIVE (agents/15, PHILOI_v2_DIRECTION §6 + §10) — your own history, Instagram-style.
 //
-//   Posts        — a clean 3-up grid of your Log posts, newest first
-//   Weekly Logs  — one replayable card per past week, plus an Afterglow card per weekend
+//   Weeks  — one replayable card per past week, plus an Afterglow card per weekend (first, the
+//            default — PLUS_UTILITY mock 4)
+//   Posts  — a clean 3-up grid of your Log posts, newest first
 //
 // Private by default: agora_posts is own-rows RLS, so this screen can only ever show your posts.
 // Retention (PHILOI_PLUS_SPEC §4): free shows the current term, never less than 8 weeks back
@@ -50,7 +51,7 @@ function ArchiveV2() {
   const router = useRouter();
   const { profile } = useAuth();
   const { isMember } = useEntitlement();
-  const [tab, setTab] = useState<Tab>('posts');
+  const [tab, setTab] = useState<Tab>('logs');
   // Keyed by (user, tier) so a tier flip shows the spinner again without a sync setState reset.
   const fetchKey = `${profile?.id ?? ''}:${isMember ? 'member' : 'free'}`;
   const [result, setResult] = useState<{ key: string; posts: MyLogPost[]; error: boolean } | null>(null);
@@ -100,7 +101,7 @@ function ArchiveV2() {
   // Three buttons: Android's Alert drops anything past the third.
   const onExport = () => {
     if (exporting) return;
-    Alert.alert('Export your data', 'Every session, post and your profile, as a file you keep.', [
+    Alert.alert('Download your data', 'Every session, post and your profile, as a file you keep.', [
       { text: 'JSON (everything)', onPress: () => void runExport('json') },
       { text: 'CSV (spreadsheet)', onPress: () => void runExport('csv') },
       { text: 'Cancel', style: 'cancel' },
@@ -124,8 +125,8 @@ function ArchiveV2() {
         </View>
 
         <View style={styles.segment} accessibilityRole="tablist">
+          <SegmentButton label="Weeks" active={tab === 'logs'} onPress={() => setTab('logs')} />
           <SegmentButton label="Posts" active={tab === 'posts'} onPress={() => setTab('posts')} />
-          <SegmentButton label="Weekly Logs" active={tab === 'logs'} onPress={() => setTab('logs')} />
         </View>
 
         <ScrollView contentContainerStyle={styles.scroll}>
@@ -162,10 +163,10 @@ function ArchiveV2() {
             onPress={onExport}
             disabled={exporting}
             accessibilityRole="button"
-            accessibilityLabel="Export your data"
+            accessibilityLabel="Download your data"
             accessibilityState={{ busy: exporting, disabled: exporting }}>
-            {exporting ? <ActivityIndicator size="small" color={V2.onEmber} /> : <Icon name="share" size={16} color={V2.onEmber} />}
-            <Text style={styles.exportText}>{exporting ? 'Preparing your file…' : 'Export your data'}</Text>
+            {exporting ? <ActivityIndicator size="small" color={V2.onEmber} /> : <Icon name="download" size={16} color={V2.onEmber} />}
+            <Text style={styles.exportText}>{exporting ? 'Preparing your file…' : 'Download your data'}</Text>
           </Pressable>
         </ScrollView>
       </SafeAreaView>
