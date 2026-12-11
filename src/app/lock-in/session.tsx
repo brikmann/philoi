@@ -2,7 +2,7 @@ import * as Crypto from 'expo-crypto';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { router as globalRouter, useIsFocused, useLocalSearchParams, useNavigationContainerRef, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
@@ -72,6 +72,7 @@ import { type ActiveCircleLockIn, fetchMyVisibleActiveLockIns, stopLockInSession
 import { fetchMyStreak } from '@/lib/api/profile';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
+import { withPermissionPrompt } from '@/lib/permission-prompt';
 import { formatDurationClock } from '@/lib/format';
 import { shareFireCompleteStory } from '@/lib/fire-share-card';
 import { GOAL_TYPE_META, LOCK_IN_CATEGORY_META, sessionLabel } from '@/lib/goal-types';
@@ -82,6 +83,7 @@ import { fireIgnite } from '@/lib/reward-feedback';
 import { SessionMusicChip } from '@/components/integrations/session-music-chip';
 
 import { isFirstLockInTutorialDone, markFirstLockInTutorialDone } from '@/lib/tutorial';
+import { CameraExplainer } from '@/components/timelapse/camera-explainer';
 import { GraceCard } from '@/components/timelapse/grace-card';
 import { TimelapseCamera } from '@/components/timelapse/timelapse-camera';
 import { TimelapseClipScreen } from '@/components/timelapse/timelapse-clip-screen';
@@ -253,7 +255,16 @@ function findUniversal(ranks: MyRank[]): MyRank | undefined {
 // TL-1 §1 · camera permission, asked ONCE — the first time someone locks in with filming on. A
 // "no" (or no camera at all) leaves the lock-in a plain timer, never a blocked one (Apple 5.1.1),
 // and nothing asks again on its own: Settings → Timelapse says how to turn it back on.
-async function cameraAllowed(prefs: TimelapsePrefs, mayAsk: boolean): Promise<boolean> {
+//
+// `explain` shows the in-app §6 explanation first (CameraExplainer); "Not now" there is a plain
+// timer and counts as the one ask. The system prompt itself runs inside withPermissionPrompt: on
+// Android it backgrounds the app, and honest time must not pause the brand-new session for it
+// (device audit C: paused at 0:00:00, a false "you left" push, then the grace card).
+async function cameraAllowed(
+  prefs: TimelapsePrefs,
+  mayAsk: boolean,
+  explain?: () => Promise<boolean>
+): Promise<boolean> {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- deferred native import
     const { Camera } = require('expo-camera') as typeof import('expo-camera');
@@ -261,10 +272,23 @@ async function cameraAllowed(prefs: TimelapsePrefs, mayAsk: boolean): Promise<bo
     if (current.granted) return true;
     if (!mayAsk || prefs.cameraAsked || !current.canAskAgain) return false;
     await setTimelapsePrefs({ cameraAsked: true });
-    return (await Camera.requestCameraPermissionsAsync()).granted;
+    if (explain && !(await explain())) return false;
+    return (await withPermissionPrompt(() => Camera.requestCameraPermissionsAsync())).granted;
   } catch {
     return false;
   }
+}
+
+type NavState = { index?: number; routes: { name: string; state?: NavState }[] } | undefined;
+
+/** Is the tab navigator anywhere in the stack along the focused path (i.e. something to dismiss to)? */
+function tabsInStack(state: NavState): boolean {
+  let s = state;
+  while (s) {
+    if (s.routes.some((r) => r.name === '(tabs)')) return true;
+    s = s.routes[s.index ?? s.routes.length - 1]?.state;
+  }
+  return false;
 }
 
 export default function LockInScreenWithBoundary() {
@@ -279,13 +303,14 @@ export default function LockInScreenWithBoundary() {
   // the way every other exit here does — dismiss the modal — and never re-mounts on the way out.
   // "Try again" still re-mounts, but may only RESUME a live session, never start one from params.
   const router = useRouter();
+  const navRef = useNavigationContainerRef();
   const [retries, setRetries] = useState(0);
   return (
     <ErrorBoundary
       title="Something went wrong with this lock-in"
       onRetry={() => setRetries((n) => n + 1)}
       onExit={() => {
-        if (router.canDismiss()) router.dismissTo('/');
+        if (navRef.isReady() && tabsInStack(navRef.getRootState() as NavState)) router.dismissTo('/');
         else router.replace('/');
       }}>
       <LockInScreen canStart={retries === 0} />
@@ -300,9 +325,32 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   // router.replace('/'), which swapped the modal for a second, fresh (tabs) navigator stacked on the
   // first (frozen) one: a white frame, a glitchy re-mount of Home, then the old stack behind it
   // (FIX-B). replace() only remains for a cold deep link with nothing beneath to dismiss to.
+  //
+  // Device audit C (Android): after a T4 return, Done left a blank purple screen (the root
+  // background through a (tabs) that never drew) and Back left the app. dismissTo('/') did two
+  // things in ONE action: pop this modal AND re-route the frozen (freezeOnBlur) tab navigator
+  // beneath it to Home via nested params, while it was still frozen. Now it's two plain steps:
+  //   1. pop back to (tabs) as it was (POP_TO with merge, so its params are untouched): an
+  //      ordinary dismiss, which unfreezes the tabs as they regain focus;
+  //   2. once this screen has actually unmounted (the pop is done), switch the now-live tab
+  //      navigator to Home.
+  // canDismiss() only says SOME stack can pop, not that (tabs) is beneath this modal, so the
+  // state itself is asked; with no (tabs) beneath (a cold deep link) it's replace('/').
+  const navRef = useNavigationContainerRef();
+  const homeOnLeaveRef = useRef(false);
+  useEffect(
+    () => () => {
+      if (homeOnLeaveRef.current) globalRouter.navigate('/');
+    },
+    []
+  );
   const exitToHome = () => {
-    if (router.canDismiss()) router.dismissTo('/');
-    else router.replace('/');
+    if (navRef.isReady() && tabsInStack(navRef.getRootState() as NavState)) {
+      homeOnLeaveRef.current = true;
+      navRef.dispatch({ type: 'POP_TO', payload: { name: '(tabs)', merge: true } });
+    } else {
+      router.replace('/');
+    }
   };
   const {
     type: typeParam,
@@ -404,6 +452,19 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   const [clip, setClip] = useState<{ sessionId: string; seqs: number[]; seconds: number; label: string } | null>(null);
   const [clipDone, setClipDone] = useState(false);
   const honest = useTimelapseSession();
+  // The pending answer to CameraExplainer, while it's up. A function in state, so set it with the
+  // updater form.
+  const [cameraExplainer, setCameraExplainer] = useState<((allow: boolean) => void) | null>(null);
+  const explainCamera = useCallback(
+    () =>
+      new Promise<boolean>((resolve) => {
+        setCameraExplainer(() => (allow: boolean) => {
+          setCameraExplainer(null);
+          resolve(allow);
+        });
+      }),
+    []
+  );
 
   // The off-screen 9:16 share cards — mounted (but never visible) as soon as their celebration
   // is set, so they're already laid out and ready to capture by the time the user actually
@@ -521,7 +582,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
             const isGymStart = typeParam === 'gym' || activityParam === 'strength';
             if (prefs.film && canMakeClips() && !isGymStart) {
               if (circleIdParam) setFilmChip(true);
-              else if (await cameraAllowed(prefs, true)) {
+              else if (await cameraAllowed(prefs, true, explainCamera)) {
                 if (screenMountedRef.current) setLockMode('camera');
               }
             }
@@ -580,7 +641,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   async function filmThisOne() {
     const prefs = tlPrefs ?? (await getTimelapsePrefs());
     setFilmChip(false);
-    if (await cameraAllowed(prefs, true)) setLockMode('camera');
+    if (await cameraAllowed(prefs, true, explainCamera)) setLockMode('camera');
   }
   useEffect(() => {
     if (!starting) return;
@@ -875,12 +936,16 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
     if (photos.length >= MAX_PHOTOS) return;
     setError(null);
     try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      // Both hand the screen to the system (the prompt, then the camera app), which backgrounds
+      // Philoi on Android — flagged so honest time doesn't pause the session for its own photo.
+      const permission = await withPermissionPrompt(() => ImagePicker.requestCameraPermissionsAsync());
       if (!permission.granted) {
         setError('Philoi needs camera access to add a photo.');
         return;
       }
-      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 });
+      const result = await withPermissionPrompt(() =>
+        ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
+      );
       if (result.canceled || !result.assets[0]) return;
 
       // Resize + compress before it ever touches state — these are the images that bounce
@@ -1071,6 +1136,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
     honest.returnState && honest.honest && activeSession && honest.honest.sessionId === activeSession.id && !posted
       ? honest.honest
       : null;
+  const cameraExplainerNode = cameraExplainer ? <CameraExplainer onAnswer={cameraExplainer} /> : null;
   const graceNode = honestPause ? (
     <GraceCard
       pausedAtMs={honestPause.pausedAtMs}
@@ -1125,7 +1191,9 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
 
   if (posted && postedCheckIn) {
     return (
-      <LockInScreenFrame style={styles.container}>
+      // v2's Session Done brings its own 16px gutter and stretches edge to edge; the v1 `container`
+      // (alignItems: 'center' + the frame's gutter) shrank it to a content-width column.
+      <LockInScreenFrame style={UI_V2 ? styles.doneV2 : styles.container} padded={!UI_V2}>
         <LockInDoneScreen
           goalType={postedCheckIn.goal_type}
           goalDetail={postedCheckIn.goal_detail}
@@ -1182,6 +1250,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
     return (
       <LockInScreenFrame style={styles.container}>
         <Text style={styles.loading}>{error ?? 'Starting your session…'}</Text>
+        {cameraExplainerNode}
         {/* Belt-and-braces for punchlist #42: the wedge above is fixed at the source, but a
             genuinely stalled network call can still park someone here, and this screen is a
             modal with no header — i.e. no back button. Never leave the only way out as a
@@ -1435,6 +1504,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
       overlay={<EquippedFlarePerimeter tier={flareTier} dampen={paused ? PAUSED_FLARE_DAMPEN : 1} />}>
       <DriftingEmbers />
       {graceNode}
+      {cameraExplainerNode}
       <LockInCheerBannerView banner={cheerBanners[0]} onDone={dismissCheerBanner} />
 
       {/* TOP — just minimize, a bare chevron-down parked top-LEFT (B1_DECISIONS §4 / LAUNCH_REDESIGN
@@ -1707,6 +1777,10 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     paddingTop: Spacing.three,
     alignItems: 'center',
+  },
+  doneV2: {
+    flex: 1,
+    alignItems: 'stretch',
   },
   loading: {
     fontFamily: Fonts.body,

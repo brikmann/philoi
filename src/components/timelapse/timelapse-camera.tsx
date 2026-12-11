@@ -198,6 +198,8 @@ export function TimelapseCamera(props: TimelapseCameraProps) {
             <Pill text={props.label} />
             <Pill text="Starting" rec />
           </View>
+          {/* T1's dashed aim frame: where the desk should sit in the shot. */}
+          <View style={styles.aimFrame} pointerEvents="none" />
           <View style={styles.countWrap} pointerEvents="none">
             <Text style={styles.countNum}>{Math.max(count, 1)}</Text>
             <Text style={styles.countLine}>
@@ -316,6 +318,17 @@ const styles = StyleSheet.create({
   },
   pillText: { fontFamily: Fonts.bodyBold, fontSize: 12, color: '#FFFFFF' },
   recDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#FF4D4D' },
+  aimFrame: {
+    position: 'absolute',
+    top: '20%',
+    left: '12%',
+    right: '12%',
+    height: '46%',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255,255,255,0.6)',
+  },
   countWrap: { position: 'absolute', top: '40%', left: 0, right: 0, alignItems: 'center' },
   countNum: {
     fontFamily: Fonts.black,

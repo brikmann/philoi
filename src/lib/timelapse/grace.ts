@@ -28,10 +28,17 @@ export type BackgroundSignal = {
   screenInteractive: boolean | null;
   /** How long the app sat in 'inactive' before 'background'. null = never went inactive (Android). */
   inactiveDwellMs: number | null;
+  /**
+   * A system prompt Philoi opened itself (camera / photos / notifications permission, the system
+   * camera) is on screen — permission-prompt.ts. Android backgrounds the app for these; it isn't
+   * the person leaving, so it never pauses, in either mode.
+   */
+  permissionPrompt?: boolean;
 };
 
 /** What leaving the app does to the clock. */
 export function onBackground(signal: BackgroundSignal): 'pause' | 'keep' {
+  if (signal.permissionPrompt) return 'keep';
   if (signal.mode === 'camera') return 'pause';
   if (signal.screenInteractive === false) return 'keep'; // Android: locked / screen off.
   if (signal.screenInteractive === true) return 'pause'; // Android: switched apps.

@@ -1,10 +1,11 @@
-import { useRouter } from 'expo-router';
+import { useNavigationContainerRef, useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
 
 import { useActiveSession } from '@/lib/active-session-context';
 import { creditedSeconds } from '@/lib/lock-in-clock';
 import { ensureNotificationChannels } from '@/lib/notifications';
+import { permissionPromptActive } from '@/lib/permission-prompt';
 import { restoreBrightnessOnLaunch, restoreScreen } from '@/lib/timelapse/brightness';
 import { canMakeClips, encodeClip, screenInteractive } from '@/lib/timelapse/encode';
 import { formatClock, onBackground, onReturn } from '@/lib/timelapse/grace';
@@ -70,6 +71,7 @@ async function dismissAway(id: string | null): Promise<void> {
 
 export function HonestTimeSync() {
   const router = useRouter();
+  const navRef = useNavigationContainerRef();
   const { session, loading, pause } = useActiveSession();
   const sessionRef = useRef(session);
   const pauseRef = useRef(pause);
@@ -96,7 +98,13 @@ export function HonestTimeSync() {
     }
     await dismissAway(honest.notificationId);
     setReturnState(onReturn(honest.pausedAtMs, Date.now()));
-    router.navigate('/lock-in/session');
+    // Only bring the session forward when it isn't already the screen on top. Navigating to the
+    // route that is already focused rewrote its params in place, and a return from elsewhere is the
+    // only case that needs it; the done screen's exit then had a stack it didn't expect (audit C:
+    // Done after a T4 return left a blank screen).
+    const current = navRef.isReady() ? (navRef.getCurrentRoute() as { name?: string } | undefined) : undefined;
+    const onSession = current?.name === 'lock-in/session';
+    if (!onSession) router.navigate('/lock-in/session');
   });
 
   useEffect(() => {
@@ -149,6 +157,8 @@ export function HonestTimeSync() {
           mode,
           screenInteractive: screenInteractive(),
           inactiveDwellMs: prev === 'inactive' && inactiveSince != null ? Date.now() - inactiveSince : null,
+          // Philoi's own permission dialog / system camera backgrounds the app on Android: not leaving.
+          permissionPrompt: permissionPromptActive(),
         });
         inactiveSince = null;
         if (decision === 'keep') return;

@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 
 import { track } from '@/lib/analytics';
 import { isLockInInboundSurfaceActive, LOCKIN_CHEER_PUSH_TYPES } from '@/lib/api/lockin-cheers';
+import { withPermissionPrompt } from '@/lib/permission-prompt';
 import { supabase } from '@/lib/supabase';
 
 // Without this, expo-notifications silently swallows the banner/sound for any push that
@@ -74,7 +75,8 @@ export async function requestNotificationPermissions(): Promise<boolean> {
   await ensureNotificationChannels();
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) return true;
-  const requested = await Notifications.requestPermissionsAsync();
+  // Flagged so honest time doesn't read the Android dialog as leaving a running lock-in.
+  const requested = await withPermissionPrompt(() => Notifications.requestPermissionsAsync());
   return requested.granted;
 }
 

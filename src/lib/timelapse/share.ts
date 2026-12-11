@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 
 import { createAgoraPost } from '@/lib/api/agora';
 import { prepareAgoraVideo, uploadAgoraVideo } from '@/lib/api/agora-video';
+import { withPermissionPrompt } from '@/lib/permission-prompt';
 
 import StoryShare from '../../../modules/philoi-story-share';
 
@@ -66,7 +67,7 @@ export async function saveClipToLibrary(uri: string): Promise<boolean> {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- deferred native import
     const MediaLibrary = require('expo-media-library') as typeof import('expo-media-library');
-    const permission = await MediaLibrary.requestPermissionsAsync(true);
+    const permission = await withPermissionPrompt(() => MediaLibrary.requestPermissionsAsync(true));
     if (!permission.granted) {
       Alert.alert('Can’t save video', 'Philoi needs photo library access to save your clip.');
       return false;

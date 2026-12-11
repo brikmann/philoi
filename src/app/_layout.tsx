@@ -281,7 +281,11 @@ function RootNavigator() {
       if (data?.type === 'lockin_still_here' && session) {
         try {
           const active = await fetchMyActiveLockInSession(session.user.id);
-          if (active) router.push('/lock-in/session');
+          // navigate, not push: honest time's "paused" notification is tapped while the session
+          // is often still the screen on top, and push stacked a second session screen (two
+          // grace cards, and a stack the Done exit didn't expect). navigate reuses the focused
+          // one and only pushes when it isn't there.
+          if (active) router.navigate('/lock-in/session');
         } catch (e) {
           console.error('[notifications] failed to resolve active lock-in session:', e);
         }
