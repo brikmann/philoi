@@ -26,7 +26,9 @@ function WorldRow({ source, bundle }: { source: SyncSource; bundle: Bundle }) {
     setBusy(true);
     try {
       const ok = await bundle.connect();
-      if (!ok) Alert.alert('Not connected', `${source.name} isn’t available right now — you can connect it later in Settings.`);
+      // Health's false is a declined/backed-out permission sheet: neutral, no alert. Strava's can be
+      // an exchange that didn't land, so it still says so.
+      if (!ok && source.key === 'strava') Alert.alert('Not connected', `${source.name} didn’t connect — you can connect it later in Settings.`);
     } catch (e) {
       Alert.alert(`Couldn’t connect ${source.name}`, getErrorMessage(e, 'You can connect it later in Settings.'));
     } finally {

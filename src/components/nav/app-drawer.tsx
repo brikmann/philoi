@@ -12,7 +12,6 @@ import { Icon, type IconName } from '@/components/ui/icon';
 import { PhiloiIcon, type PhiloiIconName } from '@/components/ui/philoi-icon';
 import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
-import { usePhiloiPlus } from '@/hooks/use-philoi-plus';
 import { campfireUrl } from '@/lib/api/rooms';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useClubMode } from '@/lib/club/club-mode';
@@ -58,7 +57,8 @@ const YOU_ROWS: NavRow[] = [
   { key: 'events', label: 'Events', icon: 'profile', glyph: 'calendar', route: '/events', match: ['/events', '/event'] },
   { key: 'customize', label: 'Customize', icon: 'customize', route: '/loadout', match: ['/loadout', '/inventory', '/cosmetic-gallery'] },
   { key: 'collection', label: 'Collection', icon: 'inventory', route: '/collection' },
-  { key: 'plus', label: 'Philoi+', icon: 'philoi-plus', route: '/paywall', match: ['/paywall', '/purchase-success', '/plus-success'] },
+  // Mock 3: the PLUS chip marks the row for everyone (it names the tier, it isn't a "you have it" badge).
+  { key: 'plus', label: 'Philoi+', icon: 'philoi-plus', route: '/paywall', match: ['/paywall', '/purchase-success', '/plus-success'], badge: 'PLUS' },
 ];
 
 const SETTINGS_ROW: NavRow = { key: 'settings', label: 'Settings', icon: 'settings', route: '/settings' };
@@ -168,7 +168,6 @@ function AppDrawer({
   const router = useRouter();
   const pathname = usePathname();
   const { profile } = useAuth();
-  const { isPlus } = usePhiloiPlus();
   const url = campfireUrl(profile?.handle);
   const [copied, setCopied] = useState(false);
   // Insets are read HERE, out in the root SafeAreaProvider's tree, and applied as plain padding
@@ -280,7 +279,7 @@ function AppDrawer({
                 {YOU_ROWS.map((row) => (
                   <Row
                     key={row.key}
-                    row={row.key === 'plus' && isPlus ? { ...row, badge: 'PLUS' } : row}
+                    row={row}
                     pathname={pathname}
                     onPress={() => go(row.route)}
                   />
@@ -378,11 +377,14 @@ function Row({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}>
-      {row.glyph ? (
-        <Icon name={row.glyph} size={19} color={restTint} />
-      ) : (
-        <PhiloiIcon name={row.icon} size={21} active={active} color={active ? undefined : restTint} />
-      )}
+      {/* One fixed icon slot, so every label starts at the same x whichever icon set drew the glyph. */}
+      <View style={styles.rowIcon}>
+        {row.glyph ? (
+          <Icon name={row.glyph} size={19} color={restTint} />
+        ) : (
+          <PhiloiIcon name={row.icon} size={21} active={active} color={active ? undefined : restTint} />
+        )}
+      </View>
       <Text style={[styles.rowLabel, muted && styles.rowLabelMuted, active && styles.rowLabelActive]}>
         {row.label}
       </Text>
@@ -475,6 +477,7 @@ const styles = StyleSheet.create({
     borderLeftColor: Colors.amber,
     paddingLeft: 15,
   },
+  rowIcon: { width: 24, alignItems: 'center', justifyContent: 'center' },
   rowLabel: {
     flex: 1,
     fontFamily: Fonts.bodyBold,

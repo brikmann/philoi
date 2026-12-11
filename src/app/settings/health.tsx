@@ -101,9 +101,10 @@ export default function HealthSettingsScreen() {
   async function connect() {
     setBusy(true);
     try {
+      // false = the permission sheet was declined or backed out of. That's the member's choice, not
+      // a failure: the screen stays as it was, with Connect still there (audit A #5).
       const ok = await device.connect();
-      if (!ok) Alert.alert(`Couldn’t connect ${name}`, 'Try again or skip.');
-      else await read({ askWorkouts: true });
+      if (ok) await read({ askWorkouts: true });
     } catch (e) {
       Alert.alert(`Couldn’t connect ${name}`, getErrorMessage(e, 'Try again or skip.'));
     } finally {

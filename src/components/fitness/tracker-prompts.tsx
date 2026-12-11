@@ -59,8 +59,8 @@ function HomeConnectButtons() {
     setBusy(which);
     try {
       const ok = which === 'strava' ? await strava.connect() : await device.connect();
+      // A false from the device is a declined/backed-out permission sheet: neutral, no alert.
       if (ok) await refreshFitnessTracking();
-      else if (which === 'device') Alert.alert('Could not connect', `${name} isn’t available right now — you can log progress manually instead.`);
     } catch (e) {
       Alert.alert(`Couldn’t connect ${name}`, getErrorMessage(e, 'Something went wrong — try again from Profile → Fitness trackers.'));
     } finally {

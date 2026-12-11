@@ -38,8 +38,23 @@ import type { AgoraItem, AgoraScope } from '@/types/database';
 // enforced by get_agora_feed (supabase/pending/qa3_log_feed_scope.sql). On a server without 'log'
 // that call comes back empty and the old chain runs: 'friends', then 'all' (friends + your rooms),
 // then 'everyone', so the Log never opens on a void — the v1 feed's rule, kept — and says it fell back.
+//
+// YOUR CAMPUS ONLY (audit A #6). Both 'log' and 'everyone' carry anyone's 'public' post from ANY
+// school (0322), so a brand-new UofT account with no friends opened on a Laurier stranger's post.
+// Every page is narrowed here, client-side, to: you, your friends, your own campfires/forests, and
+// strangers from your own university. With nothing left, the empty state asks you to invite or post.
+// (Server-side, 'log'/'everyone' still return cross-campus public posts; this is display-only.)
 
 const PAGE = 30;
+
+const norm = (u: string | null | undefined) => (u ?? '').trim().toLowerCase();
+
+/** The Log's audience rule (audit A #6): see the header. */
+function inMyWorld(i: AgoraItem, myId: string | undefined, friends: Set<string>, myUni: string): boolean {
+  if (i.user_id === myId || friends.has(i.user_id)) return true;
+  if (i.audience === 'campfire' || i.audience === 'forest') return true;
+  return myUni !== '' && norm(i.university) === myUni;
+}
 const SCOPES: AgoraScope[] = ['log', 'friends', 'all', 'everyone'];
 
 /**
@@ -84,18 +99,30 @@ export function DailyLog() {
   const [liveFriendIds, setLiveFriendIds] = useState<Set<string>>(() => new Set());
   const [friendIds, setFriendIds] = useState<Set<string> | null>(null);
   const done = useRef(false);
-  const myId = useAuth().session?.user.id;
+  const { session, profile } = useAuth();
+  const myId = session?.user.id;
+  const myUni = norm(profile?.university);
+  // The friend set the last load filtered with, so paging filters the same way.
+  const friendsRef = useRef<Set<string>>(new Set());
   const { isSaved, toggle } = useLogSaves();
 
   const load = useCallback(async () => {
     try {
       setError(null);
       done.current = false;
+      // Friends first: the campus filter needs them. A failed read filters as "no friends" (stricter).
+      const friendList = await fetchMyFriends().catch(() => null);
+      const friendSet = new Set((friendList ?? []).map((x) => x.friend_id));
+      friendsRef.current = friendSet;
+      // The story rail is friends-only; null (unknown) keeps its old friends-scope fallback.
+      setFriendIds(friendList ? friendSet : null);
+      let raw: AgoraItem[] = [];
       let next: AgoraItem[] = [];
       let scope: AgoraScope = SCOPES[0];
       for (const s of SCOPES) {
         scope = s;
-        next = await fetchAgoraFeed(s, null, PAGE);
+        raw = await fetchAgoraFeed(s, null, PAGE);
+        next = raw.filter((i) => inMyWorld(i, myId, friendSet, myUni));
         // A server without the 'log' arm still answers it with your own posts (get_agora_feed always
         // adds "yourself"), so a 'log' page of only your own posts falls through to the old chain —
         // which, on either server, starts with those same posts plus your friends'.
@@ -106,18 +133,14 @@ export function DailyLog() {
       fetchFriendsOnMap()
         .then((f) => setLiveFriendIds(new Set(f.map((x) => x.user_id))))
         .catch(() => {});
-      // The story rail is friends-only, and 'log' now carries non-friends' posts too.
-      fetchMyFriends()
-        .then((f) => setFriendIds(new Set(f.map((x) => x.friend_id))))
-        .catch(() => {});
-      if (next.length < PAGE) done.current = true;
+      if (raw.length < PAGE) done.current = true;
       setUsedScope(scope);
       setItems(await withPostMeta(next));
     } catch (e) {
       setError(getErrorMessage(e, 'Could not load the Log.'));
       setItems((prev) => prev ?? []);
     }
-  }, [myId]);
+  }, [myId, myUni]);
 
   useFocusEffect(
     useCallback(() => {
@@ -130,8 +153,10 @@ export function DailyLog() {
     setLoadingMore(true);
     try {
       const last = items[items.length - 1];
-      const more = await withPostMeta(await fetchAgoraFeed(usedScope, { created_at: last.created_at, id: last.id }, PAGE));
-      if (more.length < PAGE) done.current = true;
+      // The cursor is the last item SHOWN; a filtered-out run after it is simply re-skipped.
+      const raw = await fetchAgoraFeed(usedScope, { created_at: last.created_at, id: last.id }, PAGE);
+      if (raw.length < PAGE) done.current = true;
+      const more = await withPostMeta(raw.filter((i) => inMyWorld(i, myId, friendsRef.current, myUni)));
       setItems((prev) => {
         const seen = new Set((prev ?? []).map(logItemKey));
         return [...(prev ?? []), ...more.filter((m) => !seen.has(logItemKey(m)))];
@@ -141,7 +166,7 @@ export function DailyLog() {
     } finally {
       setLoadingMore(false);
     }
-  }, [items, usedScope, loadingMore]);
+  }, [items, usedScope, loadingMore, myId, myUni]);
 
   // The cursor pages off the server's order, so `items` stays chronological; only the view reorders.
   const night = useAfterglowMode().on;
@@ -181,7 +206,7 @@ export function DailyLog() {
             <ClubEventsStrip />
             {items && items.length > 0 && (usedScope === 'all' || usedScope === 'everyone') ? (
               <Text style={styles.fallback}>
-                {usedScope === 'all' ? 'Nothing from friends yet, so here’s your campfires.' : 'Nothing from friends yet, so here’s campus.'}
+                {usedScope === 'all' ? 'Nothing from friends yet, so here’s your campfires.' : 'Nothing from friends yet, so here’s your campus.'}
               </Text>
             ) : null}
           </View>
@@ -196,9 +221,12 @@ export function DailyLog() {
           ) : (
             <View style={styles.empty}>
               <Text style={styles.emptyTitle}>{error ?? 'Your Log is waiting'}</Text>
-              <Text style={styles.emptyBody}>Post a photo from campus, or lock in — it all lands here.</Text>
-              <Pressable style={styles.emptyBtn} onPress={() => router.push(V2_COMPOSE_HREF as never)} accessibilityRole="button">
-                <Text style={styles.emptyBtnText}>Add to the Log</Text>
+              <Text style={styles.emptyBody}>Bring your friends in, or post a photo from campus. It all lands here.</Text>
+              <Pressable style={styles.emptyBtn} onPress={() => router.push('/invite')} accessibilityRole="button">
+                <Text style={styles.emptyBtnText}>Invite friends</Text>
+              </Pressable>
+              <Pressable style={styles.emptyLink} onPress={() => router.push(V2_COMPOSE_HREF as never)} accessibilityRole="button">
+                <Text style={styles.emptyLinkText}>Add to the Log</Text>
               </Pressable>
             </View>
           )
@@ -244,4 +272,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.navEmber,
   },
   emptyBtnText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: '#2a1206' },
+  emptyLink: { paddingVertical: 8, paddingHorizontal: 12 },
+  emptyLinkText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: Colors.navEmber },
 });

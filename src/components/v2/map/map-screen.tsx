@@ -13,10 +13,11 @@ import {
   View,
   type LayoutChangeEvent,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VenueInsightsAsk } from '@/components/faculty/venue-insights-ask';
 import { AppTopBar } from '@/components/nav/app-top-bar';
+import { Icon } from '@/components/ui/icon';
 import { PlacePicker, placeLiveLabel } from '@/components/v2/composer-blocks';
 import { useCampusVerified } from '@/hooks/use-campus-verified';
 import { PRECISE_ACCURACY_M, useDeviceLocation } from '@/hooks/use-device-location';
@@ -50,8 +51,10 @@ import { PlaceSheet } from './place-sheet';
 // Counts under 8 never render as a number ("quiet"), and the screen never reads dead: an all-quiet
 // campus still shows every venue with a soft glow and an invitation to check in.
 //
-// GATED ON CAMPUS VERIFICATION (FIX-D/E): unverified, this is one explicit "verify to unlock" screen;
-// no map, no location prompt, nothing that implies the map is ready.
+// GATED ON CAMPUS VERIFICATION (FIX-D/E, audit A): unverified, the map still draws the campus's
+// venues (place_live_counts serves unverified callers the registry with null counts and zero friends,
+// 0308), under a "Verify your campus email" card. The live-people layer stays off until verified:
+// no friends fetch, no Friends pill, no counts, no ghost/dial/check-in, and no location prompt.
 //
 // REAL LOCATION, PRECISE-IN / VENUE-OUT (FIX-E). The device fix (useDeviceLocation) frames the map,
 // draws your own dot, and detects the venue you're standing in. Checking in from it hands the fix to
@@ -106,7 +109,9 @@ export function MapScreenV2() {
     if (placeParam) setSheetPlace(placeParam);
   }
 
-  const [mode, setMode] = useState<MapMode>('places');
+  const [pickedMode, setMode] = useState<MapMode>('places');
+  // Friends is the live-people layer: unverified accounts only ever see Places.
+  const mode: MapMode = verified ? pickedMode : 'places';
   const [places, setPlaces] = useState<LivePlace[]>([]);
   const [friends, setFriends] = useState<FriendOnMap[]>([]);
   const [me, setMe] = useState<MyPresence>(null);
@@ -133,12 +138,15 @@ export function MapScreenV2() {
   const bottomInset = footerH + sheetH;
 
   const load = useCallback(async () => {
-    if (!userId || !verified) {
+    if (!userId) {
       setLoading(false);
       return;
     }
     try {
-      const [p, f, m] = await Promise.all([fetchPlaceLiveCounts(), fetchFriendsOnMap(), fetchMyPresence(userId)]);
+      // Unverified: the venue registry only. Friends and your own presence are the live-people layer.
+      const [p, f, m] = verified
+        ? await Promise.all([fetchPlaceLiveCounts(), fetchFriendsOnMap(), fetchMyPresence(userId)])
+        : [await fetchPlaceLiveCounts(), [] as FriendOnMap[], null];
       setPlaces(p);
       setFriends(f);
       setMe(m);
@@ -231,7 +239,8 @@ export function MapScreenV2() {
   const locOff =
     location.status === 'denied' || location.status === 'unavailable' || location.status === 'undetermined';
 
-  const showChip = !loading && places.length > 0;
+  // The chip, banner and locate button are about YOUR location, which the map only asks for once verified.
+  const showChip = verified && !loading && places.length > 0;
   const showBanner = showChip && locOff;
   const showHint = mode === 'friends' && showChip && friends.length === 0;
   const showLocate = showChip && onCampusFix != null;
@@ -278,28 +287,6 @@ export function MapScreenV2() {
       setPicking(false);
     });
 
-  // -- the gate --
-  if (!verified) {
-    return (
-      <SafeAreaView edges={['top']} style={[styles.safe, { paddingBottom: footerH }]}>
-        <AppTopBar title="Map" />
-        <View style={styles.gate}>
-          <View style={styles.gateIcon}>
-            <Ionicons name="lock-closed" size={26} color={V2.ember2} />
-          </View>
-          <Text style={styles.gateTitle}>Verify your campus email to see who&apos;s live</Text>
-          {canVerify ? (
-            <Pressable onPress={() => router.push(verifyRoute)} style={styles.gateBtn} accessibilityRole="button">
-              <Text style={styles.gateBtnText}>Verify campus email</Text>
-            </Pressable>
-          ) : (
-            <Text style={styles.gateBody}>Your school can&apos;t be verified yet. The map opens as soon as it can.</Text>
-          )}
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   return (
     <View style={styles.safe}>
       <View style={styles.mapArea} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
@@ -340,6 +327,7 @@ export function MapScreenV2() {
             </Text>
           </View>
         ) : null}
+        {verified ? (
         <View style={[styles.toggleWrap, { bottom: pillBottom }]} pointerEvents="box-none">
           <View style={styles.toggle} onLayout={onPillLayout}>
             {(['friends', 'places'] as const).map((m) => (
@@ -356,6 +344,7 @@ export function MapScreenV2() {
             ))}
           </View>
         </View>
+        ) : null}
 
         {/* location chip: Precise / Approximate / Off campus / Location off */}
         {showChip ? (
@@ -427,7 +416,32 @@ export function MapScreenV2() {
           <View style={styles.grabBar} />
         </Pressable>
 
-        {/* 1 · GO GHOST — always the first control (direction §6/§7). Free, never paywalled. */}
+        {/* Unverified: the verify card takes the ghost row's place (there is nothing to hide yet). */}
+        {!verified ? (
+          <View style={styles.verifyCard}>
+            <View style={styles.ghostIcon}>
+              <Icon name="lock" size={18} color={V2.ember2} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.ghostTitle}>Verify your campus email</Text>
+              <Text style={styles.ghostSub}>
+                {canVerify
+                  ? "Then you'll see who's live, where your friends are, and check in."
+                  : "Your school can't be verified yet. Live spots open as soon as it can."}
+              </Text>
+            </View>
+            {canVerify ? (
+              <Pressable
+                onPress={() => router.push(verifyRoute)}
+                style={styles.checkInBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Verify your campus email">
+                <Text style={styles.checkInText}>Verify</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : (
+        /* 1 · GO GHOST — always the first control (direction §6/§7). Free, never paywalled. */
         <View style={styles.ghostRow}>
           <View style={[styles.ghostIcon, ghost && { backgroundColor: '#ffffff18' }]}>
             <Ionicons name={ghost ? 'eye-off' : 'eye'} size={18} color={ghost ? V2.ink : V2.ember2} />
@@ -451,6 +465,7 @@ export function MapScreenV2() {
             accessibilityLabel="Go ghost"
           />
         </View>
+        )}
 
         {sheetOpen ? (
           <ScrollView style={styles.sheetScroll} contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
@@ -513,7 +528,7 @@ export function MapScreenV2() {
 
             {/* 3 · what's live now */}
             <View style={styles.sectionRow}>
-              <Text style={styles.section}>{mode === 'friends' ? 'Friends out now' : 'Live now'}</Text>
+              <Text style={styles.section}>{mode === 'friends' ? 'Friends out now' : verified ? 'Live now' : 'Campus spots'}</Text>
               <View style={styles.hair} />
             </View>
 
@@ -535,7 +550,7 @@ export function MapScreenV2() {
               )
             ) : (
               <>
-                {!anyLive ? (
+                {verified && !anyLive ? (
                   <Text style={styles.quiet}>Campus is winding down. Check in and start the glow.</Text>
                 ) : null}
                 {(selectedPlace ? [selectedPlace, ...ranked.filter((p) => p !== selectedPlace)] : ranked).map((p) => {
@@ -558,7 +573,9 @@ export function MapScreenV2() {
                           {p.friends_here > 0 ? ` · ${p.friends_here} ${p.friends_here === 1 ? 'friend' : 'friends'}` : ''}
                         </Text>
                       </View>
-                      <Text style={[styles.rowCount, { color: p.live_count != null ? tint : V2.dim }]}>{placeLiveLabel(p)}</Text>
+                      {verified ? (
+                        <Text style={[styles.rowCount, { color: p.live_count != null ? tint : V2.dim }]}>{placeLiveLabel(p)}</Text>
+                      ) : null}
                       {verified && p.place_id !== me?.place_id ? (
                         <Pressable disabled={busy} onPress={() => checkIn(p.place_id)} style={styles.hereBtn} hitSlop={6}>
                           <Text style={styles.hereText}>I’m here</Text>
@@ -726,18 +743,5 @@ const styles = StyleSheet.create({
   locBannerText: { color: V2.ink, fontSize: 12.5, fontWeight: '600', flex: 1, lineHeight: 17 },
   locBannerBtn: { borderRadius: 999, backgroundColor: '#ff7a2f26', paddingHorizontal: 11, paddingVertical: 6 },
   locBannerBtnText: { color: V2.ember2, fontSize: 12, fontWeight: '800' },
-  gate: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 10 },
-  gateIcon: {
-    width: 60,
-    height: 60,
-    borderRadius: 18,
-    backgroundColor: '#ff7a2f1f',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 6,
-  },
-  gateTitle: { color: V2.ink, fontSize: 20, fontWeight: '900', textAlign: 'center' },
-  gateBody: { color: V2.dim, fontSize: 13.5, lineHeight: 20, textAlign: 'center' },
-  gateBtn: { marginTop: 10, backgroundColor: V2.ember, borderRadius: 14, paddingHorizontal: 22, paddingVertical: 13 },
-  gateBtnText: { color: V2.ctaInk, fontSize: 15, fontWeight: '900' },
+  verifyCard: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 10 },
 });

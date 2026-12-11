@@ -250,7 +250,7 @@ export function PlacesDeck({ active, doubleTap }: { active: boolean; doubleTap: 
     return (
       <View style={styles.empty}>
         <Text style={styles.emptyTitle}>Places light up once your campus is verified</Text>
-        <Text style={styles.emptyBody}>Verify your school email and the live campus shows up here.</Text>
+        <Text style={styles.emptyBody}>Verify your campus email and the live campus shows up here.</Text>
       </View>
     );
   }

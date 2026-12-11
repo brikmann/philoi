@@ -64,7 +64,13 @@ export function BasicsStep({
   setConsent,
 }: StepProps & { consent: { age: boolean; terms: boolean }; setConsent: (c: { age: boolean; terms: boolean }) => void }) {
   const { session, profile, refreshProfile } = useAuth();
-  const [displayName, setDisplayName] = useState(profile?.display_name ?? '');
+  // A first-sign-in profile with no provider name gets the email's local-part ("qa.timelapse") or
+  // "New friend" as a placeholder display_name (auth-context). Neither is a name: start blank.
+  const [displayName, setDisplayName] = useState(() => {
+    const name = profile?.display_name?.trim() ?? '';
+    const local = session?.user.email?.split('@')[0] ?? '';
+    return name === '' || name === 'New friend' || name.toLowerCase() === local.toLowerCase() ? '' : name;
+  });
   const [handle, setHandle] = useState(profile?.handle ?? '');
   const [lookup, setLookup] = useState<{ handle: string; taken: boolean } | null>(null);
   const [universities, setUniversities] = useState<string[]>([]);

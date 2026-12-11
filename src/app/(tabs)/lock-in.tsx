@@ -212,7 +212,7 @@ function LockInHubV1() {
             <EmberCta
               big
               label="Start a Lock-In"
-              accessibilityLabel={`Start a ${picked.label} lock-in`}
+              accessibilityLabel={`Start a lock-in: ${picked.label}`}
               leading={<NavGlyph name="flame" size={22} color="#2A0F05" />}
               onPress={start}
               style={styles.cta}
