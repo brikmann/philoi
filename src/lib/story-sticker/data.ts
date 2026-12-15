@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
 
-import { fetchUserBoardPosition } from '@/lib/api/leaderboard-social';
 import { useAuth } from '@/lib/auth/auth-context';
-import { formatDistanceKm, formatDurationClock } from '@/lib/format';
+import { fetchMyPresence, fetchPlaceLiveCounts } from '@/lib/api/presence';
 import { sessionLabel } from '@/lib/goal-types';
 import { supabase } from '@/lib/supabase';
 import type { GoalType, LockInCategory } from '@/types/database';
 
-// Everything the story sticker prints, gathered from RPCs that already exist (get_identity_badges,
-// get_user_board_position) plus the finished session itself. Each fetch fails
-// soft: a missing piece hides its line rather than blocking the share, because get_my_program and
-// lift_sets ride on migrations (0247/0249) that may not be applied where this build is pointed.
+// Everything a lock-in share sticker prints (SHARE-1 lockin / workout templates): time, what for,
+// when, and for a gym session the exercise and set counts. Nothing else is fetched on purpose —
+// rank, Board position, XP, weight lifted and health metrics beyond time / exercises / sets are
+// never on a sticker, so the old board-position and volume fetches are gone with the FIX-K card.
 
 /** The finished session the sticker is about. */
 export type StickerSession = {
@@ -20,55 +19,54 @@ export type StickerSession = {
   category?: LockInCategory | null;
   goalDetail: string | null;
   durationSeconds: number;
-  xpEarned: number;
-  /** Device-verified distance — set on synced runs only. */
+  /** Kept for callers; never printed (XP is not on a sticker). */
+  xpEarned?: number;
+  /** Kept for callers; never printed. */
   distanceM?: number | null;
-  /** Override for the streak flex; defaults to the profile's current streak. */
+  /** Kept for callers; the streak has its own template. */
   streakDays?: number;
+  /** When the session ended (ISO). Defaults to now — the done screen shares a session that just ended. */
+  endedAt?: string | null;
+  /**
+   * Look up the place the person is checked in at, for the Location toggle. Only true straight
+   * after the session (the done screen): presence is "where I am now", which is wrong for an old one.
+   */
+  lookUpPlace?: boolean;
 };
 
 export type StickerModel = {
-  handle: string | null;
-  /**
-   * Phase 9 (0293) · the patron persona you CHOSE and your program, two independent facts — the
-   * card reads them as the epic lockup "Heracles of Kinesiology". Either may be missing; `key` is
-   * null when no patron is chosen, `program` when none is set.
-   */
-  patron: { key: string | null; name: string | null; program: string | null } | null;
-  /** H:MM:SS — the hero. */
-  clock: string;
-  /** "Deep Work", "Gym", or the session's own detail. */
-  goalLabel: string;
-  /** The discipline line: "5.2 km · 5:28/km" for a run, "4,200 lb moved" for a gym session. */
-  disciplineLine: string | null;
-  xpEarned: number;
-  streakDays: number;
-  campus: { value: string; label: string; phrase: string } | null;
-  /** Gym only — one row per exercise, in the order they were done. Empty for every other session. */
-  exercises: StickerExercise[];
-};
-
-export type StickerExercise = {
-  name: string;
+  /** "1h 42m" */
+  time: string;
+  /** "Study · KP344" */
+  label: string;
+  /** "Wed 9:40pm" */
+  when: string;
+  isGym: boolean;
+  /** "Push day" / "Gym" — the workout template's accent label. */
+  workoutTitle: string;
+  exercises: number;
   sets: number;
-  /** The best set by estimated 1RM, as the roll-up stores it: "185 lb × 5", or "12 reps" bodyweight. */
-  topSet: string;
-  /** Any set of this exercise was a personal best when it was banked. */
-  isPr: boolean;
+  /** The place NAME the Location toggle may add (never shown unless the person turns it on). */
+  place: string | null;
 };
 
-/** "1:24:06" always — the sticker's hero shows hours even under an hour, so every card has the same
- *  shape and a 0:42:10 reads as a clock rather than as a score. */
-function heroClock(seconds: number): string {
+/** "1h 42m" / "42m" / "40s" — the overlay's time. */
+export function overlayDuration(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
-  if (s >= 3600) return formatDurationClock(s);
-  return `0:${formatDurationClock(s).padStart(5, '0')}`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+  if (m > 0) return `${m}m`;
+  return `${s}s`;
 }
 
-/** "5:28/km". */
-function pacePerKm(durationSeconds: number, distanceM: number): string {
-  const secPerKm = Math.round(durationSeconds / (distanceM / 1000));
-  return `${Math.floor(secPerKm / 60)}:${String(secPerKm % 60).padStart(2, '0')}/km`;
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "Wed 9:40pm" — the overlay's when. */
+export function overlayWhen(d: Date): string {
+  const h = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, '0');
+  return `${DAYS[d.getDay()]} ${h % 12 === 0 ? 12 : h % 12}:${m}${h < 12 ? 'am' : 'pm'}`;
 }
 
 const UNIVERSITY_SHORT: Record<string, string> = {
@@ -88,147 +86,72 @@ export function shortUniversityName(name: string): string {
   return words[words.length - 1] ?? name;
 }
 
-const LB_PER_KG = 2.20462;
-
 /**
- * Pounds moved in one gym session. The live gym tracker logs in lb (workout_sets.weight, per set);
- * lift_sets (0249) is canonical kg and only consulted when the tracker logged nothing. Bodyweight
- * sets have a null weight and add nothing — the sticker says "moved", and reps alone moved no load.
+ * The session's exercise and set counts from check_in_workout_sets (the per-exercise roll-up
+ * stop_lock_in_session writes). Counts only: the weights in those rows are never read here.
  */
-async function fetchGymVolumeLb(checkInId: string): Promise<number> {
-  const { data: workouts } = await supabase.from('workouts').select('id').eq('check_in_id', checkInId);
-  const ids = (workouts ?? []).map((w: { id: string }) => w.id);
-  if (ids.length > 0) {
-    const { data: sets } = await supabase.from('workout_sets').select('weight, reps').in('workout_id', ids);
-    const lb = (sets ?? []).reduce(
-      (sum: number, s: { weight: number | null; reps: number }) => sum + Number(s.weight ?? 0) * s.reps,
-      0
-    );
-    if (lb > 0) return lb;
-  }
-  const { data: lifts, error } = await supabase
-    .from('lift_sets')
-    .select('weight_kg, reps')
-    .eq('check_in_id', checkInId)
-    .is('removed_at', null);
-  if (error || !lifts) return 0;
-  const kg = lifts.reduce((sum: number, s: { weight_kg: number; reps: number }) => sum + Number(s.weight_kg) * s.reps, 0);
-  return kg * LB_PER_KG;
-}
-
-type WorkoutRow = { exercise: string; sets: number; reps: number; weight: number | null; is_pr: boolean | null };
-
-/**
- * The session's exercises — check_in_workout_sets, the per-exercise roll-up stop_lock_in_session
- * writes: set count, the best set by e1RM, and is_pr if any set was a PR (0250). Legacy
- * batch-logged rows carry no PR flag, so they simply never show one.
- */
-async function fetchWorkoutRows(checkInId: string): Promise<WorkoutRow[]> {
-  const { data, error } = await supabase
-    .from('check_in_workout_sets')
-    .select('exercise, sets, reps, weight, is_pr')
-    .eq('check_in_id', checkInId)
-    .order('position');
+async function fetchWorkoutCounts(checkInId: string): Promise<{ exercises: number; sets: number }> {
+  const { data, error } = await supabase.from('check_in_workout_sets').select('sets').eq('check_in_id', checkInId);
   if (error) throw error;
-  return (data ?? []) as WorkoutRow[];
+  const rows = (data ?? []) as { sets: number | null }[];
+  return { exercises: rows.length, sets: rows.reduce((n, r) => n + Number(r.sets ?? 0), 0) };
 }
 
-type Fetched = {
-  /** The check-in these were fetched for — a session-specific piece is ignored for any other. */
-  forCheckIn: string | null;
-  patron: StickerModel['patron'];
-  board: { board: 'My uni' | 'Global'; rank: number } | null;
-  gymVolumeLb: number;
-  workout: WorkoutRow[];
-};
+/** The NAME of the place the person is checked in at right now, or null. */
+async function fetchCurrentPlaceName(userId: string): Promise<string | null> {
+  const me = await fetchMyPresence(userId);
+  if (!me?.place_id) return null;
+  const places = await fetchPlaceLiveCounts();
+  return places.find((p) => p.place_id === me.place_id)?.name ?? null;
+}
 
-const EMPTY: Fetched = { forCheckIn: null, patron: null, board: null, gymVolumeLb: 0, workout: [] };
+type Fetched = { forCheckIn: string | null; exercises: number; sets: number; place: string | null };
+
+const EMPTY: Fetched = { forCheckIn: null, exercises: 0, sets: 0, place: null };
 
 export function useStickerModel(session: StickerSession | null): { model: StickerModel | null } {
   const { profile } = useAuth();
   const [fetched, setFetched] = useState<Fetched>(EMPTY);
+  // "Now", fixed at mount: render stays pure, and the done screen's share is about a session that
+  // ended a moment ago.
+  const [now] = useState(() => new Date());
   const userId = profile?.id ?? null;
   const checkInId = session?.checkInId ?? null;
   const isGym = session?.goalType === 'gym';
+  const lookUpPlace = session?.lookUpPlace === true;
 
   useEffect(() => {
     if (!checkInId) return;
     let cancelled = false;
     const soft = <T,>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallback);
     void Promise.all([
-      soft(
-        // get_identity_badges, not get_my_program: since 0293 the badge is the CHOSEN patron only,
-        // while get_my_program falls back to the program's old house for installed builds.
-        userId
-          ? Promise.resolve(supabase.rpc('get_identity_badges', { p_user_ids: [userId] })).then(({ data, error }) => {
-              const row = error ? null : data?.[0];
-              if (!row || (!row.patron_key && !row.program_name)) return null;
-              return { key: row.patron_key, name: row.patron_name, program: row.program_name };
-            })
-          : Promise.resolve(null),
-        null
-      ),
-      userId ? soft(fetchUserBoardPosition(userId), null) : Promise.resolve(null),
-      isGym ? soft(fetchGymVolumeLb(checkInId), 0) : Promise.resolve(0),
-      isGym ? soft(fetchWorkoutRows(checkInId), []) : Promise.resolve([]),
-    ]).then(([patron, board, gymVolumeLb, workout]) => {
+      isGym ? soft(fetchWorkoutCounts(checkInId), { exercises: 0, sets: 0 }) : Promise.resolve({ exercises: 0, sets: 0 }),
+      lookUpPlace && userId ? soft(fetchCurrentPlaceName(userId), null) : Promise.resolve(null),
+    ]).then(([counts, place]) => {
       if (cancelled) return;
-      setFetched({ forCheckIn: checkInId, patron, board, gymVolumeLb, workout });
+      setFetched({ forCheckIn: checkInId, exercises: counts.exercises, sets: counts.sets, place });
     });
     return () => {
       cancelled = true;
     };
-  }, [checkInId, userId, isGym]);
+  }, [checkInId, userId, isGym, lookUpPlace]);
 
   if (!session) return { model: null };
-
-  const unit = profile?.weight_unit === 'kg' ? 'kg' : 'lb';
-  const sameSession = fetched.forCheckIn === session.checkInId;
-  let disciplineLine: string | null = null;
-  if (session.goalType === 'run' && session.distanceM && session.distanceM > 0) {
-    disciplineLine = `${formatDistanceKm(session.distanceM)} · ${pacePerKm(session.durationSeconds, session.distanceM)}`;
-  } else if (session.goalType === 'gym' && sameSession && fetched.gymVolumeLb > 0) {
-    const amount = unit === 'kg' ? fetched.gymVolumeLb / LB_PER_KG : fetched.gymVolumeLb;
-    disciplineLine = `${Math.round(amount).toLocaleString()} ${unit} moved`;
-  }
-
-  // The tracker logs in lb; a kg profile sees its own unit, rounded to the plate it would be.
-  const exercises: StickerExercise[] =
-    session.goalType === 'gym' && sameSession
-      ? fetched.workout.map((w) => {
-          const weight = w.weight != null && w.weight > 0 ? (unit === 'kg' ? w.weight / LB_PER_KG : Number(w.weight)) : null;
-          const shown = weight == null ? null : unit === 'kg' ? Math.round(weight * 2) / 2 : Math.round(weight);
-          return {
-            name: w.exercise,
-            sets: w.sets,
-            topSet: shown == null ? `${w.reps} reps` : `${shown.toLocaleString()} ${unit} × ${w.reps}`,
-            isPr: w.is_pr === true,
-          };
-        })
-      : [];
-
-  let campus: StickerModel['campus'] = null;
-  if (fetched.board) {
-    const uni = profile?.university ? shortUniversityName(profile.university) : null;
-    const onUni = fetched.board.board === 'My uni' && uni;
-    campus = {
-      value: `#${fetched.board.rank.toLocaleString()}`,
-      label: onUni ? uni.toUpperCase() : 'GLOBAL',
-      phrase: onUni ? `#${fetched.board.rank} at ${uni}` : `#${fetched.board.rank.toLocaleString()} global`,
-    };
-  }
+  const same = fetched.forCheckIn === session.checkInId;
+  const kind = sessionLabel(session.goalType, session.category);
+  const detail = session.goalDetail?.trim() || null;
+  const ended = session.endedAt ? new Date(session.endedAt) : now;
 
   return {
     model: {
-      handle: profile?.handle ?? null,
-      patron: fetched.patron,
-      clock: heroClock(session.durationSeconds),
-      goalLabel: session.goalDetail || sessionLabel(session.goalType, session.category),
-      disciplineLine,
-      xpEarned: session.xpEarned,
-      streakDays: session.streakDays ?? profile?.current_streak ?? 0,
-      campus,
-      exercises,
+      time: overlayDuration(session.durationSeconds),
+      label: detail && detail !== kind ? `${kind} · ${detail}` : kind,
+      when: overlayWhen(Number.isNaN(ended.getTime()) ? now : ended),
+      isGym: session.goalType === 'gym',
+      workoutTitle: detail ?? kind,
+      exercises: same ? fetched.exercises : 0,
+      sets: same ? fetched.sets : 0,
+      place: same ? fetched.place : null,
     },
   };
 }

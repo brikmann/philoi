@@ -8,6 +8,7 @@ import {
   StickerCard,
   TimelapseSaveOverlay,
   TimelapseStorySticker,
+  timelapseStickerSize,
   type StickerInk,
   type TimelapseStickerData,
 } from '@/components/timelapse/timelapse-sticker';
@@ -15,6 +16,7 @@ import { Icon } from '@/components/ui/icon';
 import { Colors, Fonts } from '@/constants/theme';
 import { fetchMyPresence, fetchPlaceLiveCounts } from '@/lib/api/presence';
 import { Sentry } from '@/lib/sentry';
+import { captureSticker } from '@/lib/story-sticker/share';
 import { encodeClip } from '@/lib/timelapse/encode';
 import { CLIP_LENGTHS, formatClipDuration, type ClipLength } from '@/lib/timelapse/frames';
 import { postClip, saveClipToLibrary, shareClipToStory } from '@/lib/timelapse/share';
@@ -164,9 +166,11 @@ export function TimelapseClipScreen(props: Props) {
     setBusy('story');
     setStatus(null);
     try {
-      const stickerUri =
-        ink === 'none' ? null : await captureOverlay(stickerRef, { width: 1080, height: Math.round(1080 * 0.9) });
-      await shareClipToStory({ cleanUri: clip.uri, stickerUri, bakedUri: bake });
+      // SHARE-1: the lockin overlay as a 1080-wide transparent PNG, at its own aspect.
+      const stickerUri = ink === 'none' ? null : await captureSticker(stickerRef, timelapseStickerSize(sticker));
+      const route = await shareClipToStory({ cleanUri: clip.uri, stickerUri, bakedUri: bake });
+      // No Part B in this build: Instagram got the sticker alone; the clip comes from the camera roll.
+      if (route === 'sticker') setStatus({ text: 'Add it over your video in Instagram — Save puts the clip in your camera roll.' });
     } catch (e) {
       setStatus(failed('story', e, 'Couldn’t share the clip.', () => void onStory()));
     } finally {
@@ -217,7 +221,9 @@ export function TimelapseClipScreen(props: Props) {
       )}
       {ink !== 'none' && (
         <View style={styles.previewSticker} pointerEvents="none">
-          <StickerCard data={sticker} ink={ink} />
+          <View style={styles.previewScale}>
+            <StickerCard data={sticker} ink={ink} />
+          </View>
         </View>
       )}
 
@@ -365,6 +371,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
   blank: { backgroundColor: '#0E0A1C' },
   previewSticker: { position: 'absolute', top: '30%', left: 0, right: 0, alignItems: 'center' },
+  previewScale: { transform: [{ scale: 0.85 }] },
   top: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', zIndex: 2, elevation: 2 },
   track: { position: 'absolute', left: 16, right: 16, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.22)', overflow: 'hidden' },
   trackFill: { height: 3, borderRadius: 2, backgroundColor: '#FFFFFF' },

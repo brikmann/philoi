@@ -24,6 +24,20 @@ type PhiloiStoryShareModule = {
    * nothing back once Snapchat opens, so it resolves 'shared' or 'unavailable', never 'cancelled'.
    */
   shareImageToSnapchat?: (fileUri: string, clientId: string, caption: string | null) => Promise<'shared' | 'unavailable'>;
+  /**
+   * SHARE-1 Part B · the person's own photo or video as the Story background AND our sticker as a
+   * movable sticker, in one Instagram hand-off. Optional: builds cut before it existed lack it, and
+   * every caller feature-detects (`typeof StoryShare?.shareToInstagram === 'function'`) and falls back
+   * to the Part A flattened image / sticker-only path. Resolves false when Instagram could not take it.
+   */
+  shareToInstagram?: (options: {
+    appId: string;
+    stickerUri?: string | null;
+    backgroundUri?: string | null;
+    backgroundIsVideo?: boolean;
+    topColor?: string;
+    bottomColor?: string;
+  }) => Promise<boolean>;
 };
 
 export default requireOptionalNativeModule<PhiloiStoryShareModule>('PhiloiStoryShare');
