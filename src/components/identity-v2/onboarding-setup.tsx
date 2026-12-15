@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
+import { CampusVerification } from '@/components/campus-verification';
 import { Screen } from '@/components/ui/screen';
 import { Fonts } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
@@ -15,6 +16,7 @@ import { getErrorMessage } from '@/lib/errors';
 import { markOnboardingDone } from '@/lib/onboarding';
 import { supabase } from '@/lib/supabase';
 import { markTutorialDone } from '@/lib/tutorial';
+import { shortSchoolName } from '@/lib/universities';
 
 import { EmberCta, ONBOARDING_TOTAL_STEPS, onboardingStyles as os, StepHeading, StepIndicator } from './onboarding-kit';
 import { OnboardingRadar, type RadarBlip } from './onboarding-radar';
@@ -22,11 +24,14 @@ import { ConnectStep } from './onboarding-connect';
 import { BasicsStep, ContactsStep, InterestsStep, LocationStep, PatronStep } from './onboarding-steps';
 import { V2 } from './tokens';
 
-// v2 SETUP (agents/17): steps 2–8 of the run, the welcome being 1 — basics, patron, interests,
-// location (QA3: foreground-only opt-in, skippable), connect, contacts, finding your people.
-// Campus EMAIL VERIFICATION IS NOT A STEP HERE (QA3): it is offered after onboarding — the dismissible
-// VerifyCampusCard on Home, Settings → Campus, and the Map's own gate — so setup never waits on an
-// inbox, and nothing downstream assumes it happened during setup. Rendered by setup-handle.tsx under
+// v2 SETUP (agents/17): steps 2–9 of the run, the welcome being 1 — basics, campus email, patron,
+// interests, location (QA3: foreground-only opt-in, skippable), connect, contacts, finding your people.
+// CAMPUS EMAIL VERIFICATION IS STEP 3, right after Basics picks the school (Noah, 2026-12-15: "part of
+// onboarding, not an afterstep" — QA3 had moved it after setup, and almost nobody went back to it,
+// so the map, check-ins and campus boards sat locked). It reuses the Settings flow
+// (CampusVerification) so the two can't drift. "Skip for now" stays: a school with no known domain
+// can't be verified, and an inbox that's slow must not trap anyone in setup. Skippers still get the
+// VerifyCampusCard on Home, Settings → Campus and the Map's gate. Rendered by setup-handle.tsx under
 // UI_V2, so it sits behind exactly the same _layout gate — Stack.Protected on `needsHandle ||
 // needsConsent`. One local `step`, like v1, so Back is just state, never navigation across the gate.
 //
@@ -41,7 +46,7 @@ import { V2 } from './tokens';
 
 const CONSENT_VERSION = '2026-06-30';
 
-type Step = 2 | 3 | 4 | 5 | 6 | 7 | 8;
+type Step = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 export function OnboardingSetup() {
   const { session, refreshProfile } = useAuth();
@@ -58,11 +63,12 @@ export function OnboardingSetup() {
   }, []);
 
   const next = () => {
-    if (clubIntent && step === 2) {
+    // A club founder verifies their campus too, then club onboarding takes over.
+    if (clubIntent && step === 3) {
       void enterPhiloi();
       return;
     }
-    setStep((s) => (s < 8 ? ((s + 1) as Step) : s));
+    setStep((s) => (s < 9 ? ((s + 1) as Step) : s));
   };
   const back = () => setStep((s) => (s > 2 ? ((s - 1) as Step) : s));
 
@@ -93,7 +99,7 @@ export function OnboardingSetup() {
   return (
     <Screen padded={false} backgroundColor={V2.bg} style={os.screen}>
       <View style={styles.top}>
-        {step > 2 && step < 8 ? (
+        {step > 2 && step < 9 ? (
           <Pressable onPress={back} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn}>
             <Ionicons name="chevron-back" size={20} color={V2.dim} />
           </Pressable>
@@ -108,7 +114,7 @@ export function OnboardingSetup() {
         </Text>
       </View>
 
-      {step === 8 ? (
+      {step === 9 ? (
         <FindingStep onEnter={() => void enterPhiloi()} entering={entering} error={error} />
       ) : (
         <ScrollView
@@ -118,18 +124,74 @@ export function OnboardingSetup() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           {step === 2 && <BasicsStep onNext={next} consent={consent} setConsent={setConsent} />}
-          {step === 3 && <PatronStep onNext={next} />}
-          {step === 4 && <InterestsStep onNext={next} />}
-          {step === 5 && <LocationStep onNext={next} />}
-          {step === 6 && <ConnectStep onNext={next} />}
-          {step === 7 && <ContactsStep onNext={next} />}
+          {step === 3 && <VerifyStep onNext={next} />}
+          {step === 4 && <PatronStep onNext={next} />}
+          {step === 5 && <InterestsStep onNext={next} />}
+          {step === 6 && <LocationStep onNext={next} />}
+          {step === 7 && <ConnectStep onNext={next} />}
+          {step === 8 && <ContactsStep onNext={next} />}
         </ScrollView>
       )}
     </Screen>
   );
 }
 
-// ──────────────────────────────────── 8 · FINDING YOUR PEOPLE ───────────────────────────────────
+// ──────────────────────────────────── 3 · YOUR CAMPUS EMAIL ─────────────────────────────────────
+
+function VerifyStep({ onNext }: { onNext: () => void }) {
+  const { profile, refreshProfile } = useAuth();
+  const university = profile?.university ?? null;
+  const domain = profile?.university_domain ?? null;
+  const school = university ? shortSchoolName(university) : 'your school';
+
+  // Already verified (a returning account, or Back from a later step): nothing to do here.
+  if (profile?.university_email_verified) {
+    return (
+      <>
+        <StepHeading kicker="YOUR CAMPUS" title={`Verified at ${school}`} sub="The campus map, check-ins and your campus board are unlocked." />
+        <EmberCta label="Continue →" onPress={onNext} />
+      </>
+    );
+  }
+
+  // A school Philoi doesn't know the email domain of can't be verified yet — say so, don't block.
+  if (!university || !domain) {
+    return (
+      <>
+        <StepHeading
+          kicker="YOUR CAMPUS"
+          title="We can't verify your school yet"
+          sub="Campus features open as soon as we support your school's email. Everything else works now."
+        />
+        <EmberCta label="Continue →" onPress={onNext} />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <StepHeading
+        kicker="YOUR CAMPUS"
+        title="Verify your student email"
+        sub={`We'll send a 6-digit code to your @${domain} address. It's how Philoi knows you're really at ${school}, and it unlocks the campus map, check-ins and your campus board. Nobody else sees the address.`}
+      />
+      <CampusVerification
+        university={school}
+        domain={domain}
+        verifyCtaLabel="Verify →"
+        skipLabel="Skip for now"
+        hideIntro
+        onVerified={async () => {
+          await refreshProfile().catch(() => {});
+          onNext();
+        }}
+        onSkip={onNext}
+      />
+    </>
+  );
+}
+
+// ──────────────────────────────────── 9 · FINDING YOUR PEOPLE ───────────────────────────────────
 
 const MIN_SWEEP_MS = 3200;
 

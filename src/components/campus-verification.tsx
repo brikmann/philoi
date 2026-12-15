@@ -25,6 +25,8 @@ type CampusVerificationProps = {
   skipLabel?: string;
   /** "Verify & unlock My Uni" in onboarding (mock 76B) vs a plainer "Verify" in Settings. */
   verifyCtaLabel?: string;
+  /** The caller draws its own heading (the v2 onboarding step): drop the email stage's title + intro. */
+  hideIntro?: boolean;
 };
 
 // Email → code → done (design-mocks/75B/75C, 76B). Shared by onboarding and Settings so the two
@@ -36,6 +38,7 @@ export function CampusVerification({
   onSkip,
   skipLabel = 'Skip — verify later',
   verifyCtaLabel = 'Verify',
+  hideIntro = false,
 }: CampusVerificationProps) {
   const [stage, setStage] = useState<'email' | 'code'>('email');
   // Only the local part is typed — the domain is locked to the school (mock 75B), which is also
@@ -118,10 +121,14 @@ export function CampusVerification({
   if (stage === 'email') {
     return (
       <View style={styles.wrap}>
-        <Text style={styles.title}>Verify your campus</Text>
-        <Text style={styles.body}>
-          Enter your {university} email — we&apos;ll send a 6-digit code. Only students with a real @{domain} get in.
-        </Text>
+        {hideIntro ? null : (
+          <>
+            <Text style={styles.title}>Verify your campus</Text>
+            <Text style={styles.body}>
+              Enter your {university} email — we&apos;ll send a 6-digit code. Only students with a real @{domain} get in.
+            </Text>
+          </>
+        )}
 
         <View style={styles.schoolRow}>
           <Icon name="campus" size={18} color={Colors.amber} />
