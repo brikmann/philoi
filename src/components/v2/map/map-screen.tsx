@@ -1,105 +1,108 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-  type LayoutChangeEvent,
-} from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VenueInsightsAsk } from '@/components/faculty/venue-insights-ask';
-import { AppTopBar } from '@/components/nav/app-top-bar';
 import { Icon } from '@/components/ui/icon';
-import { PlacePicker, placeLiveLabel } from '@/components/v2/composer-blocks';
 import { useCampusVerified } from '@/hooks/use-campus-verified';
-import { PRECISE_ACCURACY_M, useDeviceLocation } from '@/hooks/use-device-location';
+import {
+  getFriendLiveLocations,
+  LiveLocationUnavailableError,
+  stopLiveLocationSharing,
+  type FriendLiveLocation,
+} from '@/lib/api/live-location';
+import {
+  fetchFriendsOnMap,
+  fetchPlaceLiveCounts,
+  PresenceUnavailableError,
+  type FriendOnMap,
+  type LivePlace,
+} from '@/lib/api/presence';
 import { useAuth } from '@/lib/auth/auth-context';
-import { centroid, metresBetween, ON_CAMPUS_M, placeAt } from '@/lib/campus-geo';
+import { centroid, metresBetween } from '@/lib/campus-geo';
 import { getErrorMessage } from '@/lib/errors';
 import { useFloatingFooterHeight } from '@/lib/floating-footer';
 import {
-  checkInAt,
-  checkInByLocation,
-  fetchFriendsOnMap,
-  fetchMyPresence,
-  fetchPlaceLiveCounts,
-  fetchPlaceRadii,
-  PresenceUnavailableError,
-  setPresenceVisibility,
-  type FriendOnMap,
-  type LivePlace,
-  type MyPresence,
-  type PresenceVisibility,
-} from '@/lib/api/presence';
+  askLocationOnce,
+  refreshLocationSharing,
+  requestLocation,
+  setGhostMode,
+  syncLocationEnginePresence,
+  useLocationEngine,
+  useLocationEngineHost,
+} from '@/lib/location/engine';
 
-import { V2, V2_CATEGORY, V2_CATEGORY_LABEL } from '../tokens';
-import { CampusMap, type MapMode } from './campus-map';
-import type { Rect } from './label-layout';
+import { V2 } from '../tokens';
+import { CampusMap } from './campus-map';
+import { groupOf, MAP_FILTER_LABEL, MAP_FILTERS, showsGroup, toggleFilter, type MapFilter } from './cluster';
 import { FriendQuickCard } from './friend-card';
+import { MapHeader } from './map-header';
+import { MapGhostIcon, MapGhostOnIcon, MapRecenterActiveIcon, MapRecenterIcon } from './map-icons';
+import { MAP_CHROME } from './map-style';
 import { PlaceSheet } from './place-sheet';
 
-// The v2 Map tab (05 places + 06 friends). Reads ONLY presence (0308): place_live_counts for the
-// places layer, friends_on_map for bubbles, the caller's own presence row for the ghost toggle.
-// Counts under 8 never render as a number ("quiet"), and the screen never reads dead: an all-quiet
-// campus still shows every venue with a soft glow and an invitation to check in.
+// THE MAP TAB, V4 (spec 21 §A–§C, mocks 2 + 3). A real Google map, full bleed under the status bar
+// and the floating bottom bar. Floating over it, top to bottom: the header (＋ · campus · bell), the
+// green "You're at {place}" chip when auto check-in has you somewhere, and the multi-select filter
+// chips. On the right, above the bottom bar: Re-centre and Ghost. No bottom sheet, no Friends/Places
+// pill, no Leave button: check-in and check-out are automatic (lib/location/engine.ts), and Ghost is
+// the instant way to disappear.
 //
-// GATED ON CAMPUS VERIFICATION (FIX-D/E, audit A): unverified, the map still draws the campus's
-// venues (place_live_counts serves unverified callers the registry with null counts and zero friends,
-// 0308), under a "Verify your campus email" card. The live-people layer stays off until verified:
-// no friends fetch, no Friends pill, no counts, no ghost/dial/check-in, and no location prompt.
+// GATED ON CAMPUS VERIFICATION (FIX-D/E): unverified, the map draws the venues (place_live_counts
+// serves the registry with null counts) under a "Verify your campus email" card; no friends, no
+// ghost, no check-in, no location prompt.
 //
-// REAL LOCATION, PRECISE-IN / VENUE-OUT (FIX-E). The device fix (useDeviceLocation) frames the map,
-// draws your own dot, and detects the venue you're standing in. Checking in from it hands the fix to
-// set_presence, which snaps it to that venue and discards it. Friends only ever see the venue.
-// Location denied (or a binary without expo-location) is not a dead end: the places list and manual
-// check-in still work, under a "turn on location" prompt.
+// Who sees what: friends sharing live location → avatars with a green dot (refreshed ~30 s while
+// this tab is open); other friends → at their checked-in venue with a time ("12m"); everyone else →
+// the venue's aggregate count only.
 
 const REFRESH_MS = 60_000;
+const LIVE_REFRESH_MS = 30_000;
+const FAB = 40;
+const FAB_RIGHT = 12;
+const FAB_GAP = 10;
+const TOAST_MS = 2400;
+/** Within this of the venues' centre, the map frames and follows my fix. */
+const ON_CAMPUS_FOLLOW_M = 3000;
 
-// FULL BLEED (QA3). The map fills the whole screen, under the status bar and behind the bottom bar.
-// Everything else FLOATS over it: the header (padded by the top safe-area inset), the sheet (sitting
-// on the bottom bar, which itself floats on this route: GlobalFooter + lib/floating-footer), and the
-// chip / pill / banners / locate button, which are inset by the header above and sheet + bar below.
-// All overlay placement is in the map area's coordinates, which are the screen's.
-/** The location chip: top-right, just under the floating header. */
-const CHIP_TOP = 8;
-const CHIP_RIGHT = 16;
-/** The Friends/Places pill: bottom-centre, 16px above the sheet. */
-const PILL_BOTTOM = 16;
-/** The locate (recentre) button: bottom-right, level with the pill. */
-const LOCATE_RIGHT = 16;
-const LOCATE_SIZE = 40;
-const PILL_FALLBACK_H = 40;
-
-/** An overlay's frame, from its own onLayout (it's absolutely positioned in the map area). */
-function useOverlayRect(): [Rect | null, (e: LayoutChangeEvent) => void] {
-  const [rect, setRect] = useState<Rect | null>(null);
-  const onLayout = useCallback((e: LayoutChangeEvent) => {
-    const { x, y, width, height } = e.nativeEvent.layout;
-    setRect((r) => (r && r.x === x && r.y === y && r.w === width && r.h === height ? r : { x, y, w: width, h: height }));
-  }, []);
-  return [rect, onLayout];
+function untilLabel(iso: string | null): string {
+  if (!iso) return 'until you stop';
+  const d = new Date(iso);
+  const h = d.getHours();
+  return `until ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}${h < 12 ? 'am' : 'pm'}`;
 }
 
 export function MapScreenV2() {
   const router = useRouter();
   const { session } = useAuth();
   const userId = session?.user.id ?? null;
-  const { verified, canVerify, verifyRoute } = useCampusVerified();
+  const { verified, canVerify, verifyRoute, university } = useCampusVerified();
+
+  useLocationEngineHost(userId, verified);
+  const engine = useLocationEngine();
+  const ghost = verified && engine.ghost;
 
   const [focused, setFocused] = useState(false);
-  const location = useDeviceLocation(focused && verified);
-  const { recheck } = location;
-  const [radii, setRadii] = useState<Map<string, number>>(() => new Map());
+  const [places, setPlaces] = useState<LivePlace[]>([]);
+  const [friends, setFriends] = useState<FriendOnMap[]>([]);
+  const [liveFriends, setLiveFriends] = useState<FriendLiveLocation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [width, setWidth] = useState(0);
+  const [headerH, setHeaderH] = useState(0);
+  const [filters, setFilters] = useState<ReadonlySet<MapFilter>>(() => new Set());
+  const [following, setFollowing] = useState(true);
+  const [recenterKey, setRecenterKey] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
   const [sheetPlace, setSheetPlace] = useState<string | null>(null);
+  const [card, setCard] = useState<{ friend: FriendOnMap; nearby: FriendOnMap[] } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const safe = useSafeAreaInsets();
+  const footerH = useFloatingFooterHeight();
+
   // /map?place=<placeId> (the Log's Places deck, "See posts"): open that venue's sheet. Adjusted during
   // render when a NEW param arrives (the tab stays mounted), so closing the sheet sticks.
   const { place: placeParam } = useLocalSearchParams<{ place?: string }>();
@@ -109,48 +112,19 @@ export function MapScreenV2() {
     if (placeParam) setSheetPlace(placeParam);
   }
 
-  const [pickedMode, setMode] = useState<MapMode>('places');
-  // Friends is the live-people layer: unverified accounts only ever see Places.
-  const mode: MapMode = verified ? pickedMode : 'places';
-  const [places, setPlaces] = useState<LivePlace[]>([]);
-  const [friends, setFriends] = useState<FriendOnMap[]>([]);
-  const [me, setMe] = useState<MyPresence>(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
-  const [box, setBox] = useState({ w: 0, h: 0 });
-  const [selected, setSelected] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [card, setCard] = useState<{ friend: FriendOnMap; nearby: FriendOnMap[] } | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(true);
-  const [chipRect, onChipLayout] = useOverlayRect();
-  const [pillRect, onPillLayout] = useOverlayRect();
-  const [bannerRect, onBannerLayout] = useOverlayRect();
-  const [hintRect, onHintLayout] = useOverlayRect();
-  const [locateRect, onLocateLayout] = useOverlayRect();
-  const safe = useSafeAreaInsets();
-  const footerH = useFloatingFooterHeight();
-  const [headerH, setHeaderH] = useState(0);
-  const [sheetH, setSheetH] = useState(0);
-  const [recenterKey, setRecenterKey] = useState(0);
-  // Floating chrome over the map's edges. Before the header has measured, the status bar alone.
-  const topInset = headerH || safe.top;
-  const bottomInset = footerH + sheetH;
-
   const load = useCallback(async () => {
     if (!userId) {
       setLoading(false);
       return;
     }
     try {
-      // Unverified: the venue registry only. Friends and your own presence are the live-people layer.
-      const [p, f, m] = verified
-        ? await Promise.all([fetchPlaceLiveCounts(), fetchFriendsOnMap(), fetchMyPresence(userId)])
-        : [await fetchPlaceLiveCounts(), [] as FriendOnMap[], null];
+      const [p, f] = verified
+        ? await Promise.all([fetchPlaceLiveCounts(), fetchFriendsOnMap()])
+        : [await fetchPlaceLiveCounts(), [] as FriendOnMap[]];
       setPlaces(p);
       setFriends(f);
-      setMe(m);
-      setUnavailable(p.length === 0 && !m);
+      setUnavailable(p.length === 0);
+      if (verified) void syncLocationEnginePresence();
     } catch {
       // keep the last good frame; a blip should not blank the map
     } finally {
@@ -158,55 +132,64 @@ export function MapScreenV2() {
     }
   }, [userId, verified]);
 
+  const loadLive = useCallback(async () => {
+    if (!userId || !verified) return;
+    try {
+      setLiveFriends(await getFriendLiveLocations());
+    } catch {
+      // keep the last positions until the next tick
+    }
+  }, [userId, verified]);
+
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
-      load();
+      void load();
+      void loadLive();
+      if (verified) void askLocationOnce();
       const t = setInterval(load, REFRESH_MS);
+      const l = setInterval(loadLive, LIVE_REFRESH_MS);
       return () => {
         clearInterval(t);
+        clearInterval(l);
         setFocused(false);
       };
-    }, [load])
+    }, [load, loadLive, verified])
   );
 
-  // The registry's radii, once: venue detection runs the same test set_presence does.
   useEffect(() => {
-    if (!verified) return;
-    let alive = true;
-    fetchPlaceRadii().then((r) => {
-      if (alive) setRadii(r);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [verified]);
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(t);
+  }, [toast]);
 
-  // Back from Settings with location switched on: pick it up without a restart.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') recheck();
-    });
-    return () => sub.remove();
-  }, [recheck]);
+  // The map frames and follows me only near campus; off campus it stays on the venues.
+  const fix = engine.fix;
+  const center = centroid(places);
+  const me =
+    fix && center && metresBetween(fix.lat, fix.lng, center.lat, center.lng) <= ON_CAMPUS_FOLLOW_M
+      ? { lat: fix.lat, lng: fix.lng }
+      : null;
+  const locOff = engine.status === 'denied' || engine.status === 'unavailable' || engine.status === 'undetermined';
 
-  const visibility: PresenceVisibility = me?.visibility ?? 'campus';
-  const ghost = visibility === 'off';
-  const myPlace = places.find((p) => p.place_id === me?.place_id) ?? null;
-  const anyLive = places.some((p) => p.level !== 'quiet');
-  const ranked = useMemo(
-    () =>
-      [...places].sort(
-        (a, b) => (b.live_count ?? 0) - (a.live_count ?? 0) || b.friends_here - a.friends_here
-      ),
-    [places]
-  );
+  // ghost hides friends both ways (the server hides me; I don't watch them while hidden)
+  const shownPlaces = useMemo(() => places.filter((p) => showsGroup(filters, groupOf(p.category))), [places, filters]);
+  const showFriends = verified && !ghost && showsGroup(filters, 'friends');
+  const shownLive = showFriends ? liveFriends : [];
+  const shownVenueFriends = showFriends ? friends : [];
 
-  async function run(fn: () => Promise<void>) {
+  const myPlaceId = verified && !ghost ? (engine.checkedIn?.id ?? null) : null;
+  const myPlaceName = myPlaceId ? (places.find((p) => p.place_id === myPlaceId)?.name ?? engine.checkedIn?.name ?? null) : null;
+  const openPlace = places.find((p) => p.place_id === sheetPlace) ?? null;
+  const sharing = verified && engine.sharing.sharing_now;
+
+  async function toggleGhost() {
     setBusy(true);
     try {
-      await fn();
-      await load();
+      const on = !ghost;
+      await setGhostMode(on);
+      setToast(on ? "You're hidden" : "You're visible again");
+      void load();
     } catch (e) {
       Alert.alert(
         e instanceof PresenceUnavailableError ? 'Not live yet' : 'Could not update',
@@ -217,214 +200,165 @@ export function MapScreenV2() {
     }
   }
 
-  const toggleGhost = (on: boolean) => run(() => setPresenceVisibility(on ? 'off' : 'campus'));
-  const setDial = (v: PresenceVisibility) => run(() => setPresenceVisibility(v));
-  const checkIn = (placeId: string | null) =>
-    run(async () => {
-      await checkInAt(placeId);
-      setPicking(false);
-    });
+  async function stopSharing() {
+    setBusy(true);
+    try {
+      await stopLiveLocationSharing();
+      await refreshLocationSharing();
+      setToast('Stopped sharing your location');
+    } catch (e) {
+      Alert.alert(
+        'Could not stop sharing',
+        e instanceof LiveLocationUnavailableError ? e.message : getErrorMessage(e, 'Try again in a moment.')
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
 
-  const selectedPlace = places.find((p) => p.place_id === selected) ?? null;
-  const openPlace = places.find((p) => p.place_id === sheetPlace) ?? null;
+  function recenter() {
+    if (!me) {
+      if (fix) setToast("You're off campus");
+      else void requestLocation();
+      return;
+    }
+    setFollowing(true);
+    setRecenterKey((k) => k + 1);
+  }
 
-  // The fix only counts as "on campus" near the registry; off campus, the map stays framed on the
-  // venues and the chip says so.
-  const fix = location.fix;
-  const center = centroid(places);
-  const onCampusFix =
-    fix && center && metresBetween(fix.lat, fix.lng, center.lat, center.lng) <= ON_CAMPUS_M ? fix : null;
-  const detected = onCampusFix ? placeAt(onCampusFix.lat, onCampusFix.lng, places, radii) : null;
-  const precise = fix?.accuracy != null && fix.accuracy <= PRECISE_ACCURACY_M;
-  const locOff =
-    location.status === 'denied' || location.status === 'unavailable' || location.status === 'undetermined';
+  function openFriend(f: FriendLiveLocation) {
+    const atVenue = friends.find((x) => x.user_id === f.user_id);
+    if (atVenue) setCard({ friend: atVenue, nearby: [atVenue] });
+    else router.push({ pathname: '/friend-profile', params: { userId: f.user_id } });
+  }
 
-  // The chip, banner and locate button are about YOUR location, which the map only asks for once verified.
-  const showChip = verified && !loading && places.length > 0;
-  const showBanner = showChip && locOff;
-  const showHint = mode === 'friends' && showChip && friends.length === 0;
-  const showLocate = showChip && onCampusFix != null;
-  const pillBottom = bottomInset + PILL_BOTTOM;
-  // banners stack above the pill, never under it
-  const aboveBottom = pillBottom + (pillRect?.h ?? PILL_FALLBACK_H) + 8;
-  const reserved = useMemo(() => {
-    // The pill and the hint are measured inside full-width, bottom-anchored rows: x/w come from their
-    // own layout, y from the map box minus the row's bottom offset.
-    const fromBottom = (r: Rect | null, bottom: number): Rect | null => (r ? { ...r, y: box.h - bottom - r.h } : null);
-    return [
-      // the floating header and the sheet + bottom bar: no label goes under either
-      topInset > 0 ? { x: 0, y: 0, w: box.w, h: topInset } : null,
-      bottomInset > 0 ? { x: 0, y: box.h - bottomInset, w: box.w, h: bottomInset } : null,
-      fromBottom(pillRect, pillBottom),
-      showChip ? chipRect : null,
-      showBanner ? bannerRect : null,
-      showHint ? fromBottom(hintRect, aboveBottom) : null,
-      showLocate ? locateRect : null,
-    ].filter((r): r is Rect => r != null);
-  }, [
-    topInset,
-    bottomInset,
-    box.w,
-    box.h,
-    pillRect,
-    pillBottom,
-    chipRect,
-    bannerRect,
-    hintRect,
-    locateRect,
-    showChip,
-    showBanner,
-    showHint,
-    showLocate,
-    aboveBottom,
-  ]);
-
-  const checkInHere = () =>
-    run(async () => {
-      if (!onCampusFix) return;
-      const snapped = await checkInByLocation(onCampusFix.lat, onCampusFix.lng);
-      if (!snapped) Alert.alert('Not at a campus spot', 'Move a little closer to a venue, or pick it from the list.');
-      setPicking(false);
-    });
+  const fabBottom = footerH + 14;
+  const bannerBottom = fabBottom;
+  const topInset = headerH || safe.top + 50;
 
   return (
-    <View style={styles.safe}>
-      <View style={styles.mapArea} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-        {loading ? (
-          <ActivityIndicator color={V2.dim} style={{ marginTop: topInset + 80 }} />
-        ) : places.length === 0 ? (
-          <View style={[styles.emptyMap, { paddingTop: topInset, paddingBottom: bottomInset }]}>
-            <Ionicons name="map" size={34} color={V2.legend} />
-            <Text style={styles.emptyTitle}>The map lights up soon</Text>
-            <Text style={styles.emptyBody}>
-              {unavailable ? 'Live campus spots are being switched on for your school.' : 'No campus spots for your school yet.'}
-            </Text>
-          </View>
-        ) : (
-          <CampusMap
-            width={box.w}
-            height={box.h}
-            places={places}
-            friends={ghost ? [] : friends}
-            mode={mode}
-            myPlaceId={me?.place_id ?? null}
-            selectedPlaceId={selected}
-            me={onCampusFix}
-            insets={{ top: topInset, bottom: bottomInset }}
-            recenterKey={recenterKey}
-            reserved={reserved}
-            onPlacePress={(p) => {
-              setSelected(p.place_id);
-              setSheetPlace(p.place_id);
-            }}
-            onFriendsPress={(_, list) => setCard({ friend: list[0], nearby: friends })}
-          />
-        )}
-        {showHint ? (
-          <View style={[styles.hint, { bottom: aboveBottom }]} pointerEvents="none">
-            <Text style={styles.hintText} onLayout={onHintLayout}>
-              {ghost ? "You're ghosted. Friends are hidden while you are." : 'No friends checked in right now.'}
-            </Text>
+    <View style={styles.root} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      {loading ? (
+        <ActivityIndicator color={V2.dim} style={{ marginTop: topInset + 80 }} />
+      ) : places.length === 0 ? (
+        <View style={[styles.emptyMap, { paddingTop: topInset, paddingBottom: footerH }]}>
+          <Ionicons name="map" size={34} color={V2.legend} />
+          <Text style={styles.emptyTitle}>The map lights up soon</Text>
+          <Text style={styles.emptyBody}>
+            {unavailable ? 'Live campus spots are being switched on for your school.' : 'No campus spots for your school yet.'}
+          </Text>
+        </View>
+      ) : (
+        <CampusMap
+          width={width}
+          places={shownPlaces}
+          venueFriends={shownVenueFriends}
+          liveFriends={shownLive}
+          me={verified ? me : null}
+          myPlaceId={myPlaceId}
+          selectedPlaceId={selected}
+          following={following}
+          recenterKey={recenterKey}
+          insets={{ top: topInset, bottom: footerH }}
+          onFollowChange={setFollowing}
+          onPlacePress={(p) => {
+            setSelected(p.place_id);
+            setSheetPlace(p.place_id);
+          }}
+          onFriendsPress={(list) => setCard({ friend: list[0], nearby: list })}
+          onLiveFriendPress={openFriend}
+        />
+      )}
+
+      {/* floating top: header, check-in chip, filters */}
+      <View
+        style={styles.top}
+        pointerEvents="box-none"
+        onLayout={(e) => setHeaderH(Math.round(e.nativeEvent.layout.height))}>
+        <MapHeader topInset={safe.top} university={university} />
+        <View style={{ height: safe.top + 50 }} pointerEvents="none" />
+        {myPlaceName ? (
+          <View style={styles.hereRow} pointerEvents="none">
+            <View style={styles.hereChip} accessibilityRole="text" accessibilityLiveRegion="polite">
+              <View style={styles.hereDot} />
+              <Text style={styles.hereText} numberOfLines={1}>{`You're at ${myPlaceName}`}</Text>
+            </View>
           </View>
         ) : null}
-        {verified ? (
-        <View style={[styles.toggleWrap, { bottom: pillBottom }]} pointerEvents="box-none">
-          <View style={styles.toggle} onLayout={onPillLayout}>
-            {(['friends', 'places'] as const).map((m) => (
-              <Pressable
-                key={m}
-                accessibilityRole="button"
-                accessibilityState={{ selected: mode === m }}
-                onPress={() => setMode(m)}
-                style={[styles.toggleItem, mode === m && styles.toggleOn]}>
-                <Text style={[styles.toggleText, mode === m && styles.toggleTextOn]}>
-                  {m === 'friends' ? `Friends${friends.length ? ` · ${friends.length}` : ''}` : 'Places'}
-                </Text>
-              </Pressable>
-            ))}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filters}
+          keyboardShouldPersistTaps="handled">
+          <FilterChip label="All" on={filters.size === 0} onPress={() => setFilters(new Set())} />
+          {MAP_FILTERS.filter((f) => f !== 'friends' || verified).map((f) => (
+            <FilterChip key={f} label={MAP_FILTER_LABEL[f]} on={filters.has(f)} onPress={() => setFilters((s) => toggleFilter(s, f))} />
+          ))}
+        </ScrollView>
+      </View>
+
+      {toast ? (
+        <View style={[styles.toastWrap, { top: topInset + 8 }]} pointerEvents="none">
+          <View style={styles.toast}>
+            <Text style={styles.toastText}>{toast}</Text>
           </View>
         </View>
-        ) : null}
+      ) : null}
 
-        {/* location chip: Precise / Approximate / Off campus / Location off */}
-        {showChip ? (
+      {/* right-side buttons, above the floating bottom bar */}
+      {verified && places.length > 0 ? (
+        <>
           <Pressable
-            onLayout={onChipLayout}
-            onPress={locOff ? location.request : undefined}
-            disabled={!locOff || location.status === 'unavailable'}
-            style={[styles.locChip, { top: topInset + CHIP_TOP }]}
-            accessibilityRole={locOff ? 'button' : 'text'}
-            accessibilityLabel={locOff ? 'Turn on location' : undefined}>
-            <View
-              style={[
-                styles.locDot,
-                { backgroundColor: locOff ? V2.dim : fix && !onCampusFix ? V2.legend : precise ? '#4ade80' : V2.ember2 },
-              ]}
-            />
-            <Text style={styles.locText}>
-              {locOff
-                ? 'Location off'
-                : !fix
-                  ? 'Locating…'
-                  : !onCampusFix
-                    ? 'Off campus'
-                    : precise
-                      ? 'Precise'
-                      : 'Approximate'}
-            </Text>
+            onPress={recenter}
+            style={[styles.fab, { bottom: fabBottom + FAB + FAB_GAP }]}
+            accessibilityRole="button"
+            accessibilityLabel={following && me ? 'Following you' : 'Re-centre on me'}
+            hitSlop={6}>
+            {following && me ? <MapRecenterActiveIcon size={20} /> : <MapRecenterIcon size={20} color={MAP_CHROME.ink} />}
           </Pressable>
-        ) : null}
+          <Pressable
+            onPress={toggleGhost}
+            disabled={busy}
+            style={[styles.fab, { bottom: fabBottom }]}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: ghost, busy }}
+            accessibilityLabel="Ghost mode"
+            hitSlop={6}>
+            {ghost ? <MapGhostOnIcon size={21} /> : <MapGhostIcon size={21} color={MAP_CHROME.ink} />}
+          </Pressable>
+        </>
+      ) : null}
 
-        {/* denied: never a dead screen; the list and manual check-in below still work */}
-        {showBanner ? (
-          <View style={[styles.locBanner, { bottom: aboveBottom }]} onLayout={onBannerLayout}>
-            <Ionicons name="navigate" size={15} color={V2.ember2} />
-            <Text style={styles.locBannerText}>Turn on location to see yourself and who&apos;s nearby.</Text>
-            {location.status !== 'unavailable' ? (
-              <Pressable onPress={location.request} style={styles.locBannerBtn} accessibilityRole="button" hitSlop={6}>
-                <Text style={styles.locBannerBtnText}>{location.canAskAgain ? 'Turn on' : 'Settings'}</Text>
+      {/* bottom-left stack: sharing banner / location off / verify */}
+      <View style={[styles.bannerStack, { bottom: bannerBottom }]} pointerEvents="box-none">
+        {sharing ? (
+          <View style={styles.banner}>
+            <View style={styles.liveDot} />
+            <Text style={styles.bannerText} numberOfLines={2}>
+              {ghost ? 'Live location paused while hidden' : `Sharing live location ${untilLabel(engine.sharing.expires_at)}`}
+            </Text>
+            <Pressable onPress={stopSharing} disabled={busy} style={styles.bannerBtn} accessibilityRole="button" hitSlop={6}>
+              <Text style={styles.bannerBtnText}>Stop</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {verified && locOff && places.length > 0 ? (
+          <View style={styles.banner}>
+            <Ionicons name="navigate" size={15} color={MAP_CHROME.ink} />
+            <Text style={styles.bannerText}>Turn on location to check in automatically.</Text>
+            {engine.status !== 'unavailable' ? (
+              <Pressable onPress={() => void requestLocation()} style={styles.bannerBtn} accessibilityRole="button" hitSlop={6}>
+                <Text style={styles.bannerBtnText}>{engine.canAskAgain ? 'Turn on' : 'Settings'}</Text>
               </Pressable>
             ) : null}
           </View>
         ) : null}
-
-        {/* locate: back to your dot after a pinch/pan (the first fix centres on its own) */}
-        {showLocate ? (
-          <Pressable
-            onLayout={onLocateLayout}
-            onPress={() => setRecenterKey((n) => n + 1)}
-            style={[styles.locate, { bottom: pillBottom }]}
-            accessibilityRole="button"
-            accessibilityLabel="Centre on my location"
-            hitSlop={6}>
-            <Ionicons name="locate" size={19} color={V2.ink} />
-          </Pressable>
-        ) : null}
-      </View>
-
-      {/* the floating header: over the map, under the status bar's inset */}
-      <View
-        style={[styles.header, { paddingTop: safe.top }]}
-        onLayout={(e) => setHeaderH(Math.round(e.nativeEvent.layout.height))}>
-        <AppTopBar title="Map" />
-      </View>
-
-      <View
-        style={[styles.sheet, { bottom: footerH }]}
-        onLayout={(e) => setSheetH(Math.round(e.nativeEvent.layout.height))}>
-        <Pressable onPress={() => setSheetOpen((o) => !o)} style={styles.grabber} accessibilityLabel="Toggle sheet">
-          <View style={styles.grabBar} />
-        </Pressable>
-
-        {/* Unverified: the verify card takes the ghost row's place (there is nothing to hide yet). */}
-        {!verified ? (
-          <View style={styles.verifyCard}>
-            <View style={styles.ghostIcon}>
-              <Icon name="lock" size={18} color={V2.ember2} />
-            </View>
+        {!verified && !loading ? (
+          <View style={styles.banner}>
+            <Icon name="lock" size={16} color={MAP_CHROME.ink} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.ghostTitle}>Verify your campus email</Text>
-              <Text style={styles.ghostSub}>
+              <Text style={styles.bannerTitle}>Verify your campus email</Text>
+              <Text style={styles.bannerSub}>
                 {canVerify
                   ? "Then you'll see who's live, where your friends are, and check in."
                   : "Your school can't be verified yet. Live spots open as soon as it can."}
@@ -433,160 +367,13 @@ export function MapScreenV2() {
             {canVerify ? (
               <Pressable
                 onPress={() => router.push(verifyRoute)}
-                style={styles.checkInBtn}
+                style={styles.bannerBtn}
                 accessibilityRole="button"
                 accessibilityLabel="Verify your campus email">
-                <Text style={styles.checkInText}>Verify</Text>
+                <Text style={styles.bannerBtnText}>Verify</Text>
               </Pressable>
             ) : null}
           </View>
-        ) : (
-        /* 1 · GO GHOST — always the first control (direction §6/§7). Free, never paywalled. */
-        <View style={styles.ghostRow}>
-          <View style={[styles.ghostIcon, ghost && { backgroundColor: '#ffffff18' }]}>
-            <Ionicons name={ghost ? 'eye-off' : 'eye'} size={18} color={ghost ? V2.ink : V2.ember2} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.ghostTitle}>Go ghost</Text>
-            <Text style={styles.ghostSub}>
-              {ghost
-                ? 'Nobody sees you and you aren’t counted.'
-                : visibility === 'friends'
-                  ? 'Friends see your spot. Not counted on campus.'
-                  : 'Friends see your spot. You count toward live numbers.'}
-            </Text>
-          </View>
-          <Switch
-            value={ghost}
-            disabled={busy || !verified}
-            onValueChange={toggleGhost}
-            trackColor={{ true: V2.legend, false: V2.line }}
-            thumbColor={V2.ink}
-            accessibilityLabel="Go ghost"
-          />
-        </View>
-        )}
-
-        {sheetOpen ? (
-          <ScrollView style={styles.sheetScroll} contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
-            {!ghost && verified ? (
-              <View style={styles.dial}>
-                {(['friends', 'campus'] as const).map((v) => (
-                  <Pressable
-                    key={v}
-                    disabled={busy}
-                    onPress={() => setDial(v)}
-                    style={[styles.dialItem, visibility === v && styles.dialOn]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: visibility === v }}>
-                    <Text style={[styles.dialText, visibility === v && { color: V2.ink }]}>
-                      {v === 'friends' ? 'Friends only' : 'Friends + campus count'}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-
-            {/* 2 · your spot */}
-            {verified && places.length > 0 ? (
-              <View style={styles.meCard}>
-                {myPlace && !picking ? (
-                  <>
-                    <View style={[styles.catDot, { backgroundColor: V2_CATEGORY[myPlace.category] }]} />
-                    <Text style={styles.meText} numberOfLines={1}>
-                      You’re at <Text style={{ color: V2.ink, fontWeight: '800' }}>{myPlace.name}</Text>
-                    </Text>
-                    <Pressable disabled={busy} onPress={() => setPicking(true)} style={styles.smallBtn}>
-                      <Text style={styles.smallBtnText}>Move</Text>
-                    </Pressable>
-                    <Pressable disabled={busy} onPress={() => checkIn(null)} style={styles.smallBtn}>
-                      <Text style={styles.smallBtnText}>Leave</Text>
-                    </Pressable>
-                  </>
-                ) : !picking && detected && !ghost ? (
-                  <>
-                    <View style={[styles.catDot, { backgroundColor: V2_CATEGORY[detected.category] }]} />
-                    <Text style={styles.meText} numberOfLines={2}>
-                      Looks like you&apos;re at <Text style={{ color: V2.ink, fontWeight: '800' }}>{detected.name}</Text>
-                    </Text>
-                    <Pressable disabled={busy} onPress={checkInHere} style={styles.checkInBtn} accessibilityRole="button">
-                      <Text style={styles.checkInText}>Check in</Text>
-                    </Pressable>
-                    <Pressable disabled={busy} onPress={() => setPicking(true)} style={styles.smallBtn} accessibilityRole="button">
-                      <Text style={styles.smallBtnText}>Other</Text>
-                    </Pressable>
-                  </>
-                ) : picking || !myPlace ? (
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.meText}>{picking ? 'Where are you?' : 'Check in where you are'}</Text>
-                    <PlacePicker value={me?.place_id ?? null} places={places} onChange={(id) => id && checkIn(id)} />
-                    <Text style={styles.fine}>Venue only, never your exact location. Expires after 30 min idle.</Text>
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-
-            {/* 3 · what's live now */}
-            <View style={styles.sectionRow}>
-              <Text style={styles.section}>{mode === 'friends' ? 'Friends out now' : verified ? 'Live now' : 'Campus spots'}</Text>
-              <View style={styles.hair} />
-            </View>
-
-            {mode === 'friends' ? (
-              friends.length === 0 ? (
-                <Text style={styles.quiet}>Nobody’s checked in yet. Be the first and your friends will see you here.</Text>
-              ) : (
-                friends.map((f) => (
-                  <Pressable key={f.user_id} style={styles.row} onPress={() => setCard({ friend: f, nearby: friends })}>
-                    <View style={[styles.catDot, { backgroundColor: V2_CATEGORY[f.category] }]} />
-                    <Text style={styles.rowName} numberOfLines={1}>
-                      {f.display_name}
-                    </Text>
-                    <Text style={styles.rowMeta} numberOfLines={1}>
-                      {f.place_name}
-                    </Text>
-                  </Pressable>
-                ))
-              )
-            ) : (
-              <>
-                {verified && !anyLive ? (
-                  <Text style={styles.quiet}>Campus is winding down. Check in and start the glow.</Text>
-                ) : null}
-                {(selectedPlace ? [selectedPlace, ...ranked.filter((p) => p !== selectedPlace)] : ranked).map((p) => {
-                  const tint = V2_CATEGORY[p.category];
-                  return (
-                    <Pressable
-                      key={p.place_id}
-                      style={[styles.row, p.place_id === selected && { backgroundColor: `${tint}14` }]}
-                      onPress={() => {
-                        setSelected(p.place_id);
-                        setSheetPlace(p.place_id);
-                      }}>
-                      <View style={[styles.catDot, { backgroundColor: tint }, p.level === 'quiet' && { opacity: 0.45 }]} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.rowName} numberOfLines={1}>
-                          {p.name}
-                        </Text>
-                        <Text style={styles.rowSub}>
-                          {V2_CATEGORY_LABEL[p.category]}
-                          {p.friends_here > 0 ? ` · ${p.friends_here} ${p.friends_here === 1 ? 'friend' : 'friends'}` : ''}
-                        </Text>
-                      </View>
-                      {verified ? (
-                        <Text style={[styles.rowCount, { color: p.live_count != null ? tint : V2.dim }]}>{placeLiveLabel(p)}</Text>
-                      ) : null}
-                      {verified && p.place_id !== me?.place_id ? (
-                        <Pressable disabled={busy} onPress={() => checkIn(p.place_id)} style={styles.hereBtn} hitSlop={6}>
-                          <Text style={styles.hereText}>I’m here</Text>
-                        </Pressable>
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
-              </>
-            )}
-          </ScrollView>
         ) : null}
       </View>
 
@@ -594,7 +381,11 @@ export function MapScreenV2() {
         place={openPlace}
         friends={ghost ? [] : friends}
         verified={verified}
-        onClose={() => setSheetPlace(null)}
+        here={openPlace != null && openPlace.place_id === myPlaceId}
+        onClose={() => {
+          setSheetPlace(null);
+          setSelected(null);
+        }}
         onFriendPress={(f, here) => {
           setSheetPlace(null);
           setCard({ friend: f, nearby: here });
@@ -603,7 +394,7 @@ export function MapScreenV2() {
 
       {/* CORE-1 §C mock 13: the once-only venue-insights ask, right after location is allowed. Dark
           (renders nothing) while VENUE_INSIGHTS_ENABLED is false. */}
-      <VenueInsightsAsk userId={userId} locationGranted={focused && location.status === 'granted'} />
+      <VenueInsightsAsk userId={userId} locationGranted={focused && engine.status === 'granted'} />
 
       <FriendQuickCard
         friend={card?.friend ?? null}
@@ -615,133 +406,97 @@ export function MapScreenV2() {
   );
 }
 
+function FilterChip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={[styles.chip, on && styles.chipOn]}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      hitSlop={4}>
+      <Text style={[styles.chipText, on && styles.chipTextOn]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: V2.bg },
-  toggleWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 5 },
-  header: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: 'rgba(11,7,24,0.72)' },
-  locate: {
-    position: 'absolute',
-    right: LOCATE_RIGHT,
-    zIndex: 6,
-    width: LOCATE_SIZE,
-    height: LOCATE_SIZE,
-    borderRadius: LOCATE_SIZE / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(14,10,28,0.85)',
-    borderWidth: 1,
-    borderColor: V2.line,
-  },
-  toggle: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(14,10,28,0.85)',
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: V2.line,
-    padding: 3,
-  },
-  toggleItem: { paddingHorizontal: 18, paddingVertical: 7, borderRadius: 999 },
-  toggleOn: { backgroundColor: V2.ember },
-  toggleText: { color: V2.dim, fontSize: 13, fontWeight: '700' },
-  toggleTextOn: { color: V2.ctaInk },
-  mapArea: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' },
-  emptyMap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 32 },
+  root: { flex: 1, backgroundColor: '#f6f1e4' },
+  top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, paddingBottom: 6 },
+  emptyMap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 32, backgroundColor: V2.bg },
   emptyTitle: { color: V2.ink, fontSize: 16, fontWeight: '800', textAlign: 'center' },
   emptyBody: { color: V2.dim, fontSize: 13, textAlign: 'center', lineHeight: 19 },
-  hint: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-  hintText: {
-    color: V2.dim,
-    fontSize: 12,
-    backgroundColor: 'rgba(14,10,28,0.85)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    backgroundColor: '#140e26',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderTopWidth: 1,
-    borderColor: V2.line,
-    paddingHorizontal: 16,
-    maxHeight: '52%',
-  },
-  grabber: { alignItems: 'center', paddingVertical: 8 },
-  grabBar: { width: 38, height: 4, borderRadius: 2, backgroundColor: V2.line },
-  ghostRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 10 },
-  ghostIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: '#ff7a2f1f', alignItems: 'center', justifyContent: 'center' },
-  ghostTitle: { color: V2.ink, fontSize: 15, fontWeight: '800' },
-  ghostSub: { color: V2.dim, fontSize: 12, marginTop: 1 },
-  sheetScroll: { flexGrow: 0 },
-  dial: { flexDirection: 'row', gap: 6, marginBottom: 10 },
-  dialItem: { flex: 1, borderRadius: 10, borderWidth: 1, borderColor: V2.line, paddingVertical: 8, alignItems: 'center' },
-  dialOn: { borderColor: V2.legend, backgroundColor: '#b98bff1c' },
-  dialText: { color: V2.dim, fontSize: 12, fontWeight: '700' },
-  meCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: V2.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: V2.line,
-    padding: 12,
-  },
-  meText: { color: V2.dim, fontSize: 13, flex: 1 },
-  fine: { color: V2.dim, fontSize: 11, marginTop: 4, opacity: 0.8 },
-  smallBtn: { borderRadius: 999, borderWidth: 1, borderColor: V2.line, paddingHorizontal: 10, paddingVertical: 5 },
-  smallBtnText: { color: V2.ink, fontSize: 12, fontWeight: '700' },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16, marginBottom: 6 },
-  section: { color: V2.dim, fontSize: 10.5, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase' },
-  hair: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: V2.line },
-  quiet: { color: V2.dim, fontSize: 13, marginVertical: 6, lineHeight: 18 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 6, borderRadius: 12 },
-  catDot: { width: 10, height: 10, borderRadius: 5 },
-  rowName: { color: V2.ink, fontSize: 14, fontWeight: '700', flexShrink: 1 },
-  rowSub: { color: V2.dim, fontSize: 11.5, marginTop: 1 },
-  rowMeta: { color: V2.dim, fontSize: 12.5, marginLeft: 'auto' },
-  rowCount: { fontSize: 12.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  hereBtn: { borderRadius: 999, backgroundColor: '#ff7a2f22', paddingHorizontal: 10, paddingVertical: 5 },
-  hereText: { color: V2.ember2, fontSize: 11.5, fontWeight: '800' },
-  checkInBtn: { borderRadius: 999, backgroundColor: V2.ember, paddingHorizontal: 12, paddingVertical: 6 },
-  checkInText: { color: V2.ctaInk, fontSize: 12, fontWeight: '900' },
-  locChip: {
-    position: 'absolute',
-    right: CHIP_RIGHT,
-    zIndex: 6,
+  hereRow: { alignItems: 'center', marginBottom: 8 },
+  hereChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(14,10,28,0.85)',
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: V2.line,
-    paddingHorizontal: 10,
+    maxWidth: '86%',
+    backgroundColor: '#2fc074',
+    borderRadius: 14,
+    paddingHorizontal: 11,
     paddingVertical: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
-  locDot: { width: 7, height: 7, borderRadius: 4 },
-  locText: { color: V2.ink, fontSize: 11.5, fontWeight: '800' },
-  locBanner: {
+  hereDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#03140b' },
+  hereText: { color: '#03140b', fontSize: 12.5, fontWeight: '800', flexShrink: 1 },
+  filters: { paddingHorizontal: 10, gap: 6 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 14,
+    backgroundColor: MAP_CHROME.bg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: MAP_CHROME.border,
+  },
+  chipOn: { backgroundColor: MAP_CHROME.chipOn, borderColor: MAP_CHROME.chipOn },
+  chipText: { color: MAP_CHROME.ink, fontSize: 12, fontWeight: '700' },
+  chipTextOn: { color: MAP_CHROME.chipOnInk },
+  toastWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 12 },
+  toast: { backgroundColor: 'rgba(26,20,38,0.92)', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  toastText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
+  fab: {
     position: 'absolute',
-    left: 12,
-    right: 12,
-    zIndex: 6,
+    right: FAB_RIGHT,
+    width: FAB,
+    height: FAB,
+    borderRadius: FAB / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: MAP_CHROME.bg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: MAP_CHROME.border,
+    zIndex: 9,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  bannerStack: { position: 'absolute', left: 12, right: FAB_RIGHT + FAB + 10, gap: 8, zIndex: 9 },
+  banner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(26,18,48,0.94)',
+    backgroundColor: MAP_CHROME.bg,
     borderRadius: 14,
-    borderWidth: 1,
-    borderColor: V2.line,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: MAP_CHROME.border,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 9,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
-  locBannerText: { color: V2.ink, fontSize: 12.5, fontWeight: '600', flex: 1, lineHeight: 17 },
-  locBannerBtn: { borderRadius: 999, backgroundColor: '#ff7a2f26', paddingHorizontal: 11, paddingVertical: 6 },
-  locBannerBtnText: { color: V2.ember2, fontSize: 12, fontWeight: '800' },
-  verifyCard: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 10 },
+  liveDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#35d07f' },
+  bannerText: { color: MAP_CHROME.ink, fontSize: 12.5, fontWeight: '700', flex: 1, lineHeight: 17 },
+  bannerTitle: { color: MAP_CHROME.ink, fontSize: 13, fontWeight: '800' },
+  bannerSub: { color: MAP_CHROME.dim, fontSize: 11.5, marginTop: 1, lineHeight: 15 },
+  bannerBtn: { borderRadius: 999, backgroundColor: '#ff7a3d', paddingHorizontal: 11, paddingVertical: 6 },
+  bannerBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
 });

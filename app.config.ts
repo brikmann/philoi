@@ -96,25 +96,20 @@ const config: ExpoConfig = {
       // the share sheet even with Instagram installed. `snapchat` is the same rule for Snap's
       // Creative Kit Lite hand-off (snapchat://creativekit/preview/1).
       LSApplicationQueriesSchemes: ['instagram-stories', 'snapchat'],
-      // The v2 Map (FIX-E). Foreground "when in use" ONLY — no Always, no background location mode.
-      // The device fix is sent to set_presence, which snaps it to a campus venue and discards it;
-      // nothing ever stores or shows raw coordinates. Declared here rather than through
-      // expo-location's config plugin so this file stays the one place review-visible strings live.
+      // The Map (spec 21 §B/§C). Foreground "when in use" ONLY — no Always, no background location
+      // mode (Phase 2 background geofencing is behind BACKGROUND_CHECKIN_ENABLED = false in
+      // src/lib/location/background-checkin.ts and adds nothing here). The fix checks you in to a
+      // venue automatically, and is shared as a live position only with friends you choose.
+      // Declared here rather than through expo-location's config plugin so this file stays the one
+      // place review-visible strings live.
       NSLocationWhenInUseUsageDescription:
-        "Philoi shows who's live on campus near you and places you at the right spot. Your exact location is never shown to others - only the venue.",
+        'Philoi checks you in to campus spots you visit and lets you share your live location with friends you choose. Everyone else only sees how busy a spot is.',
     },
-    // Google Maps client keys (restricted per platform in Google Cloud: iOS by bundle ID, Android by
-    // package + SHA-1). EAS cloud builds don't read .env, so these come from `eas env`. Unset, the
-    // field is omitted rather than written empty. The server key (geocode) is a Supabase secret,
-    // never here. Nothing renders Google tiles yet (the v2 Map is SVG); this readies react-native-maps.
-    ...(process.env.GOOGLE_MAPS_IOS_KEY ? { config: { googleMapsApiKey: process.env.GOOGLE_MAPS_IOS_KEY } } : {}),
+    // Google Maps client keys: see the react-native-maps plugin entry in `plugins` below.
   },
   android: {
     package: 'com.philoi.app',
     googleServicesFile: './google-services.json',
-    ...(process.env.GOOGLE_MAPS_ANDROID_KEY
-      ? { config: { googleMaps: { apiKey: process.env.GOOGLE_MAPS_ANDROID_KEY } } }
-      : {}),
     adaptiveIcon: {
       backgroundColor: '#3A2E5C',
       foregroundImage: './assets/images/android-icon-foreground.png',
@@ -188,9 +183,9 @@ const config: ExpoConfig = {
       //
       // Still deliberately NOT here: FOREGROUND_SERVICE_SPECIAL_USE and WAKE_LOCK.
       //
-      // The v2 Map (FIX-E): foreground location to snap you to a campus venue. Fine + coarse so
-      // Android 12+ can offer "approximate" and the map still works on it. Never
-      // ACCESS_BACKGROUND_LOCATION.
+      // The Map (FIX-E, spec 21 §B): foreground location for auto check-in and live sharing. Fine +
+      // coarse so Android 12+ can offer "approximate" and the map still works on it. Never
+      // ACCESS_BACKGROUND_LOCATION (Phase 2 needs Play's separate background-location review).
       'android.permission.ACCESS_FINE_LOCATION',
       'android.permission.ACCESS_COARSE_LOCATION',
     ],
@@ -201,6 +196,20 @@ const config: ExpoConfig = {
   },
   plugins: [
     'expo-router',
+    // The real Map (spec 21 §A): react-native-maps on Google tiles on BOTH platforms
+    // (PROVIDER_GOOGLE, src/components/v2/map/map-style.ts). Client keys are restricted per
+    // platform in Google Cloud (iOS by bundle ID, Android by package + SHA-1); EAS cloud builds
+    // don't read .env, so they come from `eas env`. The iOS key also switches the plugin's Google
+    // Maps pods on: without it an iOS build has no Google renderer. Unset → the option is omitted.
+    // These replace the old ios.config.googleMapsApiKey / android.config.googleMaps fields so the
+    // key (and on iOS the pods) are written once. The server key (geocode) is a Supabase secret.
+    [
+      'react-native-maps',
+      {
+        ...(process.env.GOOGLE_MAPS_IOS_KEY ? { iosGoogleMapsApiKey: process.env.GOOGLE_MAPS_IOS_KEY } : {}),
+        ...(process.env.GOOGLE_MAPS_ANDROID_KEY ? { androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_ANDROID_KEY } : {}),
+      },
+    ],
     'expo-secure-store',
     'expo-image',
     'expo-status-bar',

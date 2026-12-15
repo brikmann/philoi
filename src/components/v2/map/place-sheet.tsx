@@ -63,6 +63,7 @@ export function PlaceSheet({
   place,
   friends,
   verified,
+  here: imHere = false,
   onClose,
   onFriendPress,
 }: {
@@ -70,6 +71,8 @@ export function PlaceSheet({
   /** friends_on_map, all venues — filtered to this one here. */
   friends: FriendOnMap[];
   verified: boolean;
+  /** Auto check-in has me at this venue: "● you're here" (mock 3). */
+  here?: boolean;
   onClose: () => void;
   onFriendPress: (f: FriendOnMap, here: FriendOnMap[]) => void;
 }) {
@@ -137,6 +140,12 @@ export function PlaceSheet({
           <View style={styles.catRow}>
             <View style={[styles.catDot, { backgroundColor: tint }]} />
             <Text style={[styles.catText, { color: tint }]}>{V2_CATEGORY_LABEL[place.category]}</Text>
+            {imHere ? (
+              <View style={styles.hereTag}>
+                <View style={styles.hereDot} />
+                <Text style={styles.hereText}>you&apos;re here</Text>
+              </View>
+            ) : null}
           </View>
           <Text style={styles.name} numberOfLines={2}>
             {place.name}
@@ -290,6 +299,9 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 16 },
   catRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   catDot: { width: 8, height: 8, borderRadius: 4 },
+  hereTag: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 6 },
+  hereDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#35d07f' },
+  hereText: { color: '#35d07f', fontSize: 11, fontWeight: '800' },
   catText: { fontSize: 11, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase' },
   name: { color: V2.ink, fontSize: 24, fontWeight: '900', marginTop: 4, letterSpacing: -0.3 },
   countRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 6 },

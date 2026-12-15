@@ -571,6 +571,8 @@ export function SettingsV2() {
             <Divider />
             <NavRow icon="school" label="Campus" value={campusValue} onPress={() => router.push('/campus')} />
             <Divider />
+            <NavRow icon="navigate" label="Location sharing" sub="Live location with friends you choose" onPress={() => router.push('/settings/location-sharing' as Href)} />
+            <Divider />
             <NavRow icon="ban" label="Blocked users" onPress={() => router.push('/blocked-users')} />
           </Group>
 
