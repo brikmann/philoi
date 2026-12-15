@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router';
 
 import { UI_V2 } from '@/constants/feature-flags';
+import { AutoCheckInHost } from '@/lib/location/auto-checkin-host';
 
 // THE BOTTOM BAR (mock 331, connection-first): Home · Discover · 🔥 Lock In (raised center) · Chat · You.
 // Connection is the chrome; ranking is something you choose to walk into, never implied by the bar.
@@ -28,6 +29,9 @@ import { UI_V2 } from '@/constants/feature-flags';
 
 export default function TabsLayout() {
   return (
+    <>
+      {/* Spec 21 B: foreground auto check-in + live-location posting on every screen (ref-counted with the Map). */}
+      {UI_V2 ? <AutoCheckInHost /> : null}
     <Tabs
       tabBar={() => null}
       screenOptions={{
@@ -52,5 +56,6 @@ export default function TabsLayout() {
       {/* The Map is a real tab under UI_V2 (v4 shell). With the flag off the v1 bar never draws it. */}
       <Tabs.Screen name="map" options={UI_V2 ? { title: 'Map' } : { title: 'Map', href: null }} />
     </Tabs>
+    </>
   );
 }
