@@ -1081,7 +1081,7 @@ const RANK_SET_V1: CatalogItem[] = [
     lore: 'Nine hundred hours. It has stopped needing fuel; it burns on what you have become.',
     art: { kind: 'flame', from: '#8E6BC8', to: '#EAE2FA' } }),
   item({ id: 'flame-rank-primordial', name: 'The First Fire', type: 'FLAME', rarity: 'mythic', acquisition: 'earned', archetype: 'forge',
-    howToGet: 'Reach Primordial.',
+    howToGet: 'An early-climber original. No longer earnable.',
     lore: 'Before the forge, before the hearth, there was this. Now there is you.',
     art: { kind: 'flame', from: '#B0431E', to: '#F2A33C' } }),
 ];
