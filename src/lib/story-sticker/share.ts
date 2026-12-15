@@ -198,3 +198,36 @@ export async function sendStory(
   await shareStickerSystem(uri, dialogTitle);
   return true;
 }
+
+// ── SHARE-1 PART B · sticker over the person's own photo / video ──────────────────────────────────
+//
+// The one call site for the native `shareToInstagram({ stickerUri, backgroundUri, backgroundIsVideo })`.
+// Strictly feature-detected: a build cut before Part B has no such function, `canShareComposedToInstagram`
+// says false, and the composer takes the Part A path (flattened photo / sticker only).
+
+/** True when this build can hand Instagram a background AND a movable sticker in one go. */
+export function canShareComposedToInstagram(): boolean {
+  return canShareToInstagramStories() && typeof StoryShare?.shareToInstagram === 'function';
+}
+
+/** Resolves false when Part B is missing or Instagram refused, so the caller falls back. */
+export async function shareComposedToInstagram(input: {
+  stickerUri: string | null;
+  backgroundUri: string | null;
+  backgroundIsVideo: boolean;
+}): Promise<boolean> {
+  if (!FACEBOOK_APP_ID || typeof StoryShare?.shareToInstagram !== 'function') return false;
+  try {
+    return await StoryShare.shareToInstagram({
+      appId: FACEBOOK_APP_ID,
+      stickerUri: input.stickerUri,
+      backgroundUri: input.backgroundUri,
+      backgroundIsVideo: input.backgroundIsVideo,
+      topColor: STORY_TOP,
+      bottomColor: STORY_BOTTOM,
+    });
+  } catch (e) {
+    console.warn('[story-sticker] composed Instagram hand-off failed:', e);
+    return false;
+  }
+}

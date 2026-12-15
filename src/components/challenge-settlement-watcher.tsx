@@ -1,24 +1,21 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Modal, StyleSheet, View } from 'react-native';
+import { AppState, Modal, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { ChallengeRewardScreen } from '@/components/economy/challenge-reward-screen';
-import { ChallengeWinShareCard } from '@/components/economy/challenge-win-share-card';
-import { prefetchAvatars } from '@/components/economy/king-statue';
 import { useRevealFloor } from '@/components/economy/reward-reveal';
+import { ShareComposer } from '@/components/share-overlay/composer';
 import { ScreenBackground } from '@/components/ui/screen-background';
 import { challengeRewardResult } from '@/hooks/use-challenge-reward';
 import { useOpponentAvatar } from '@/hooks/use-duel-avatars';
-import { useShareRank } from '@/hooks/use-share-rank';
 import { track } from '@/lib/analytics';
 import { fetchUnseenChallengeRewards, markChallengeRewardSeen } from '@/lib/api/social-challenges';
 import { useAuth } from '@/lib/auth/auth-context';
 import { challengeTitle, metricLabel } from '@/lib/challenge-metric';
 import { challengeRevealKind } from '@/lib/challenge-outcome';
 import { requestInventoryRefresh } from '@/lib/economy/wallet-refresh';
-import { shareCardImage } from '@/lib/share-card';
 import type { UnseenChallengeReward } from '@/types/database';
 
 // 🐛 CHALLENGE REWARDS LANDED BUT NEVER CELEBRATED. Confirmed with Noah: a settled H2H, group or
@@ -49,10 +46,9 @@ import type { UnseenChallengeReward } from '@/types/database';
 export function ChallengeSettlementWatcher() {
   const { session, profile } = useAuth();
   const router = useRouter();
-  const shareRank = useShareRank();
   const [queue, setQueue] = useState<UnseenChallengeReward[]>([]);
-  const [sharing, setSharing] = useState(false);
-  const cardRef = useRef<View>(null);
+  // SHARE-1: a win shares as the challenge-win overlay through the composer.
+  const [composerOpen, setComposerOpen] = useState(false);
   // One check at a time. Mount and foreground can land together, and two in-flight reads would both
   // see the same unstamped rows and queue every reveal twice.
   const checkingRef = useRef(false);
@@ -126,19 +122,8 @@ export function ChallengeSettlementWatcher() {
     setQueue((rest) => rest.slice(1));
   }, []);
 
-  async function handleShare() {
-    setSharing(true);
-    try {
-      // ⚠️ PIXELS BEFORE CAPTURE. The duel card's hero is the sharer's own profile picture, and
-      // `captureRef` rasterises the frame it is handed — a remote image still in flight captures as
-      // an empty circle, so the one card whose whole point is "here is who I beat" would export
-      // with two blank holes in it. Warming the cache first is what makes the export match the
-      // screen. Costs nothing on the board variant, where both are undefined.
-      await prefetchAvatars(profile?.avatar_url, opponentAvatarUrl);
-      await shareCardImage(cardRef, 'Share your result');
-    } finally {
-      setSharing(false);
-    }
+  function handleShare() {
+    setComposerOpen(true);
   }
 
   /** Same order challenge-info uses: consume the reveal first, then navigate. Pushing out from
@@ -187,8 +172,9 @@ export function ChallengeSettlementWatcher() {
             // reveal and the card it shares are drawn from one pair of avatars rather than two.
             winnerAvatarUrl={profile?.avatar_url ?? null}
             opponentAvatarUrl={opponentAvatarUrl}
-            onShare={handleShare}
-            sharing={sharing}
+            // Only a WIN has a sticker (challenge-win); other placements share nothing.
+            onShare={result.placement === 1 ? handleShare : undefined}
+            sharing={false}
             onClose={() => dismiss(current.challenge_id)}
             onOpenBox={
               result.box?.id
@@ -196,35 +182,28 @@ export function ChallengeSettlementWatcher() {
                 : undefined
             }
           />
-          {/* Off-screen, so captureRef has a laid-out card the instant Share is tapped. */}
-          <View style={styles.offscreenCard} pointerEvents="none">
-            <ChallengeWinShareCard
-              ref={cardRef}
-              tier={result.tier}
-              // Picks the hero: the crowned king for a duel, the crown + "1st of N" for a board
-              // race. The same `context` the reward screen branches its copy on, so the card and
-              // the screen cannot disagree about which kind of win this was.
-              context={result.context === 'duel' ? 'duel' : 'board'}
-              contextLine={current.public_name?.trim() || metricLabel(current.race_metric)}
-              metricLabel={metricLabel(current.race_metric)}
-              placement={result.placement}
-              fieldSize={result.fieldSize}
-              winnerName={profile?.display_name ?? 'You'}
-              winnerAvatarUrl={profile?.avatar_url ?? null}
-              opponentName={result.opponentName ?? null}
-              opponentAvatarUrl={opponentAvatarUrl}
-              // What the win granted, named rather than counted — see share-card-stamp.
-              boxKey={result.box?.key ?? null}
-              // Mock 267 — the podium card reads the same cached field the reveal does.
-              challengeId={current.challenge_id}
-              raceMetric={current.race_metric}
-              myUserId={session?.user.id ?? null}
-              challengeName={challengeTitle(current)}
-              handle={profile?.handle ?? null}
-              rankTier={ECONOMY_V2_ENABLED ? undefined : shareRank.tier}
-              division={ECONOMY_V2_ENABLED ? undefined : shareRank.division}
-            />
-          </View>
+          <ShareComposer
+            visible={composerOpen}
+            onClose={() => setComposerOpen(false)}
+            title="Share your win"
+            dialogTitle="Share your result"
+            layouts={[
+              {
+                key: 'win',
+                label: 'Win',
+                spec: {
+                  template: 'challenge-win',
+                  // No placement, Board position or rank on the sticker: what it was and that you won.
+                  data: {
+                    title: challengeTitle(current),
+                    mine: metricLabel(current.race_metric),
+                    versus: result.context === 'duel' && result.opponentName ? { name: result.opponentName, value: null } : null,
+                  },
+                },
+              },
+            ]}
+            analytics={{ surface: 'challenge_win', challenge_id: current.challenge_id }}
+          />
         </SafeAreaView>
       </ScreenBackground>
     </Modal>
@@ -234,10 +213,5 @@ export function ChallengeSettlementWatcher() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-  },
-  offscreenCard: {
-    position: 'absolute',
-    top: -10000,
-    left: 0,
   },
 });

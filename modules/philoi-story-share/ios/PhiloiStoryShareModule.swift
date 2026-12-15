@@ -75,6 +75,45 @@ public class PhiloiStoryShareModule: Module {
       }
     }.runOnQueue(.main)
 
+    // SHARE-1 Part B · the student's own photo or video as the Story's BACKGROUND plus our sticker
+    // as a movable STICKER, in one hand-off. Instagram's documented pasteboard contract takes
+    // `backgroundImage` OR `backgroundVideo` alongside `stickerImage`; the sticker stays draggable
+    // and resizable over the person's media inside Instagram. Either piece may be missing: no
+    // background is the plain sticker hand-off, no sticker is the plain background hand-off.
+    AsyncFunction("shareToInstagram") { (options: InstagramStoryOptions, promise: Promise) in
+      var item: [String: Any] = [:]
+      if let stickerUri = options.stickerUri {
+        guard let data = FileManager.default.contents(atPath: Self.filePath(stickerUri)) else {
+          promise.resolve(false)
+          return
+        }
+        item["com.instagram.sharedSticker.stickerImage"] = data
+      }
+      if let backgroundUri = options.backgroundUri {
+        guard let data = FileManager.default.contents(atPath: Self.filePath(backgroundUri)) else {
+          promise.resolve(false)
+          return
+        }
+        let key = options.backgroundIsVideo ? "com.instagram.sharedSticker.backgroundVideo" : "com.instagram.sharedSticker.backgroundImage"
+        item[key] = data
+      } else {
+        item["com.instagram.sharedSticker.backgroundTopColor"] = options.topColor ?? "#1A1028"
+        item["com.instagram.sharedSticker.backgroundBottomColor"] = options.bottomColor ?? "#07050C"
+      }
+      guard
+        !item.isEmpty,
+        let url = URL(string: "\(Self.storiesScheme)?source_application=\(options.appId)"),
+        UIApplication.shared.canOpenURL(url)
+      else {
+        promise.resolve(false)
+        return
+      }
+      UIPasteboard.general.setItems([item], options: [.expirationDate: Date().addingTimeInterval(300)])
+      UIApplication.shared.open(url, options: [:]) { opened in
+        promise.resolve(opened)
+      }
+    }.runOnQueue(.main)
+
     // ── SNAPCHAT · Creative Kit Lite ────────────────────────────────────────────────────────────
     // Snap froze the installable Creative Kit SDK on 2024-10-01 and points every integration at
     // the code-only "Lite" contract (github.com/Snapchat/creative-kit, CKLite.swift): no pod, the
@@ -131,4 +170,18 @@ public class PhiloiStoryShareModule: Module {
   }
 
   private static let snapPreviewURL = "snapchat://creativekit/preview/1"
+
+  private static func filePath(_ uri: String) -> String {
+    return uri.hasPrefix("file://") ? String(uri.dropFirst("file://".count)) : uri
+  }
+}
+
+/// SHARE-1 Part B · `shareToInstagram({ appId, stickerUri, backgroundUri, backgroundIsVideo })`.
+struct InstagramStoryOptions: Record {
+  @Field var appId: String = ""
+  @Field var stickerUri: String? = nil
+  @Field var backgroundUri: String? = nil
+  @Field var backgroundIsVideo: Bool = false
+  @Field var topColor: String? = nil
+  @Field var bottomColor: String? = nil
 }

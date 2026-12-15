@@ -182,6 +182,7 @@ export default function LockInDetailScreen() {
           durationSeconds: detail.duration_seconds ?? 0,
           xpEarned: detail.xp_earned,
           distanceM: detail.distance_m,
+          endedAt: detail.created_at,
         }}
       />
     </Screen>

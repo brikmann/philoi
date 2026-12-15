@@ -50,6 +50,10 @@ export type InkPalette = {
   cellTop: string;
   /** An empty day / empty track. */
   empty: string;
+  /** Secondary lines (place · time, stat labels): .82 white / .72 twilight, as in the source SVGs. */
+  sub: string;
+  /** The faintest line (the streak's "philoi"): .62 white / .5 twilight. */
+  faint: string;
   shadow: boolean;
 };
 
@@ -66,6 +70,8 @@ export function inkPalette(ink: Ink, ramp: FlameRamp, id: string): InkPalette {
       cell: deep,
       cellTop: deep,
       empty: 'rgba(20,14,34,0.14)',
+      sub: 'rgba(20,14,34,0.72)',
+      faint: 'rgba(20,14,34,0.5)',
       shadow: false,
     };
   }
@@ -77,6 +83,8 @@ export function inkPalette(ink: Ink, ramp: FlameRamp, id: string): InkPalette {
     cell: ink === 'flame' ? gradient : ramp.mid,
     cellTop: ink === 'flame' ? gradient : ramp.core,
     empty: 'rgba(255,255,255,0.18)',
+    sub: 'rgba(255,255,255,0.82)',
+    faint: 'rgba(255,255,255,0.62)',
     shadow: true,
   };
 }
@@ -102,16 +110,22 @@ export function OverlayDefs({ id, ramp }: { id: string; ramp: FlameRamp }) {
   );
 }
 
+const MARK_PATH = 'M12 2c1.5 4.5 6 5.5 6 10.5a6 6 0 0 1-12 0c0-2.5 1-4 2.4-5.2 0 2.4 1.2 3.6 2.4 3.6.8-2.6-1.4-5 1.2-8.9z';
+
+/** The little flame mark (24-unit art, mirrored as the brand draws it), at (x, y) and a scale. */
+export function OverlayMark({ id, x, y, scale }: { id: string; x: number; y: number; scale: number }) {
+  return (
+    <G transform={`translate(${x},${y}) scale(${scale}) translate(24,0) scale(-1,1)`}>
+      <Path d={MARK_PATH} fill={`url(#${id}-mark)`} />
+    </G>
+  );
+}
+
 /** The flame mark + PHILOI wordmark header, centred on a 360-wide canvas. */
 export function OverlayHeader({ id, pal }: { id: string; pal: InkPalette }) {
   return (
     <G>
-      <G transform="translate(142,9) scale(0.6666666666666666) translate(24,0) scale(-1,1)">
-        <Path
-          d="M12 2c1.5 4.5 6 5.5 6 10.5a6 6 0 0 1-12 0c0-2.5 1-4 2.4-5.2 0 2.4 1.2 3.6 2.4 3.6.8-2.6-1.4-5 1.2-8.9z"
-          fill={`url(#${id}-mark)`}
-        />
-      </G>
+      <OverlayMark id={id} x={142} y={9} scale={0.6666666666666666} />
       <SvgText x={188} y={22} fontFamily={Fonts.black} fontSize={12} fill={pal.ink} textAnchor="middle" letterSpacing={3}>
         PHILOI
       </SvgText>
@@ -120,4 +134,19 @@ export function OverlayHeader({ id, pal }: { id: string; pal: InkPalette }) {
 }
 
 export const OVERLAY_WIDTH = 360;
+/**
+ * The source SVGs use Inter 900 / 800 / 700 / 600. The app loads 900 (black) and 600 (bodyBold) —
+ * the three-weight rule — so 800 and 700 render at the nearest loaded weight.
+ */
 export const OVERLAY_TEXT = { black: Fonts.black, bold: Fonts.bodyBold };
+
+/** Cut a line to `max` characters with an ellipsis, so no template line runs off its canvas. */
+export function fitLine(text: string, max: number): string {
+  const t = text.trim();
+  return t.length <= max ? t : `${t.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+}
+
+/** "place · time": the Location toggle's line. No place (toggle off) leaves the time alone. */
+export function placeLine(place: string | null | undefined, rest: string | null | undefined): string {
+  return [place?.trim() || null, rest?.trim() || null].filter(Boolean).join(' · ');
+}

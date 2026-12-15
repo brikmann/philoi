@@ -9,6 +9,8 @@ import android.os.Build
 import androidx.core.content.FileProvider
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
 import java.io.File
 
 /**
@@ -18,6 +20,16 @@ import java.io.File
  * distinct component with its own authority and its own paths file.
  */
 class StoryShareFileProvider : FileProvider()
+
+/** SHARE-1 Part B · `shareToInstagram({ appId, stickerUri, backgroundUri, backgroundIsVideo })`. */
+class InstagramStoryOptions : Record {
+  @Field val appId: String = ""
+  @Field val stickerUri: String? = null
+  @Field val backgroundUri: String? = null
+  @Field val backgroundIsVideo: Boolean = false
+  @Field val topColor: String? = null
+  @Field val bottomColor: String? = null
+}
 
 // The Instagram Stories sticker hand-off (CODE_PROMPT story-share sticker). Instagram's documented
 // Android contract: an ADD_TO_STORY intent carrying the sticker as `interactive_asset_uri` (a
@@ -79,6 +91,47 @@ class PhiloiStoryShareModule : Module() {
       true
     }
 
+    // SHARE-1 Part B · the student's own photo or video as the Story's BACKGROUND (the intent's data
+    // URI, typed image/* or video/*) plus our sticker as `interactive_asset_uri`, in one hand-off.
+    // Instagram keeps the sticker movable over the person's media. Both files are copied into the
+    // provider directory under their own names, and Instagram is granted read on each.
+    AsyncFunction("shareToInstagram") { options: InstagramStoryOptions ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction false
+      val dir = File(context.cacheDir, "story-share").apply { mkdirs() }
+
+      val stickerUri = options.stickerUri?.let { raw ->
+        val source = File(Uri.parse(raw).path ?: return@AsyncFunction false)
+        if (!source.exists()) return@AsyncFunction false
+        val sticker = File(dir, "composed-sticker.png")
+        source.copyTo(sticker, overwrite = true)
+        FileProvider.getUriForFile(context, "${context.packageName}.philoistoryshare", sticker)
+      }
+      val backgroundUri = options.backgroundUri?.let { raw ->
+        val source = File(Uri.parse(raw).path ?: return@AsyncFunction false)
+        if (!source.exists()) return@AsyncFunction false
+        val ext = source.extension.lowercase().ifEmpty { if (options.backgroundIsVideo) "mp4" else "jpg" }
+        val background = File(dir, "composed-background.$ext")
+        source.copyTo(background, overwrite = true)
+        FileProvider.getUriForFile(context, "${context.packageName}.philoistoryshare", background)
+      }
+      if (stickerUri == null && backgroundUri == null) return@AsyncFunction false
+
+      val intent = storiesIntent(options.appId).apply {
+        if (backgroundUri != null) {
+          setDataAndType(backgroundUri, mediaType(backgroundUri, options.backgroundIsVideo))
+        } else {
+          putExtra("top_background_color", options.topColor ?: "#1A1028")
+          putExtra("bottom_background_color", options.bottomColor ?: "#07050C")
+        }
+        if (stickerUri != null) putExtra("interactive_asset_uri", stickerUri)
+      }
+      if (intent.resolveActivity(activity.packageManager) == null) return@AsyncFunction false
+      stickerUri?.let { activity.grantUriPermission(INSTAGRAM_PACKAGE, it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+      backgroundUri?.let { activity.grantUriPermission(INSTAGRAM_PACKAGE, it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+      activity.startActivity(intent)
+      true
+    }
+
     // ── SNAPCHAT · Creative Kit Lite ────────────────────────────────────────────────────────────
     // Snap froze the installable Creative Kit SDK on 2024-10-01; this is the code-only contract
     // from github.com/Snapchat/creative-kit (CKLite.kt): an ACTION_SEND to com.snapchat.android
@@ -131,6 +184,24 @@ class PhiloiStoryShareModule : Module() {
     setDataAndType(Uri.parse("snapchat://creativekit/preview"), "image/*")
     putExtra("CLIENT_ID", clientId)
     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+  }
+
+  private fun mediaType(uri: Uri, isVideo: Boolean): String {
+    val ext = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase() ?: ""
+    return if (isVideo) {
+      when (ext) {
+        "mov" -> "video/quicktime"
+        "mp4", "m4v" -> "video/mp4"
+        else -> "video/*"
+      }
+    } else {
+      when (ext) {
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "webp" -> "image/webp"
+        else -> "image/*"
+      }
+    }
   }
 
   private fun storiesIntent(appId: String) = Intent("com.instagram.share.ADD_TO_STORY").apply {

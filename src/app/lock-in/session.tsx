@@ -1226,6 +1226,8 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
             xpEarned: postedCheckIn.xp_earned,
             distanceM: postedCheckIn.distance_m,
             streakDays: streakAfter,
+            // SHARE-1 §4b: the place they're checked in at, offered (off) to the Location toggle.
+            lookUpPlace: true,
           }}
         />
       </LockInScreenFrame>

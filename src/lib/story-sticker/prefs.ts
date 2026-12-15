@@ -62,3 +62,48 @@ export function useStickerPrefs(): [StickerPrefs, (patch: Partial<StickerPrefs>)
 
   return [prefs, update];
 }
+
+// ── SHARE-1 · the last ink per overlay template ─────────────────────────────────────────────────
+//
+// "Remember their last choice per template." Only the ink is remembered. The Location toggle is
+// deliberately NOT stored anywhere: it starts off on every share, and turning it on is a fresh,
+// deliberate act each time (SHARE-1 §4b).
+
+export type OverlayInk = 'light' | 'dark' | 'flame';
+
+const INK_KEY = 'philoi.shareOverlay.ink.v1';
+
+function isInk(v: unknown): v is OverlayInk {
+  return v === 'light' || v === 'dark' || v === 'flame';
+}
+
+/** `inks[template]` is the last ink chosen for that template (undefined = never chosen). */
+export function useOverlayInkPrefs(): [Partial<Record<string, OverlayInk>>, (template: string, ink: OverlayInk) => void] {
+  const [inks, setInks] = useState<Partial<Record<string, OverlayInk>>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    AsyncStorage.getItem(INK_KEY)
+      .then((raw) => {
+        if (cancelled || !raw) return;
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        const clean: Partial<Record<string, OverlayInk>> = {};
+        for (const [k, v] of Object.entries(parsed ?? {})) if (isInk(v)) clean[k] = v;
+        setInks((prev) => ({ ...clean, ...prev }));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const remember = useCallback((template: string, ink: OverlayInk) => {
+    setInks((prev) => {
+      const next = { ...prev, [template]: ink };
+      AsyncStorage.setItem(INK_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  return [inks, remember];
+}
