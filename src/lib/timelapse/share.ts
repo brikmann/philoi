@@ -10,36 +10,41 @@ import {
   shareStickerToInstagram,
 } from '@/lib/story-sticker/share';
 
-// TL-1 §4 / T5–T6 · where a finished clip can go. Never automatic: every path here starts from a
-// tap on the clip screen (TL-1 §6 "never auto-post").
+// TL-1 §4 / T5–T6 + 22_FIX §D · where a finished clip can go. Never automatic: every path here
+// starts from a tap on the clip screen (TL-1 §6 "never auto-post").
 //
-//   Share to story  SHARE-1 Part B when the build has it (clean video as backgroundVideo + movable
-//                   sticker); otherwise the sticker-only Instagram hand-off; the baked clip to the
-//                   share sheet only when Instagram can't take either.
-//   Save            the baked clip into the camera roll.
-//   Post            the clean clip through the existing Agora video pipeline as a Log post, with the
+// The clip handed in is the ONE file encoded for the chosen length × ink, with the lock-in card
+// already burned into every frame (or clean, for the None ink). Save, Post and Story all use it.
+//
+//   Share to story  SHARE-1 Part B when the build has it (the clip as backgroundVideo, no sticker:
+//                   the card is already in the video); otherwise the sticker-only Instagram hand-off
+//                   (the card as a static PNG with its final values); the clip to the share sheet
+//                   only when Instagram can't take either.
+//   Save            the clip into the camera roll.
+//   Post            the clip through the existing Agora video pipeline as a Log post, with the
 //                   lock-in attached. Friends-only by default, reportable, deleted with the account
 //                   like any post (0279 / 0280).
 
 /**
- * Share to story. With SHARE-1 Part B in the build: the CLEAN clip as Instagram's backgroundVideo
- * plus the sticker PNG as a movable stickerImage (one hand-off, through story-sticker/share.ts —
- * the single native call site). Without it: the sticker-only path (Instagram opens with the
- * sticker; the person adds the clip from their camera roll — "Add it over your video in
- * Instagram"). Only when Instagram can't take either does the baked clip go to the share sheet.
+ * Share to story. With SHARE-1 Part B in the build: the clip as Instagram's backgroundVideo (one
+ * hand-off through story-sticker/share.ts, the single native call site). Without it: the
+ * sticker-only path — Instagram opens with the card; the person adds the clip from their camera
+ * roll. Only when Instagram can't take either does the clip go to the share sheet.
  */
 export async function shareClipToStory(input: {
-  cleanUri: string;
-  stickerUri: string | null;
-  /** Last-resort payload: the clip with the sticker baked in. */
-  bakedUri: () => Promise<string>;
+  clipUri: string;
+  /** The static final-values card, for the sticker-only fallback. Null for the None ink. */
+  stickerUri: () => Promise<string | null>;
 }): Promise<'composed' | 'sticker' | 'system'> {
   if (canShareComposedToInstagram()) {
-    const ok = await shareComposedToInstagram({ stickerUri: input.stickerUri, backgroundUri: input.cleanUri, backgroundIsVideo: true });
+    const ok = await shareComposedToInstagram({ stickerUri: null, backgroundUri: input.clipUri, backgroundIsVideo: true });
     if (ok) return 'composed';
   }
-  if (input.stickerUri && canShareToInstagramStories() && (await shareStickerToInstagram(input.stickerUri))) return 'sticker';
-  await shareClipSystem(await input.bakedUri());
+  if (canShareToInstagramStories()) {
+    const sticker = await input.stickerUri();
+    if (sticker && (await shareStickerToInstagram(sticker))) return 'sticker';
+  }
+  await shareClipSystem(input.clipUri);
   return 'system';
 }
 
@@ -73,7 +78,7 @@ export async function saveClipToLibrary(uri: string): Promise<boolean> {
   }
 }
 
-/** Post the clean clip as a Log post. Resolves the post id. */
+/** Post the clip as a Log post. Resolves the post id. */
 export async function postClip(input: {
   uri: string;
   userId: string;

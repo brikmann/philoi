@@ -4,7 +4,8 @@ import { Directory, File, Paths } from 'expo-file-system';
 //
 //   cache/timelapse/<sessionId>/f_<seq>.jpg   the stills, while filming and until the clip screen
 //                                             is left (Length can re-encode until then)
-//   cache/timelapse/<sessionId>/state.json    { intervalMs } — survives a relaunch mid-session
+//   cache/timelapse/<sessionId>/state.json    { intervalMs, times: { seq: capturedAtMs } } —
+//                                             survives a relaunch mid-session (22_FIX §A2)
 //   documents/timelapse-clips/<id>.mp4 + .json  kept clips (clean, no sticker) until the user
 //                                             deletes them in Settings → Timelapse → Manage
 //
@@ -55,23 +56,59 @@ export function listFrameSeqs(sessionId: string): number[] {
   return seqs.sort((a, b) => a - b);
 }
 
-export function readCaptureInterval(sessionId: string): number | null {
+type CaptureFile = { intervalMs?: number; times?: Record<string, number> };
+
+function readCaptureFile(sessionId: string): CaptureFile | null {
   try {
     const f = new File(Paths.cache, FRAMES_ROOT, sessionId, 'state.json');
     if (!f.exists) return null;
-    const v = (JSON.parse(f.textSync()) as { intervalMs?: number }).intervalMs;
-    return typeof v === 'number' && v > 0 ? v : null;
+    return JSON.parse(f.textSync()) as CaptureFile;
   } catch {
     return null;
   }
 }
 
-export function writeCaptureInterval(sessionId: string, intervalMs: number): void {
+export function readCaptureInterval(sessionId: string): number | null {
+  const v = readCaptureFile(sessionId)?.intervalMs;
+  return typeof v === 'number' && v > 0 ? v : null;
+}
+
+/**
+ * Capture time (ms) of each of `seqs`, in order. A still with no recorded time (a session filmed
+ * by a build before 22_FIX, or a lost write) gets one interpolated from its neighbours, or an even
+ * 0.5 s spacing when none were recorded at all, so the clip plan always has a time per still.
+ */
+export function readCaptureTimes(sessionId: string, seqs: number[]): number[] {
+  const rec = readCaptureFile(sessionId)?.times ?? {};
+  const raw = seqs.map((s) => (typeof rec[String(s)] === 'number' ? rec[String(s)] : null));
+  if (raw.every((t) => t == null)) return seqs.map((_, i) => i * 500);
+  const out: number[] = new Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] != null) {
+      out[i] = raw[i] as number;
+      continue;
+    }
+    let lo = i - 1;
+    while (lo >= 0 && raw[lo] == null) lo--;
+    let hi = i + 1;
+    while (hi < raw.length && raw[hi] == null) hi++;
+    if (lo >= 0 && hi < raw.length) out[i] = (raw[lo] as number) + (((raw[hi] as number) - (raw[lo] as number)) * (i - lo)) / (hi - lo);
+    else if (lo >= 0) out[i] = (raw[lo] as number) + (i - lo) * 500;
+    else out[i] = (raw[hi] as number) - (hi - i) * 500;
+  }
+  return out;
+}
+
+/** The capture state a relaunch needs: the interval and every kept still's capture time. */
+export function writeCaptureState(sessionId: string, intervalMs: number, kept: number[], times: number[]): void {
   try {
-    const f = new File(sessionDir(sessionId), 'state.json');
-    f.write(JSON.stringify({ intervalMs }));
+    const rec: Record<string, number> = {};
+    kept.forEach((s, i) => {
+      if (typeof times[i] === 'number') rec[String(s)] = Math.round(times[i]);
+    });
+    new File(sessionDir(sessionId), 'state.json').write(JSON.stringify({ intervalMs, times: rec }));
   } catch {
-    // Worst case a relaunch restarts at 2s and decimates again — still bounded.
+    // Worst case a relaunch restarts the schedule and plans by even spacing — still bounded.
   }
 }
 

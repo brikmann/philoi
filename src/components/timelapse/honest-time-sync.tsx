@@ -8,6 +8,7 @@ import { ensureNotificationChannels } from '@/lib/notifications';
 import { permissionPromptActive } from '@/lib/permission-prompt';
 import { restoreBrightnessOnLaunch, restoreScreen } from '@/lib/timelapse/brightness';
 import { canMakeClips, encodeClip, screenInteractive } from '@/lib/timelapse/encode';
+import { defaultLength } from '@/lib/timelapse/frames';
 import { formatClock, onBackground, onReturn } from '@/lib/timelapse/grace';
 import {
   clearHonestPause,
@@ -16,7 +17,7 @@ import {
   recordHonestPause,
   setReturnState,
 } from '@/lib/timelapse/session-store';
-import { clipFile, deleteSessionFrames, listFrameSeqs, listFrameSessions, writeClipMeta } from '@/lib/timelapse/storage';
+import { clipFile, deleteSessionFrames, listFrameSeqs, listFrameSessions, readCaptureTimes, writeClipMeta } from '@/lib/timelapse/storage';
 
 // TL-1 §3 / T4 · HONEST TIME, for every lock-in (camera or plain timer). Mounted once at the root,
 // beside LiveActivitySync, because the running session outlives its screen (minimise → mini-map)
@@ -113,7 +114,8 @@ export function HonestTimeSync() {
   }, [loading, session?.id]);
 
   // Launch only: stills left behind by a lock-in that is no longer running (the app died on the
-  // clip screen, or before it) become a default 10s clip instead of being lost, then go.
+  // clip screen, or before it) become a clean clip at the default length instead of being lost,
+  // then go. Too few to make a clip (22_FIX §B) just go.
   const sweptRef = useRef(false);
   useEffect(() => {
     if (loading || sweptRef.current) return;
@@ -124,10 +126,12 @@ export function HonestTimeSync() {
         if (id === activeId) continue;
         const seqs = listFrameSeqs(id);
         try {
-          if (seqs.length > 0 && canMakeClips()) {
-            const clipId = `${id}-10`;
-            await encodeClip({ sessionId: id, seqs, lengthS: 10, outputUri: clipFile(clipId).uri });
-            writeClipMeta({ id: clipId, label: 'Lock-in', sessionSeconds: 0, lengthS: 10, createdAt: new Date().toISOString(), checkInId: null });
+          const lengthS = defaultLength(seqs.length);
+          if (lengthS != null && canMakeClips()) {
+            const clipId = `${id}-${lengthS}-none`;
+            const times = readCaptureTimes(id, seqs);
+            await encodeClip({ sessionId: id, seqs, times, lengthS, outputUri: clipFile(clipId).uri, overlay: null });
+            writeClipMeta({ id: clipId, label: 'Lock-in', sessionSeconds: 0, lengthS, createdAt: new Date().toISOString(), checkInId: null });
           }
           deleteSessionFrames(id);
         } catch {

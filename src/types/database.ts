@@ -1119,6 +1119,8 @@ export type DmMessage = {
 };
 
 export type AnalyticsEventName =
+  // 22_FIX §A4: the timelapse camera's real average capture spacing on a device.
+  | 'timelapse_capture_interval_ms'
   // Reward economy (Step 21). Deliberately no event carries an ember BALANCE — only what was
   // done and to which item — so analytics can measure the economy without becoming a second,
   // untrusted ledger of how much anyone has.

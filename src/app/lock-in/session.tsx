@@ -90,7 +90,8 @@ import { TimelapseClipScreen } from '@/components/timelapse/timelapse-clip-scree
 import { canMakeClips } from '@/lib/timelapse/encode';
 import { getTimelapsePrefs, setTimelapsePrefs, type TimelapsePrefs } from '@/lib/timelapse/prefs';
 import { clearHonestPause, getTimelapseSession, setSessionMode, useTimelapseSession } from '@/lib/timelapse/session-store';
-import { listFrameSeqs } from '@/lib/timelapse/storage';
+import { canMakeClip } from '@/lib/timelapse/frames';
+import { deleteSessionFrames, listFrameSeqs, readCaptureTimes } from '@/lib/timelapse/storage';
 import type {
   CheckIn,
   FitnessActivity,
@@ -449,7 +450,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   const [lockMode, setLockMode] = useState<'camera' | 'timer'>('timer');
   const [tlPrefs, setTlPrefs] = useState<TimelapsePrefs | null>(null);
   const [filmChip, setFilmChip] = useState(false);
-  const [clip, setClip] = useState<{ sessionId: string; seqs: number[]; seconds: number; label: string } | null>(null);
+  const [clip, setClip] = useState<{ sessionId: string; seqs: number[]; times: number[]; seconds: number; label: string } | null>(null);
   const [clipDone, setClipDone] = useState(false);
   const honest = useTimelapseSession();
   // The pending answer to CameraExplainer, while it's up. A function in state, so set it with the
@@ -1003,11 +1004,15 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
       });
       // TL-1 T5: a session with stills becomes a clip first (Camera off mid-way keeps what was filmed).
       void clearHonestPause();
+      // 22_FIX §B: under MIN_CLIP_STILLS (a lock-in of ~20 s or less) there's no clip at all — the
+      // stills go and the regular Done screen shows.
       const filmed = canMakeClips() ? listFrameSeqs(activeSession.id) : [];
-      if (filmed.length > 0) {
+      if (filmed.length > 0 && !canMakeClip(filmed.length)) deleteSessionFrames(activeSession.id);
+      if (canMakeClip(filmed.length)) {
         setClip({
           sessionId: activeSession.id,
           seqs: filmed,
+          times: readCaptureTimes(activeSession.id, filmed),
           seconds: checkIn.duration_seconds ?? 0,
           label: `${sessionLabel(activeSession.goalType, activeSession.category)}${
             activeSession.goalDetail ? ` · ${activeSession.goalDetail}` : ''
@@ -1122,11 +1127,13 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
         <TimelapseClipScreen
           sessionId={clip.sessionId}
           seqs={clip.seqs}
+          times={clip.times}
           sessionSeconds={clip.seconds}
           label={clip.label}
           checkInId={postedCheckIn.id}
           userId={session.user.id}
           handle={profile?.handle ?? null}
+          xpEarned={postedCheckIn.xp_earned}
           onDone={() => setClipDone(true)}
         />
       </View>

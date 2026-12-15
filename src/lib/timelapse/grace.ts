@@ -2,8 +2,10 @@
 //
 // Leaving the app pauses the lock-in (the server's pause, so paused time already earns nothing —
 // 0218's lock_in_credited_seconds). Coming back within GRACE_MS shows Resume / Finish; after that
-// the session finishes at the paused time and the frames are kept. Timer-only lock-ins keep
-// counting through a LOCKED phone; a camera lock-in pauses either way (no camera while locked).
+// the session finishes at the paused time and the frames are kept. Every lock-in — timer or camera —
+// keeps counting through a LOCKED phone (QA 2026-12-15: "so long as you don't touch your phone it
+// doesn't pause"). A camera lock-in simply films nothing while the screen is off and picks up again
+// on return; only switching to another app (using the phone) pauses.
 //
 // TELLING A LOCK FROM AN APP SWITCH. JS only sees AppState, which reports both as 'background'.
 //   • Android: the timelapse-encoder module's isScreenInteractive() reads PowerManager.isInteractive
@@ -13,8 +15,8 @@
 //     swipe home goes inactive → background in a blink. So a long 'inactive' dwell means "switched
 //     apps" (pause); a short one is treated as a lock (keep counting). That misses a quick swipe to
 //     the home screen, which keeps counting on iOS in timer mode — the deliberate side to err on,
-//     because erring the other way would auto-finish every timer lock-in someone locks their phone
-//     through. Camera lock-ins always pause, so the heuristic only matters for timer mode.
+//     because erring the other way would auto-finish every lock-in someone locks their phone
+//     through.
 
 export const GRACE_MS = 15 * 60 * 1000;
 /** iOS: an 'inactive' spell at least this long before 'background' reads as the app switcher. */
@@ -39,7 +41,6 @@ export type BackgroundSignal = {
 /** What leaving the app does to the clock. */
 export function onBackground(signal: BackgroundSignal): 'pause' | 'keep' {
   if (signal.permissionPrompt) return 'keep';
-  if (signal.mode === 'camera') return 'pause';
   if (signal.screenInteractive === false) return 'keep'; // Android: locked / screen off.
   if (signal.screenInteractive === true) return 'pause'; // Android: switched apps.
   // iOS heuristic (see the header).

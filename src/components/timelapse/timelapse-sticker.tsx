@@ -1,20 +1,17 @@
 import { forwardRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 
 import { INKS, type Ink } from '@/components/share-overlay/ink';
-import { Overlay, overlaySize, type OverlaySpec } from '@/components/share-overlay/overlay';
-import { Fonts } from '@/constants/theme';
+import { XpCard } from '@/components/timelapse/timelapse-xp-card';
 import { useFlameRamp } from '@/lib/economy/flame-ramp';
 
-// TL-1 T5 · the timelapse's overlay sticker, now SHARE-1's <Overlay template="lockin"> — the same
-// transparent ink every other share uses (Light / Dark / Flame, the equipped flame's accent), with
-// the Location toggle off by default. 'none' is handled by the caller (no sticker at all).
+// TL-1 T5 + 22_FIX · the timelapse's ink choice and its Story sticker.
 //
-// Two uses, one component:
-//   • the STORY sticker: the overlay on a transparent canvas (Instagram makes it movable)
-//   • the SAVE overlay: the overlay placed at 34% down a full 9:16 transparent frame, baked into
-//     every frame of the video by the timelapse encoder
-// Every export carries the invite link (TL-1 §4): the philoi.app/handle line under the overlay.
+// The card itself (timelapse-xp-card.tsx) is burned into the clip by the encoder for Save, Post and
+// the Story background (22_FIX §D: one encode per length × ink, no second "baked" pass). What's
+// left here is the sticker-only Story fallback: the same card as a transparent PNG with its FINAL
+// values (full time, full XP), for when Instagram can take a sticker but not the video.
+// 'none' is handled by the caller (no card at all).
 
 export type StickerInk = Ink;
 export const STICKER_INKS: { key: StickerInk | 'none'; label: string }[] = [...INKS, { key: 'none', label: 'None' }];
@@ -27,69 +24,41 @@ export type TimelapseStickerData = {
   /** Only when the Location toggle is on. */
   place: string | null;
   handle: string | null;
+  /** The check-in's xp_earned; null hides the pill. */
+  xp: number | null;
 };
 
-const TWILIGHT = '#140E22';
-const INVITE_H = 22;
+/** The sticker's layout scale: the card at the mock's size × 1.2, exported 1080 wide. */
+const STICKER_S = 1.2;
+/** Room around the card for the pill's shadow. */
+const PAD = 10;
 
-/** Layout size of the full Save frame (exported at 1080×1920). */
-export const SAVE_FRAME = { width: 360, height: 640 } as const;
-
-function specFor(data: TimelapseStickerData): OverlaySpec {
-  return { template: 'lockin', data: { time: data.duration, label: data.label, when: null } };
-}
-
-/** The story sticker's layout size: the overlay plus the invite line. */
-export function timelapseStickerSize(data: TimelapseStickerData): { width: number; height: number } {
-  const o = overlaySize(specFor(data), data.place);
-  return { width: o.width, height: o.height + (data.handle ? INVITE_H : 0) };
-}
-
-/** The overlay itself + the invite line — transparent behind both. */
-export function StickerCard({ data, ink }: { data: TimelapseStickerData; ink: StickerInk }) {
+/** The bare sticker for Instagram's movable sticker layer. Reports its laid-out size. */
+export const TimelapseStorySticker = forwardRef<
+  View,
+  { data: TimelapseStickerData; ink: StickerInk; onSize?: (size: { width: number; height: number }) => void }
+>(function TimelapseStorySticker({ data, ink, onSize }, ref) {
   const ramp = useFlameRamp();
+  const onLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    onSize?.({ width, height });
+  };
   return (
-    <View style={styles.card}>
-      <Overlay {...specFor(data)} ink={ink} ramp={ramp} place={data.place} />
-      {data.handle ? (
-        <Text style={[styles.invite, ink === 'dark' ? styles.inviteDark : styles.inviteLight]} numberOfLines={1}>
-          philoi.app/{data.handle}
-        </Text>
-      ) : null}
+    <View ref={ref} collapsable={false} style={styles.sticker} onLayout={onLayout}>
+      <XpCard
+        s={STICKER_S}
+        ink={ink}
+        ramp={ramp}
+        label={data.label}
+        time={data.duration}
+        xp={data.xp}
+        place={data.place}
+        handle={data.handle}
+      />
     </View>
   );
-}
-
-/** The bare sticker for Instagram's movable sticker layer. */
-export const TimelapseStorySticker = forwardRef<View, { data: TimelapseStickerData; ink: StickerInk }>(
-  function TimelapseStorySticker({ data, ink }, ref) {
-    return (
-      <View ref={ref} collapsable={false} style={[styles.storySticker, timelapseStickerSize(data)]}>
-        <StickerCard data={data} ink={ink} />
-      </View>
-    );
-  }
-);
-
-/** A full 9:16 transparent frame with the overlay where T5 shows it — baked into a Save. */
-export const TimelapseSaveOverlay = forwardRef<View, { data: TimelapseStickerData; ink: StickerInk }>(
-  function TimelapseSaveOverlay({ data, ink }, ref) {
-    return (
-      <View ref={ref} collapsable={false} style={styles.saveFrame}>
-        <View style={styles.savePlacement}>
-          <StickerCard data={data} ink={ink} />
-        </View>
-      </View>
-    );
-  }
-);
+});
 
 const styles = StyleSheet.create({
-  card: { alignItems: 'center', backgroundColor: 'transparent' },
-  invite: { height: INVITE_H, paddingTop: 4, fontFamily: Fonts.bodyBold, fontSize: 11, letterSpacing: 0.3 },
-  inviteLight: { color: 'rgba(255,255,255,0.82)', textShadowColor: 'rgba(0,0,0,0.38)', textShadowOffset: { width: 0, height: 1.5 }, textShadowRadius: 3 },
-  inviteDark: { color: TWILIGHT, opacity: 0.72 },
-  storySticker: { alignItems: 'center', backgroundColor: 'transparent' },
-  saveFrame: { width: SAVE_FRAME.width, height: SAVE_FRAME.height, backgroundColor: 'transparent' },
-  savePlacement: { position: 'absolute', top: '34%', left: 0, right: 0, alignItems: 'center' },
+  sticker: { alignSelf: 'flex-start', padding: PAD, backgroundColor: 'transparent' },
 });

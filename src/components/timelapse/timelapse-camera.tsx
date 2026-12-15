@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '@/components/ui/icon';
 import { Colors, Fonts } from '@/constants/theme';
+import { track } from '@/lib/analytics';
 import { dimScreen, restoreScreen } from '@/lib/timelapse/brightness';
 import { addFrame, claimSeq, initialCapture, type CaptureState } from '@/lib/timelapse/frames';
 import { formatClock } from '@/lib/timelapse/grace';
@@ -15,7 +16,8 @@ import {
   keepCapturedFrame,
   listFrameSeqs,
   readCaptureInterval,
-  writeCaptureInterval,
+  readCaptureTimes,
+  writeCaptureState,
 } from '@/lib/timelapse/storage';
 
 // TL-1 T1–T3 · the camera lock-in, drawn over the running session screen.
@@ -25,7 +27,7 @@ import {
 //   awake (T3)      live preview behind the clock, Pause / Finish, Camera off; back to dim in 5s
 //
 // Frames, not video: one still every intervalMs (lib/timelapse/frames.ts decimates so a session
-// of any length ends with ≤ 600). No audio, ever — mode="picture", no microphone permission asked,
+// of any length ends with ≤ MAX_FRAMES). No audio, ever — mode="picture", no microphone permission asked,
 // shutter sound off. The REC dot is on screen in every phase that films.
 //
 // The screen is held awake for the whole camera session (expo-keep-awake, tagged), and the
@@ -35,7 +37,8 @@ import {
 const COUNTDOWN_FROM = 3;
 const REDIM_MS = 5000;
 const KEEP_AWAKE_TAG = 'philoi-timelapse';
-const TARGET_PIXELS = 1280 * 720;
+// 1080p stills for a 1080×1920 clip: 720p ones were upscaled, and read soft (QA 2026-12-15).
+const TARGET_PIXELS = 1920 * 1080;
 
 type Phase = 'countdown' | 'dim' | 'awake';
 
@@ -121,6 +124,7 @@ export function TimelapseCamera(props: TimelapseCameraProps) {
     return {
       ...initialCapture(),
       kept,
+      times: readCaptureTimes(sessionId, kept),
       nextSeq: kept.length ? kept[kept.length - 1] + 1 : 0,
       intervalMs: readCaptureInterval(sessionId) ?? initialCapture().intervalMs,
     };
@@ -131,6 +135,15 @@ export function TimelapseCamera(props: TimelapseCameraProps) {
     if (!filming) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // 22_FIX §A4: the REAL average spacing on this phone, logged once when filming stops.
+    const stats = { lastAt: 0, sumGap: 0, gaps: 0, targetMs: captureRef.current.intervalMs };
+    const noteCaptureInterval = (atMs: number) => {
+      if (stats.lastAt > 0) {
+        stats.sumGap += atMs - stats.lastAt;
+        stats.gaps += 1;
+      }
+      stats.lastAt = atMs;
+    };
     const shoot = async () => {
       const cam = cameraRef.current;
       const state = captureRef.current;
@@ -138,14 +151,18 @@ export function TimelapseCamera(props: TimelapseCameraProps) {
       const claimed = claimSeq(state);
       captureRef.current = claimed.state;
       try {
-        const pic = await cam.takePictureAsync({ quality: 0.6, shutterSound: false, exif: false });
+        // skipProcessing: Android skips its re-encode pass (a big cut in capture time); the JPEG keeps
+        // its EXIF orientation, which both encoders honour. `mirror` stays off, so a front-camera
+        // still is NOT mirrored (text in frame reads right) even though the preview is.
+        const pic = await cam.takePictureAsync({ quality: 0.5, skipProcessing: true, shutterSound: false, exif: false });
         if (cancelled || !pic?.uri) return;
+        const atMs = Date.now();
         await keepCapturedFrame(sessionId, claimed.seq, pic.uri);
-        const before = captureRef.current.intervalMs;
-        const res = addFrame(captureRef.current, claimed.seq);
+        const res = addFrame(captureRef.current, claimed.seq, atMs);
         captureRef.current = res.state;
         res.drop.forEach((seq) => deleteFrame(sessionId, seq));
-        if (res.state.intervalMs !== before) writeCaptureInterval(sessionId, res.state.intervalMs);
+        writeCaptureState(sessionId, res.state.intervalMs, res.state.kept, res.state.times);
+        noteCaptureInterval(atMs);
       } catch {
         // One missed still is invisible in a clip; never surface it over a running lock-in.
       } finally {
@@ -157,6 +174,13 @@ export function TimelapseCamera(props: TimelapseCameraProps) {
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
+      if (stats.gaps >= 5) {
+        void track('timelapse_capture_interval_ms', {
+          avg_ms: Math.round(stats.sumGap / stats.gaps),
+          target_ms: stats.targetMs,
+          stills: stats.gaps + 1,
+        });
+      }
     };
   }, [filming, sessionId]);
 

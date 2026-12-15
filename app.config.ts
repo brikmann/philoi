@@ -261,6 +261,10 @@ const config: ExpoConfig = {
           'node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf',
           'node_modules/@expo-google-fonts/inter/500Medium/Inter_500Medium.ttf',
           'node_modules/@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf',
+          // 22_FIX: the timelapse encoders draw the XP card natively and need these on disk.
+          'node_modules/@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf',
+          'node_modules/@expo-google-fonts/inter/800ExtraBold/Inter_800ExtraBold.ttf',
+          'node_modules/@expo-google-fonts/inter/900Black/Inter_900Black.ttf',
         ],
       },
     ],
