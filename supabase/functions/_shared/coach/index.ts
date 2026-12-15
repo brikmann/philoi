@@ -158,6 +158,20 @@ function withoutRanks(context: any): Record<string, unknown> {
       recent: recent.filter((n: any) => !/rank/i.test(String(n?.type ?? ''))),
     };
   }
+  // The rest of the retired economy (0313/0329): the legacy ember balance, the season standing and
+  // the daily-fire goal mode. Removed at any depth, so a nested profile block loses them too.
+  return stripKeys(out, RETIRED_ECONOMY_KEYS) as Record<string, unknown>;
+}
+
+const RETIRED_ECONOMY_KEYS = new Set(['embers', 'ember_balance', 'best_season_percentile', 'daily_goal_mode']);
+
+function stripKeys(value: unknown, keys: Set<string>): unknown {
+  if (Array.isArray(value)) return value.map((v) => stripKeys(v, keys));
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (!keys.has(k)) out[k] = stripKeys(v, keys);
+  }
   return out;
 }
 
