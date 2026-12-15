@@ -1,19 +1,25 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { AgoraCommentsSheet } from '@/components/agora/agora-comments-sheet';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
 import { AfterglowSection } from '@/components/log/afterglow-section';
 import { ClubEventsStrip } from '@/components/log/club-events-strip';
+import type { HomeMode } from '@/components/log/log-modes';
 import { logKindOf, LogPostCard, StudyMoment } from '@/components/log/log-post-card';
+import { PlaceTiles, placeColor } from '@/components/log/place-tiles';
 import { StoryRail } from '@/components/log/story-rail';
+import { Icon } from '@/components/ui/icon';
+import { V2 } from '@/components/v2/tokens';
 import { VerifyCampusCard } from '@/components/identity-v2/verify-campus-card';
 import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
 import { fetchAgoraFeed } from '@/lib/api/agora';
 import { fetchMyFriends } from '@/lib/api/friends';
+import { fetchPlaceFeed, fetchPlaceTiles, type PlaceTile } from '@/lib/api/place-feed';
 import { useAuth } from '@/lib/auth/auth-context';
 import { fetchFriendsOnMap } from '@/lib/api/presence';
 import { getErrorMessage } from '@/lib/errors';
@@ -45,6 +51,13 @@ import type { AgoraItem, AgoraScope } from '@/types/database';
 // Every page is narrowed here, client-side, to: you, your friends, your own campfires/forests, and
 // strangers from your own university. With nothing left, the empty state asks you to invite or post.
 // (Server-side, 'log'/'everyone' still return cross-campus public posts; this is display-only.)
+//
+// PEOPLE ↔ PLACES (21_FIX_map_nav_v4 §E2; the pill is LogModes). In Places the feed itself is
+// untouched — only the stories row becomes place tiles. Tapping a tile swaps the list's data to that
+// place's posts (get_place_feed, 0327: anyone's post made there, by each post's own audience — NOT
+// narrowed by the your-campus rule above, the place already is your campus) with a "Library · n here
+// now" line that opens the place. Tapping it again, or going back to People, restores the feed and
+// the scroll position it had. Without 0327 on the server the filter shows a quiet empty state.
 
 const PAGE = 30;
 
@@ -89,7 +102,14 @@ function tonightFirst(items: AgoraItem[]): AgoraItem[] {
   return [...tonight, ...items.filter((i) => Date.parse(i.created_at) < since)];
 }
 
-export function DailyLog() {
+/** "48 here now" when the count clears the server's privacy threshold; otherwise no number. */
+function hereNow(t: PlaceTile): string {
+  if (t.live_count !== null) return `${t.live_count} here now`;
+  if (t.friends_here > 0) return t.friends_here === 1 ? '1 friend here now' : `${t.friends_here} friends here now`;
+  return t.level === 'quiet' ? 'quiet right now' : 'live now';
+}
+
+export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
   const router = useRouter();
   const [items, setItems] = useState<AgoraItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +126,112 @@ export function DailyLog() {
   // The friend set the last load filtered with, so paging filters the same way.
   const friendsRef = useRef<Set<string>>(new Set());
   const { isSaved, toggle } = useLogSaves();
+
+  // ── Places (§E2) ──
+  const listRef = useRef<FlatList<AgoraItem>>(null);
+  const scrollY = useRef(0);
+  const feedScrollY = useRef(0);
+  const [tiles, setTiles] = useState<PlaceTile[] | null>(null);
+  const [place, setPlace] = useState<PlaceTile | null>(null);
+  // null = loading; 'unavailable' = the server has no place feed yet (pre-0327).
+  const [placeItems, setPlaceItems] = useState<AgoraItem[] | 'unavailable' | null>(null);
+  const [placeLoadingMore, setPlaceLoadingMore] = useState(false);
+  const placeDone = useRef(false);
+  // Drops a slow response for a place the user has already left.
+  const placeReq = useRef(0);
+
+  // Back to People clears the place filter (adjusted during render, like the Home screen's pane).
+  // A late place response is harmless: nothing reads placeItems without a place.
+  const [seenMode, setSeenMode] = useState(mode);
+  if (mode !== seenMode) {
+    setSeenMode(mode);
+    if (mode === 'people' && place) {
+      setPlace(null);
+      setPlaceItems(null);
+    }
+  }
+
+  // Leaving a filter puts the feed back where it was when the first tile was tapped.
+  const filtered = place !== null;
+  const wasFiltered = useRef(false);
+  useEffect(() => {
+    if (wasFiltered.current && !filtered) {
+      const y = feedScrollY.current;
+      requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: y, animated: false }));
+    }
+    wasFiltered.current = filtered;
+  }, [filtered]);
+
+  const loadTiles = useCallback(async () => {
+    const next = await fetchPlaceTiles(profile?.university);
+    setTiles(next);
+    // Keep the open filter's header current (its live count).
+    setPlace((cur) => (cur ? (next.find((t) => t.place_id === cur.place_id) ?? cur) : cur));
+  }, [profile?.university]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (mode === 'places') void loadTiles();
+    }, [mode, loadTiles])
+  );
+
+  const loadPlace = useCallback(async (placeId: string) => {
+    const req = ++placeReq.current;
+    placeDone.current = false;
+    try {
+      const raw = await fetchPlaceFeed(placeId, null, PAGE);
+      if (req !== placeReq.current) return;
+      if (raw === null) {
+        setPlaceItems('unavailable');
+        return;
+      }
+      if (raw.length < PAGE) placeDone.current = true;
+      const withMeta = await withPostMeta(raw);
+      if (req === placeReq.current) setPlaceItems(withMeta);
+    } catch {
+      if (req === placeReq.current) setPlaceItems((prev) => (Array.isArray(prev) ? prev : []));
+    }
+  }, []);
+
+  const onSelectPlace = useCallback(
+    (t: PlaceTile) => {
+      if (place?.place_id === t.place_id) {
+        // Same tile again: back to the unchanged feed, where it was.
+        placeReq.current++;
+        setPlace(null);
+        setPlaceItems(null);
+        return;
+      }
+      if (!place) feedScrollY.current = scrollY.current;
+      setPlace(t);
+      setPlaceItems(null);
+      void loadPlace(t.place_id);
+    },
+    [place, loadPlace]
+  );
+
+  const loadMorePlace = useCallback(async () => {
+    if (!place || !Array.isArray(placeItems) || !placeItems.length || placeDone.current || placeLoadingMore) return;
+    const req = placeReq.current;
+    setPlaceLoadingMore(true);
+    try {
+      const last = placeItems[placeItems.length - 1];
+      const raw = await fetchPlaceFeed(place.place_id, { created_at: last.created_at, id: last.id }, PAGE);
+      if (req !== placeReq.current || raw === null) return;
+      if (raw.length < PAGE) placeDone.current = true;
+      const more = await withPostMeta(raw);
+      if (req !== placeReq.current) return;
+      setPlaceItems((prev) => {
+        if (!Array.isArray(prev)) return prev;
+        const seen = new Set(prev.map(logItemKey));
+        return [...prev, ...more.filter((m) => !seen.has(logItemKey(m)))];
+      });
+    } catch {
+      // Retried by the next end-reached.
+    } finally {
+      setPlaceLoadingMore(false);
+    }
+  }, [place, placeItems, placeLoadingMore]);
 
   const load = useCallback(async () => {
     try {
@@ -183,7 +309,10 @@ export function DailyLog() {
     return usedScope === 'friends' ? all : [];
   }, [items, friendIds, usedScope]);
   // One batched read of every author's public loadout (FIX-J: flare/flame/card on feed posts).
-  const authorIds = useMemo(() => (items ?? []).map((i) => i.user_id), [items]);
+  const authorIds = useMemo(
+    () => [...(items ?? []), ...(Array.isArray(placeItems) ? placeItems : [])].map((i) => i.user_id),
+    [items, placeItems]
+  );
   const loadouts = usePublicLoadouts(authorIds);
   useRefreshPublicLoadoutsOnFocus(authorIds);
 
@@ -191,23 +320,53 @@ export function DailyLog() {
   const onComment = useCallback((item: AgoraItem) => setCommenting(item), []);
   const onCountChange = useCallback((itemId: string, count: number) => {
     setItems((prev) => prev?.map((i) => (i.id === itemId ? { ...i, comments: count } : i)) ?? prev);
+    setPlaceItems((prev) => (Array.isArray(prev) ? prev.map((i) => (i.id === itemId ? { ...i, comments: count } : i)) : prev));
   }, []);
+
+  const placeList = Array.isArray(placeItems) ? placeItems : [];
 
   return (
     <>
       <FlatList
-        data={shown}
+        ref={listRef}
+        data={filtered ? placeList : shown}
         keyExtractor={logItemKey}
+        onScroll={(e) => {
+          scrollY.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={64}
         contentContainerStyle={styles.list}
         ItemSeparatorComponent={Separator}
         ListHeaderComponent={
           <View>
             {/* Scrolls away with the feed (audit B #6); dismissible, remembered per account. */}
             <VerifyCampusCard />
-            <StoryRail items={friendItems} liveFriendIds={liveFriendIds} />
-            <AfterglowSection items={items ?? []} />
-            <ClubEventsStrip />
-            {items && items.length > 0 && (usedScope === 'all' || usedScope === 'everyone') ? (
+            {/* The only thing Places changes until a tile is tapped: this row (quick crossfade). */}
+            <Animated.View key={mode} entering={FadeIn.duration(180)}>
+              {mode === 'places' ? (
+                <PlaceTiles tiles={tiles} selectedId={place?.place_id ?? null} onSelect={onSelectPlace} />
+              ) : (
+                <StoryRail items={friendItems} liveFriendIds={liveFriendIds} />
+              )}
+            </Animated.View>
+            {place ? (
+              <Pressable
+                style={styles.placeLine}
+                onPress={() => router.navigate({ pathname: '/map', params: { place: place.place_id } } as never)}
+                accessibilityRole="button"
+                accessibilityLabel={`${place.name}, ${hereNow(place)}`}
+                accessibilityHint="Opens the place">
+                <View style={[styles.placeDot, { backgroundColor: placeColor(place.category) }]} />
+                <Text style={styles.placeLineText} numberOfLines={1}>
+                  <Text style={styles.placeLineName}>{place.short_label}</Text>
+                  {` · ${hereNow(place)}`}
+                </Text>
+                <Icon name="forward" size={14} color={V2.dim} />
+              </Pressable>
+            ) : null}
+            {filtered ? null : <AfterglowSection items={items ?? []} />}
+            {filtered ? null : <ClubEventsStrip />}
+            {!filtered && items && items.length > 0 && (usedScope === 'all' || usedScope === 'everyone') ? (
               <Text style={styles.fallback}>
                 {usedScope === 'all' ? 'Nothing from friends yet, so here’s your campfires.' : 'Nothing from friends yet, so here’s your campus.'}
               </Text>
@@ -219,7 +378,19 @@ export function DailyLog() {
           return logKindOf(item) === 'moment' ? <StudyMoment {...props} /> : <LogPostCard {...props} />;
         }}
         ListEmptyComponent={
-          items === null ? (
+          filtered ? (
+            placeItems === null ? (
+              <ActivityIndicator color={Colors.navEmber} style={styles.loader} />
+            ) : (
+              <View style={styles.empty}>
+                <Text style={styles.placeEmpty}>
+                  {placeItems === 'unavailable'
+                    ? `Posts from ${place.short_label} will show up here soon.`
+                    : `Nothing posted at ${place.short_label} yet.`}
+                </Text>
+              </View>
+            )
+          ) : items === null ? (
             <ActivityIndicator color={Colors.navEmber} style={styles.loader} />
           ) : (
             <View style={styles.empty}>
@@ -234,15 +405,21 @@ export function DailyLog() {
             </View>
           )
         }
-        ListFooterComponent={loadingMore ? <ActivityIndicator color={Colors.navEmber} style={styles.more} /> : null}
-        onEndReached={() => void loadMore()}
+        ListFooterComponent={
+          (filtered ? placeLoadingMore : loadingMore) ? <ActivityIndicator color={Colors.navEmber} style={styles.more} /> : null
+        }
+        onEndReached={() => void (filtered ? loadMorePlace() : loadMore())}
         onEndReachedThreshold={0.6}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={async () => {
               setRefreshing(true);
-              await load();
+              await Promise.all([
+                load(),
+                mode === 'places' ? loadTiles() : null,
+                place ? loadPlace(place.place_id) : null,
+              ]);
               setRefreshing(false);
             }}
             tintColor={Colors.navEmber}
@@ -277,4 +454,9 @@ const styles = StyleSheet.create({
   emptyBtnText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: '#2a1206' },
   emptyLink: { paddingVertical: 8, paddingHorizontal: 12 },
   emptyLinkText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: Colors.navEmber },
+  placeLine: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
+  placeDot: { width: 8, height: 8, borderRadius: 4 },
+  placeLineText: { flexShrink: 1, fontFamily: Fonts.bodySemiBold, fontSize: 13, color: V2.dim },
+  placeLineName: { fontFamily: Fonts.bodyBold, color: V2.ink },
+  placeEmpty: { fontFamily: Fonts.body, fontSize: 13, color: Colors.spaceDim, textAlign: 'center' },
 });
