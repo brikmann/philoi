@@ -9,6 +9,7 @@ import { VerifyCampusCard } from '@/components/identity-v2/verify-campus-card';
 import { AfterglowModeButton, LogModes } from '@/components/log/log-modes';
 import { AppTopBar } from '@/components/nav/app-top-bar';
 import { RoomsTab } from '@/components/rooms/rooms-tab';
+import { ShellIconButton, ShellTopBar } from '@/components/v2/shell/shell-top-bar';
 import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts } from '@/constants/theme';
 import { useClubMode } from '@/lib/club/club-mode';
@@ -63,7 +64,16 @@ export default function HomeScreen() {
   if (UI_V2) {
     return (
       <SafeAreaView edges={['top']} style={styles.safe}>
-        <AppTopBar right={<AfterglowModeButton />} />
+        {/* v4 shell (spec 21 §E): ＋ Post · wordmark · moon · search · bell. Search is Discover's
+            door now that it has no slot on the bar (/social = the discovery board). */}
+        <ShellTopBar
+          right={
+            <>
+              <AfterglowModeButton />
+              <ShellIconButton glyph="search" label="Search" onPress={() => router.navigate('/social')} />
+            </>
+          }
+        />
         {/* QA3: campus email verification lives at the top of the Log feed (daily-log header), after
             onboarding — never inside it — and scrolls away with the feed. */}
         <LogModes />
