@@ -2,14 +2,15 @@ import { Image } from 'expo-image';
 import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AgoraAchievementPicker, AgoraLockInPicker, type AchievementChoice } from '@/components/agora/agora-pickers';
 import { formatBytes } from '@/components/chat/chat-attachments';
-import { ChatAttachSheet } from '@/components/v2/chat/attach-sheet';
+import { ChatAttachSheet, type ChatAttachOption } from '@/components/v2/chat/attach-sheet';
+import { afterglowBody, cheerBody, liveLocationBody, pollBody, sessionBody } from '@/components/v2/chat/dm-cards';
+import { AfterglowPickerSheet, LiveLocationSheet, PollSheet } from '@/components/v2/chat/dm-share-sheets';
 import { sharedLocationBody } from '@/components/v2/chat/shared-location';
-import type { AttachOption } from '@/components/v2/composer-blocks';
 import { EmberFill } from '@/components/ui/ember-fill';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { TextInput } from '@/components/ui/text-input';
@@ -37,8 +38,11 @@ import {
   type ChatScope,
 } from '@/lib/api/chat';
 import { fetchProfileIdentity } from '@/lib/api/identity';
+import { LiveLocationUnavailableError, shareLiveLocationWith, type SharingMinutes } from '@/lib/api/live-location';
 import { getErrorMessage } from '@/lib/errors';
+import { isNightlifeHours } from '@/lib/nightlife-hours';
 import type { LivePlace } from '@/lib/api/presence';
+import type { AgoraItem } from '@/types/database';
 import type { Anthem } from '@/types/social';
 
 // THE CHAT COMPOSER — the Agora composer's attach row, sending into a thread (0284, mock 306).
@@ -60,6 +64,14 @@ import type { Anthem } from '@/types/social';
 // `rich` is the 0284 switch. Without it this is the old composer — text only, sent through the
 // caller's legacy `onSendText` — and the clip isn't drawn at all, so nothing offers a send the
 // server can't take.
+//
+// v2 DM tray (21_FIX_map_nav_v4 §D): Live location · Log · Cheer · Poll · Afterglow clip · Spot send
+// as TEXT bodies (dm-cards.tsx) through `sendBody`, so they work with or without 0284 (Log rides as
+// a real session attachment only when 0284 is there). Camera · Photos · File need 0284's
+// chat-media; Video also needs CHAT_VIDEO_ENABLED; GIF and Voice have no server home anywhere yet.
+
+/** A tray tile the composer finishes itself (the sheet finishes the venue Spot). */
+type PickKey = Exclude<ChatAttachOption, 'location'>;
 
 type Staged =
   | { id: string; kind: 'image'; uri: string; width?: number }
@@ -101,9 +113,10 @@ export function ChatComposer({
   /**
    * v2 (UI_V2 · agent 10): the clip becomes a (+) that opens the full attachment picker
    * (components/v2/chat/attach-sheet.tsx) instead of the horizontal tray. Absent = the v1 composer,
-   * unchanged. `onChallenge` wires the Challenge tile; without it that tile is disabled.
+   * unchanged. `onChallenge` wires the Challenge tile; without it that tile is disabled. `friend`
+   * (a DM) is who Live location shares with; without it that tile isn't drawn.
    */
-  v2?: { onChallenge?: () => void };
+  v2?: { onChallenge?: () => void; friend?: { id: string; name: string } };
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState(initialDraft ?? '');
@@ -111,6 +124,18 @@ export function ChatComposer({
   const [trayOpen, setTrayOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [picker, setPicker] = useState<'lockin' | 'achievement' | null>(null);
+  // The DM tray's follow-up sheets (dm-share-sheets.tsx) and the one-line notice above the shelf.
+  const [share, setShare] = useState<'live' | 'poll' | 'afterglow' | null>(null);
+  // Sampled when the (+) opens, not per render: Afterglow clip exists only inside nightlife hours.
+  const [night, setNight] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    },
+    []
+  );
   const [sending, setSending] = useState(false);
   // The clip slot, as compose.tsx has it: `preparing` is compress + poster (0…1), `uploading` the
   // PUT during a send (0…1). `videoRun` lets a removed or replaced clip's late finish be ignored.
@@ -277,6 +302,11 @@ export function ChatComposer({
     // upload key from agora-video-upload-url, not a reference to someone's post — the Video button
     // is how a clip gets into a chat.
     if (choice.kind === 'video') return;
+    // Without 0284 a DM can't carry the session itself, so it goes as its card body (dm-cards.tsx).
+    if (!rich) {
+      if (choice.kind === 'lockin') void sendBody(sessionBody(choice.label), 'Could not share that session').catch(() => {});
+      return;
+    }
     const slot = choice.kind === 'lockin' ? 'lockin' : 'achievement';
     setStaged((prev) => [
       ...prev.filter((s) => !(s.kind === 'share' && s.slot === slot)),
@@ -302,43 +332,130 @@ export function ChatComposer({
     stage([{ id: Crypto.randomUUID(), kind: 'anthem', anthem }]);
   }
 
-  /** v2 · "Location" — a real send of a venue-only text body (see shared-location.tsx). */
-  async function sendLocation(place: LivePlace) {
+  /**
+   * One text body, sent on whichever path this server has: chat_send with 0284, the caller's
+   * dm_send without. The tray's card shares (dm-cards.tsx) and the venue Spot all travel this way,
+   * so they work on prod today AND after 0284. Throws (after saying why) so a sheet can stay open.
+   */
+  async function sendBody(body: string, failTitle: string) {
     if (!roomId) return;
-    const body = sharedLocationBody(place.name);
     try {
       if (rich) await chatSend(scope, roomId, body, []);
       else if (onSendText) await onSendText(body);
       else return;
     } catch (e) {
-      Alert.alert('Could not share that spot', getErrorMessage(e, 'Try again.'));
+      Alert.alert(failTitle, getErrorMessage(e, 'Try again.'));
       throw e;
     }
     await Promise.resolve(onSent()).catch(() => {});
   }
 
-  /** What the v2 picker can actually send on this server; everything else is drawn disabled. */
-  const v2Disabled: AttachOption[] = [
+  function flash(text: string) {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    setNotice(text);
+    noticeTimer.current = setTimeout(() => setNotice(null), 2600);
+  }
+
+  /** v2 · "Spot" — a real send of a venue-only text body (see shared-location.tsx). */
+  async function sendLocation(place: LivePlace) {
+    await sendBody(sharedLocationBody(place.name), 'Could not share that spot');
+  }
+
+  /**
+   * Live location (§C.2): start sharing with this friend (0326's share_live_location_with), then post
+   * "Shared live location · 1 hr". The RPC goes first so a server without 0326 never posts a message
+   * promising something that isn't happening; that case is the "isn't available yet" notice.
+   */
+  async function shareLive(minutes: SharingMinutes) {
+    const friend = v2?.friend;
+    if (!friend || !roomId) return;
+    // Foreground permission first: a share the phone can't feed is a dot that never moves. The
+    // position loop itself is the map's (src/lib/location); this only makes sure it can run.
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded on tap, like the document picker
+      const Location = require('expo-location') as typeof import('expo-location');
+      const current = await Location.getForegroundPermissionsAsync();
+      const granted = current.granted || (await Location.requestForegroundPermissionsAsync()).granted;
+      if (!granted) {
+        Alert.alert('Location access needed', 'Philoi needs your location to share it with a friend.');
+        return;
+      }
+    } catch {
+      // No native module in this build: let the server answer whether sharing is possible at all.
+    }
+    try {
+      await shareLiveLocationWith(friend.id, minutes);
+    } catch (e) {
+      if (e instanceof LiveLocationUnavailableError) {
+        setShare(null);
+        flash('Live location isn’t available yet');
+        return;
+      }
+      Alert.alert('Could not share your location', getErrorMessage(e, 'Try again.'));
+      return;
+    }
+    try {
+      await sendBody(liveLocationBody(minutes), 'Sharing, but the message didn’t send');
+    } catch {
+      return;
+    }
+    setShare(null);
+  }
+
+  async function sendPoll(question: string, options: string[]) {
+    await sendBody(pollBody(question, options), 'Could not send the poll');
+    setShare(null);
+  }
+
+  async function sendAfterglow(item: AgoraItem) {
+    try {
+      await sendBody(afterglowBody(item.id, item.place_label ?? null), 'Could not send that moment');
+    } catch {
+      return;
+    }
+    setShare(null);
+  }
+
+  function openSheet() {
+    setNight(isNightlifeHours());
+    setSheetOpen(true);
+  }
+
+  /**
+   * What the v2 picker can actually send on this server; everything else is drawn disabled.
+   *   · camera / photos / file need 0284's private chat-media bucket — no bucket in prod today is
+   *     private to a DM's two members, and a world-listable public bucket is not where a DM photo goes.
+   *   · video also needs chat-video-playback-url deployed and CHAT_VIDEO_ENABLED.
+   *   · gif needs a GIF provider + key; voice needs an audio mime on chat-media. Neither exists.
+   */
+  const v2Disabled: ChatAttachOption[] = [
     ...(!rich || left <= 0 ? (['camera', 'photos', 'file'] as const) : []),
     ...(!videoOn || sending ? (['video'] as const) : []),
-    ...(!rich ? (['from_log'] as const) : []),
     ...(!v2?.onChallenge ? (['challenge'] as const) : []),
-    // No chat send path exists for these yet (no cheer/poll/gif/voice kind on any chat table, and
-    // Afterglow clips are not a chat attachment). Shown, never faked.
-    'cheer',
-    'poll',
     'gif',
     'voice',
-    'afterglow',
   ];
+  /**
+   * The sheet has just started closing when this fires. On iOS a second Modal (or the native image /
+   * document picker) presented while the first is still animating out is silently dropped, so every
+   * follow-up waits for the dismiss. Android doesn't need it.
+   */
+  function pickV2(key: PickKey) {
+    if (Platform.OS === 'ios') setTimeout(() => runPick(key), 450);
+    else runPick(key);
+  }
 
-  function pickV2(key: Exclude<AttachOption, 'location'>) {
+  function runPick(key: PickKey) {
     if (key === 'camera') void takePhoto();
     else if (key === 'photos') void pickPhotos();
     else if (key === 'video') chooseVideoSource();
     else if (key === 'file') void pickFiles();
     else if (key === 'from_log') setPicker('lockin');
     else if (key === 'challenge') v2?.onChallenge?.();
+    else if (key === 'live_location') setShare('live');
+    else if (key === 'poll') setShare('poll');
+    else if (key === 'afterglow') setShare('afterglow');
+    else if (key === 'cheer') void sendBody(cheerBody(), 'Could not send the cheer').catch(() => {});
   }
 
   async function send() {
@@ -508,11 +625,18 @@ export function ChatComposer({
         </ScrollView>
       ) : null}
 
+      {notice ? (
+        <View style={styles.notice} accessibilityLiveRegion="polite" accessibilityRole="alert">
+          <Icon name="info" size={14} color={Colors.ink} />
+          <Text style={styles.noticeText}>{notice}</Text>
+        </View>
+      ) : null}
+
       <View style={styles.inputRow}>
         {leading}
         {v2 ? (
           <Pressable
-            onPress={() => setSheetOpen(true)}
+            onPress={openSheet}
             disabled={!roomId}
             hitSlop={6}
             accessibilityRole="button"
@@ -563,6 +687,8 @@ export function ChatComposer({
           onPick={pickV2}
           onShareLocation={roomId && (rich || onSendText) ? sendLocation : undefined}
           disabled={v2Disabled}
+          night={night}
+          onLiveLocation={v2.friend ? () => pickV2('live_location') : undefined}
           extras={
             rich ? (
               <>
@@ -590,10 +716,30 @@ export function ChatComposer({
         />
       ) : null}
 
+      {rich || v2 ? (
+        <AgoraLockInPicker visible={picker === 'lockin'} onClose={() => setPicker(null)} onPick={choose} />
+      ) : null}
       {rich ? (
+        <AgoraAchievementPicker visible={picker === 'achievement'} onClose={() => setPicker(null)} onPick={choose} />
+      ) : null}
+
+      {v2 ? (
         <>
-          <AgoraLockInPicker visible={picker === 'lockin'} onClose={() => setPicker(null)} onPick={choose} />
-          <AgoraAchievementPicker visible={picker === 'achievement'} onClose={() => setPicker(null)} onPick={choose} />
+          {v2.friend ? (
+            <LiveLocationSheet
+              visible={share === 'live'}
+              friendName={v2.friend.name}
+              onClose={() => setShare(null)}
+              onShare={shareLive}
+            />
+          ) : null}
+          <PollSheet visible={share === 'poll'} onClose={() => setShare(null)} onSend={sendPoll} />
+          <AfterglowPickerSheet
+            visible={share === 'afterglow'}
+            userId={userId}
+            onClose={() => setShare(null)}
+            onPick={sendAfterglow}
+          />
         </>
       ) : null}
     </View>
@@ -761,6 +907,23 @@ const styles = StyleSheet.create({
   },
   trayLabelOn: {
     color: Colors.navEmber2,
+  },
+  notice: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.spacePanel2,
+    borderWidth: 1,
+    borderColor: Colors.spaceLine,
+  },
+  noticeText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12.5,
+    color: Colors.ink,
   },
   inputRow: {
     flexDirection: 'row',
