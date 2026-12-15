@@ -1,4 +1,4 @@
--- PENDING (not in supabase/migrations/, unnumbered) — place_live_counts(): stop the ROW ORDER from
+-- 0331 — place_live_counts(): stop the ROW ORDER from
 -- leaking the sub-threshold head-count the 8-person privacy floor hides.
 --
 -- ─────────────────────────────── WHY ───────────────────────────────
@@ -32,11 +32,12 @@
 -- No shape change. Installed builds see the same rows; only the order of sub-threshold venues
 -- changes (they fall back to sort_order, which is what an empty campus already looks like).
 --
--- ── Before applying ──
+-- ── Applied ──
 --
--- Re-read prod's prosrc for place_live_counts and diff it against the body below (memory:
--- parallel agents clobber replaced functions). If it has moved since 2026-12-15, restate from the
--- live body and change only the ORDER BY. Claim a number on the push branch per MIGRATIONS.md.
+-- 2026-12-15 with Noah's go, single file + `migration repair`. Before applying, the body below was
+-- checked equal to prod's live prosrc except for the ORDER BY.
+
+begin;
 
 create or replace function place_live_counts()
 returns table (
@@ -123,3 +124,5 @@ begin
   end if;
 end;
 $post$;
+
+commit;
