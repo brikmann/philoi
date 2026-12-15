@@ -88,7 +88,7 @@ export function MetricPickerSheet({
             ) : (
               <>
                 <View style={styles.headRow}>
-                  <Text style={styles.title}>Rank by…</Text>
+                  <Text style={styles.title}>Sort the board by…</Text>
                   <Pressable onPress={close} hitSlop={10} accessibilityRole="button">
                     <Text style={styles.done}>Done</Text>
                   </Pressable>
@@ -134,7 +134,7 @@ export function MetricPickerSheet({
                     </View>
                     <UiGlyph name="forward" size={14} color={Colors.spaceFaint} />
                   </Pressable>
-                  <Text style={styles.note}>Every metric re-ranks the board live, within whatever scope you picked.</Text>
+                  <Text style={styles.note}>Every metric re-sorts the board live, within whatever scope you picked.</Text>
                 </ScrollView>
               </>
             )}

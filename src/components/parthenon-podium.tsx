@@ -8,6 +8,7 @@ import { LiveStatusBadge } from '@/components/live-status-badge';
 import { RankBadge } from '@/components/rank-badge';
 import { Crown } from '@/components/ui/crown';
 import { Icon, type IconName } from '@/components/ui/icon';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts } from '@/constants/theme';
 import { BurningName } from '@/components/burning-name';
 import { usePublicLoadouts, type PublicLoadout } from '@/hooks/use-public-loadouts';
@@ -226,7 +227,8 @@ function PodiumColumn({
       )}
       {item.kind === 'person' ? <LiveStatusBadge presence={item.presence} centered /> : null}
       <View style={styles.valueRow}>
-        {item.kind === 'person' && <RankBadge tier={item.tier} division={item.division} size={15} />}
+        {/* Ranks are retired under economy v2: no rank hex on the podium (its metals are placement). */}
+        {item.kind === 'person' && !ECONOMY_V2_ENABLED && <RankBadge tier={item.tier} division={item.division} size={15} />}
         {/* Score in the POSITION's metal (mock 95) — the podium's own colour language, which is why
             it isn't the amber every other number on this screen uses. */}
         {item.valueIcon ? <Icon name={item.valueIcon} size={11} color={metal.mid} /> : null}

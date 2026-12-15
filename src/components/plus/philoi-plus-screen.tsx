@@ -298,7 +298,7 @@ export function PhiloiPlusScreen() {
         ) : (
           <WhiteButton label="Continue" onPress={() => void onContinue()} busy={busy} />
         )}
-        <Text style={styles.fine}>Never pay-to-win. Rank, XP and the Board are the same for everyone.</Text>
+        <Text style={styles.fine}>Never pay-to-win. XP and the Board are the same for everyone.</Text>
         <View style={styles.links}>
           <Text style={styles.link} onPress={() => void onRestore()} accessibilityRole="button">
             {restoring ? 'Restoring…' : 'Restore purchases'}

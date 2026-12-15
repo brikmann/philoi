@@ -366,7 +366,7 @@ export default function VersusScreen() {
           ) : isPrivate ? (
             <SpaceEmpty
               title="They keep their stats private."
-              body="Their rank is hidden, so there is nothing to line up against."
+              body="They're hidden from the boards, so there is nothing to line up against."
               action={<SpaceButton label="Compare someone else" variant="secondary" onPress={() => setStep('lookup')} style={styles.emptyAction} />}
             />
           ) : compareError ? (

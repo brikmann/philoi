@@ -195,7 +195,7 @@ export default function MilestoneScreen() {
           </View>
 
           <Text style={styles.firewall}>
-            Milestones don&rsquo;t affect XP, embers or rank. Philoi rewards the effort; this celebrates
+            Milestones don&rsquo;t affect XP. Philoi rewards the effort; this celebrates
             what it produced.
           </Text>
         </ScrollView>

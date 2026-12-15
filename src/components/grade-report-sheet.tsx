@@ -78,7 +78,7 @@ export function GradeReportSheet({
           {target != null ? (
             <Text style={styles.sub}>The target is {Number(target.toFixed(1))}%.</Text>
           ) : (
-            <Text style={styles.sub}>Everyone in the campfire is ranked on what they report.</Text>
+            <Text style={styles.sub}>Everyone in the campfire is placed on what they report.</Text>
           )}
 
           <View style={styles.fieldRow}>

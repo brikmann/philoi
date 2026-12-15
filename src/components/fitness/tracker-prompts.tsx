@@ -133,7 +133,7 @@ export function BoardTrackerBanner({ style }: { style?: StyleProp<ViewStyle> }) 
   return (
     <ConnectStrip
       icon="chart"
-      title="Connect a tracker to rank here"
+      title="Connect a tracker to join this board"
       sub="Synced workouts count toward this board"
       dashed
       style={style}

@@ -16,8 +16,8 @@ import { useMyGroups } from '@/hooks/use-my-groups';
 import { setActivityStatusPrefs } from '@/lib/api/friend-activity';
 import { deleteMyAccount } from '@/lib/api/groups';
 import { setLiveStatusPrefs, type LiveStatusPrefs } from '@/lib/api/presence';
-import { rankVisibilityOf, setRankVisibility } from '@/lib/api/privacy';
 import { setMyPhotoVisibility } from '@/lib/api/profile';
+import { rankVisibilityOf, setRankVisibility } from '@/lib/api/privacy';
 import { track } from '@/lib/analytics';
 import { fetchMyPatternsShare, setMyPatternsShare, type PatternsShare } from '@/lib/api/friend-patterns';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -100,7 +100,9 @@ const LOCATION_OPTIONS: { value: LocationAudience; label: string }[] = [
   { value: 'nobody', label: 'Nobody' },
 ];
 
-const RANK_OPTIONS: { value: RankVisibility; label: string }[] = [
+// profiles.rank_visibility (0217) still governs who sees you on the Board (board-v2 reads the same
+// dial), so the control stays — only the retired word "rank" goes (economy v2: ranks are retired).
+const BOARD_VISIBILITY_OPTIONS: { value: RankVisibility; label: string }[] = [
   { value: 'public', label: 'Everyone' },
   { value: 'friends', label: 'Friends' },
   { value: 'private', label: 'Just me' },
@@ -242,7 +244,7 @@ export function SettingsV2() {
   // Real, server-backed privacy (same RPCs/columns as the production screen) — optimistic with
   // rollback, because a control left showing "hidden" after a failed write is a lie about privacy.
   const [photoVisibility, setPhotoVisibilityState] = useState<PhotoVisibility>(profile?.photo_visibility ?? 'campfires');
-  const [rankVisibility, setRankVisibilityState] = useState<RankVisibility>(rankVisibilityOf(profile));
+  const [boardVisibility, setBoardVisibilityState] = useState<RankVisibility>(rankVisibilityOf(profile));
   const [livePrefs, setLivePrefsState] = useState<Required<LiveStatusPrefs>>({
     show_live_status: profile?.show_live_status ?? true,
     show_live_activity: profile?.show_live_activity ?? true,
@@ -296,13 +298,13 @@ export function SettingsV2() {
     setMyPhotoVisibility(next).catch(() => setPhotoVisibilityState(prev));
   }
 
-  function handleRank(next: RankVisibility) {
-    if (next === rankVisibility) return;
-    const prev = rankVisibility;
-    setRankVisibilityState(next);
+  function handleBoardVisibility(next: RankVisibility) {
+    if (next === boardVisibility) return;
+    const prev = boardVisibility;
+    setBoardVisibilityState(next);
     setRankVisibility(next)
       .then(() => refreshProfile?.())
-      .catch(() => setRankVisibilityState(prev));
+      .catch(() => setBoardVisibilityState(prev));
   }
 
   function handlePatternsShare(next: PatternsShare) {
@@ -469,11 +471,11 @@ export function SettingsV2() {
             <Divider />
             <Segmented
               icon="ribbon"
-              label="Who sees my rank"
-              sub="Rewards are identical either way — this only hides you."
-              options={RANK_OPTIONS}
-              value={rankVisibility}
-              onChange={handleRank}
+              label="Who sees me on the Board"
+              sub="Your XP is identical either way — this only hides you."
+              options={BOARD_VISIBILITY_OPTIONS}
+              value={boardVisibility}
+              onChange={handleBoardVisibility}
             />
             <Divider />
             <Segmented
@@ -648,7 +650,7 @@ export function SettingsV2() {
             <View style={styles.grabber} />
             <Text style={styles.sheetTitle}>Delete account</Text>
             <Text style={styles.sheetSub}>
-              This permanently deletes your profile, posts, photos, streaks and rank, and your campfire memberships. It
+              This permanently deletes your profile, posts, photos, streaks and XP, and your campfire memberships. It
               can&apos;t be undone.
             </Text>
             <Text style={styles.sheetSub}>

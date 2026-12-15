@@ -48,7 +48,7 @@ import { Screen } from '@/components/ui/screen';
 import { SpaceButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { WorkoutLog } from '@/components/workout-log';
-import { UI_V2 } from '@/constants/feature-flags';
+import { ECONOMY_V2_ENABLED, UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useActiveWorkout } from '@/hooks/use-active-workout';
 import { useCindy } from '@/hooks/use-cindy';
@@ -1181,8 +1181,9 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
             ref={fireCardRef}
             handle={profile?.handle ?? null}
             streakDays={streakAfter}
-            tier={rankAfter?.tier ?? 'bronze'}
-            division={rankAfter?.division ?? 3}
+            // Ranks are retired under economy v2: no rank hex on the card.
+            tier={ECONOMY_V2_ENABLED ? undefined : (rankAfter?.tier ?? 'bronze')}
+            division={ECONOMY_V2_ENABLED ? undefined : (rankAfter?.division ?? 3)}
           />
         </View>
       </LockInScreenFrame>

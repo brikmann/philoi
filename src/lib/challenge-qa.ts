@@ -809,7 +809,7 @@ export function scoringPrompt(a: QaAnswers, route: VerdictRoute): string {
       : a.who === 'friend'
         ? `It's a duel against ${a.opponent?.name ?? 'a friend'} — whoever is further along when it ends wins.`
         : p.branch === 'placement'
-          ? `It's a placement race for ${fire} — the whole campfire ranked on most by the deadline. There is no target.`
+          ? `It's a placement race for ${fire} — the whole campfire placed on most by the deadline. There is no target.`
           : p.branch === 'pooled'
             ? `It's a shared total for ${fire} — everyone's ${p.metric === 'distance' ? 'distance' : p.metric === 'volume' ? 'weight lifted' : 'lock-in time'} counts toward ONE combined target, not each person's own${a.contributorReward ? ', and the top contributor is paid when it is hit' : ''}.`
             : p.branch === 'collective'

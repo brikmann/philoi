@@ -34,6 +34,7 @@ import {
   type CosmeticKind,
 } from '@/components/tutorial/tour-art';
 import { Icon } from '@/components/ui/icon';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { getItem } from '@/lib/economy/catalog';
@@ -101,7 +102,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
   const you = displayName?.split(' ')[0]?.trim() || 'friend';
   const at = handle ? `@${handle}` : '@you';
 
-  return [
+  const cards: TutorialCard[] = [
     // ─────────────────────────── WELCOME ───────────────────────────
     {
       key: 'welcome',
@@ -191,7 +192,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       ],
       steps: [
         <MiniScreen key="p">
-          <MiniHeader nav="profile" title={at} right="Diamond III" />
+          <MiniHeader nav="profile" title={at} />
           <Text style={styles.sectionLabel}>Discipline relics</Text>
           <View style={styles.relics}>
             {RELIC_SHELF.map((r) => (
@@ -371,7 +372,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       cindy: [
         'Standings live in You. They start with your friends — how your crew is doing this week.',
         'Want your program, your uni and everyone too? That’s one switch: Show me global standings.',
-        'It’s off unless you turn it on — Philoi never pushes you a rank you didn’t ask for.',
+        'It’s off unless you turn it on — Philoi never pushes you a standing you didn’t ask for.',
       ],
       steps: [
         <MiniScreen key="lb0">
@@ -389,7 +390,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
         <MiniScreen key="lb2">
           <MiniHeader nav="leaderboards" title="Standings" />
           <MiniTabs names={['Friends']} active={0} />
-          <MiniRow glyph="·" title="No rank pushes unless you opt in" highlight />
+          <MiniRow glyph="·" title="No standings pushes unless you opt in" highlight />
         </MiniScreen>,
       ],
     },
@@ -418,13 +419,13 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       key: 'agora',
       title: 'The Agora',
       cindy: [
-        'The Agora is your campus feed — rank-ups, lock-ins and photos from everyone at school. React, hype each other up, catch the momentum. 🔥',
+        'The Agora is your campus feed — milestones, lock-ins and photos from everyone at school. React, hype each other up, catch the momentum. 🔥',
       ],
       steps: [
         <MiniScreen key="ag">
           <MiniHeader nav="agora" title="The Agora" />
           <View style={styles.post}>
-            <MiniRow glyph="A" title="Ava · reached Diamond I" sub="a new tier · 2m" />
+            <MiniRow glyph="A" title="Ava · 30-day streak" sub="a milestone · 2m" />
             <View style={styles.reacts}>
               <MiniChip icon="comment" label="comment" color={Colors.muted} />
               <MiniChip icon="cheer" label="cheered" color={Colors.amber} />
@@ -446,12 +447,12 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       key: 'share',
       title: 'Share your wins',
       cindy: [
-        'Hit a milestone — a rank-up, a relic, a monster lock-in? Philoi builds you a share card for it. Tap Share.',
+        'Hit a milestone — a streak, a relic, a monster lock-in? Philoi builds you a share card for it. Tap Share.',
         'Send it three ways: the Agora, your Campfire, or straight to your story so the whole world knows. 🌍',
       ],
       steps: [
         <MiniScreen center key="s0">
-          <ShareCard big="RANK UP" sub="Diamond II → Diamond III" art={<FlameGlyph size={36} />} user={at} kicker="PHILOI" />
+          <ShareCard big="30 DAYS" sub="streak still burning" art={<FlameGlyph size={36} />} user={at} kicker="PHILOI" />
           <MiniButton icon="share" label="Share this" style={styles.shareBtn} />
         </MiniScreen>,
         <MiniScreen key="s1">
@@ -460,7 +461,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
           <MiniRow icon="campfire" title="Send to your Campfire" sub="Hype up your crew" />
           <MiniRow icon="camera" title="Share to your story" sub="IG / Snap — the whole world" />
           <MiniMuted color={Colors.amber} icon="flame" trailing>
-            Rank-ups hit different on socials
+            Wins hit different on socials
           </MiniMuted>
         </MiniScreen>,
       ],
@@ -627,7 +628,11 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       steps: [<FlamePassPreview key="fp" you={you} />],
     },
   ];
+  // Ranks are retired under economy v2 (lifetime XP only): the rank-ladder card is not taught.
+  return ECONOMY_V2_ENABLED ? cards.filter((c) => !RANK_ONLY_CARDS.has(c.key)) : cards;
 }
+
+const RANK_ONLY_CARDS = new Set(['ranks']);
 
 /** Mock 226's board: three names, the middle one — yours — on fire. */
 function FlamePassPreview({ you }: { you: string }) {

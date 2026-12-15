@@ -10,6 +10,7 @@ import { RankBadge } from '@/components/rank-badge';
 import { FlameLogo } from '@/components/ui/flame-logo';
 import { Screen } from '@/components/ui/screen';
 import { SpaceEmpty, SpaceHeader, SPACE_GUTTER } from '@/components/ui/space-kit';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useNotifications } from '@/hooks/use-notifications';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -30,13 +31,20 @@ import type { NotificationEvent, NotificationImageShape, RankTierName } from '@/
 // log — so they only draw for someone who has turned "Show me global standings" on.
 const STANDING_TYPES = new Set(['daily_placement', 'season_ending']);
 
+// Economy v2: ranks are retired. Every rank row (ranked_up, friend_ranked_up, rank_dropped,
+// season_new_rank, ...) is hidden — including historical rows the server wrote before the purge.
+const isRankRow = (n: NotificationEvent) => /rank/i.test(n.type);
+
 export default function NotificationsScreen() {
   const router = useRouter();
   const { items: allItems, loading, error, refreshItems, markAllRead } = useNotifications();
   const { profile } = useAuth();
   const competing = competitionOptedIn(profile);
   const items = useMemo(
-    () => (competing ? allItems : allItems.filter((n) => !STANDING_TYPES.has(n.type))),
+    () =>
+      allItems.filter(
+        (n) => (competing || !STANDING_TYPES.has(n.type)) && !(ECONOMY_V2_ENABLED && isRankRow(n))
+      ),
     [allItems, competing]
   );
 

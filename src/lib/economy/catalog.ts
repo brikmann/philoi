@@ -543,7 +543,7 @@ const BANNERS: CatalogItem[] = [
     lore: 'Black stone tiers rising into the dark. Every seat is watching.',
     art: { kind: 'banner', from: '#0F0D14', to: '#F5C542' } }),
   item({ id: 'banner-the-great-forge', name: 'The Great Forge', type: 'BANNER', rarity: 'legendary', acquisition: 'box',
-    lore: 'The hall where ranks are hammered out of raw resolve.',
+    lore: 'The hall where legends are hammered out of raw resolve.',
     art: { kind: 'banner', from: '#5a3a12', to: '#FFB800' } }),
 ];
 
@@ -559,7 +559,7 @@ const AUDIO: CatalogItem[] = [
   item({ id: 'audio-monastery-drone', name: 'Monastery Drone', type: 'AUDIO', rarity: 'epic', acquisition: 'box',
     lore: 'A single held note from people who gave their lives to focus.', art: { kind: 'audio', from: '#a06cd5', to: '#e7ddf5' } }),
   item({ id: 'audio-lofi-lullaby', name: 'Lofi Lullaby', type: 'AUDIO', rarity: 'epic', acquisition: 'box',
-    lore: '"I heard Lofee Girl was ranked Diamond II in Philoi."', art: { kind: 'audio', from: '#a06cd5', to: '#FFD27A' } }),
+    lore: '"I heard Lofee Girl locked in for nine hundred hours straight."', art: { kind: 'audio', from: '#a06cd5', to: '#FFD27A' } }),
   item({ id: 'audio-deep-space-sub-bass', name: 'Deep Space Sub-Bass', type: 'AUDIO', rarity: 'legendary', acquisition: 'box',
     lore: "The sound the void makes when it's thinking. Felt more than heard.", art: { kind: 'audio', from: '#14111C', to: '#F5C542' } }),
 ];
@@ -607,7 +607,9 @@ const RELICS: CatalogItem[] = [
     lore: "Zeus' bolt was forged on this thing. It's that strong.",
     art: { kind: 'relic', from: '#4a4460', to: '#F5C542' } }),
   item({ id: 'relic-prometheus-shard', name: "Prometheus' Shard", type: 'RELIC', rarity: 'mythic', acquisition: 'earned',
-    howToGet: 'Reach Primordial and bring a friend into the fire.',
+    // Ranks are retired (economy v2): the secret's hint stops naming a rank tier. No runtime import
+    // of the flag here — scripts/load-catalog.js loads this file bare (check:cosmetic-rarity).
+    howToGet: 'A secret. Keep the fire going and bring a friend into it.',
     lore: 'You are now one of us. Spread your fire to all of humanity to rise and ascend.',
     art: { kind: 'relic', from: '#FF2A2A', to: '#FFD27A' } }),
   // ── added with migration 0119 (ITEM_CATALOG §4a / §4a-3) ──
@@ -1045,7 +1047,7 @@ export function isDefaultItem(id: string): boolean {
  * direct-buy row never see them and salvage refuses them (0213) — prestige, not currency. The ramp
  * is the tier's own metal (RANK_TIER_METAL outer → inner), so the flame reads as the badge lit.
  */
-const RANK_SET: CatalogItem[] = [
+const RANK_SET_V1: CatalogItem[] = [
   item({ id: 'flame-rank-silver', name: 'Quicksilver Flame', type: 'FLAME', rarity: 'rare', acquisition: 'earned', archetype: 'ember',
     howToGet: 'Reach Silver I.',
     lore: 'The first metal the climb strikes. It runs like water and never once sits still.',
@@ -1085,6 +1087,10 @@ const RANK_SET: CatalogItem[] = [
 ];
 
 /** The rank set's ids, lowest tier first — the order the crates mint them in. */
+// Ranks are retired (economy v2): owners keep these flames, but their "how to get" stops naming a
+// rank tier (no one can earn them any more). Unconditional — this file takes no runtime imports.
+const RANK_SET: CatalogItem[] = RANK_SET_V1.map((i) => ({ ...i, howToGet: 'An early-climber original. No longer earnable.' }));
+
 export const RANK_SET_IDS: readonly string[] = RANK_SET.map((i) => i.id);
 
 // ───────────────────────────── Meme Monday drops (0243) ─────────────────────────────

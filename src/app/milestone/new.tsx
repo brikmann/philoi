@@ -237,7 +237,7 @@ export default function NewMilestoneScreen() {
               <SettingsGlyph name="shield" size={14} color={Colors.green} />
               <Text style={styles.firewallText}>
                 Milestones are just for sharing — they <Text style={styles.firewallStrong}>don&rsquo;t</Text> affect
-                XP, embers, or rank. Philoi rewards the effort; this celebrates what it produced.
+                XP. Philoi rewards the effort; this celebrates what it produced.
               </Text>
             </View>
 

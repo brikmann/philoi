@@ -1,3 +1,4 @@
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { supabase } from '@/lib/supabase';
 import type { NotificationPrefs } from '@/types/database';
 
@@ -137,12 +138,13 @@ export const NOTIFICATION_CATEGORIES: {
   },
   {
     key: 'cat_season_rank',
-    label: 'Season & rank',
+    // Ranks are retired under economy v2: the category keeps its key, loses the word.
+    label: ECONOMY_V2_ENABLED ? 'Season & rewards' : 'Season & rank',
     description: 'Season results, crates, badges and rewards to collect',
     // 0201 · reward_ready (crates), badge_earned and pass_unlocked are all filed here.
     covers: [
       'Season ending and season results',
-      'Rank-ups',
+      ...(ECONOMY_V2_ENABLED ? [] : ['Rank-ups']),
       'Crates and rewards waiting to be collected',
       'New badges and your Flame Pass',
       // 0205 · daily_placement is filed under season_rank, so this switch mutes it even though it

@@ -1,5 +1,6 @@
 import type { Ionicons } from '@expo/vector-icons';
 
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors } from '@/constants/theme';
 import { getItem, type CatalogItem } from '@/lib/economy/catalog';
 import { SEASON, passLevelLabel } from '@/lib/economy/forge-pass';
@@ -206,6 +207,8 @@ export function attachmentView(
     }
 
     case 'rank': {
+      // Ranks are retired under economy v2: a historical rank share draws nothing.
+      if (ECONOMY_V2_ENABLED) return null;
       const tier = snap.tier as RankTierName | undefined;
       const metal = tier ? RANK_TIER_METAL[tier] : undefined;
       return {
@@ -396,7 +399,8 @@ export function itemAttachments(
         : [];
 
   return raw
-    .filter((a) => Boolean(a?.kind))
+    // Ranks are retired under economy v2: drop historical rank attachments before anything counts them.
+    .filter((a) => Boolean(a?.kind) && !(ECONOMY_V2_ENABLED && a.kind === 'rank'))
     .sort((a, b) => attachRank(a.kind) - attachRank(b.kind));
 }
 

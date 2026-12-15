@@ -1,3 +1,4 @@
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { supabase } from '@/lib/supabase';
 import type {
   DisputeResult,
@@ -20,7 +21,9 @@ import type { WorkoutSet } from '@/types/database';
 export async function fetchMetricCatalog(): Promise<MetricCatalogRow[]> {
   const { data, error } = await supabase.from('metric_catalog').select('*').order('sort');
   if (error) throw error;
-  return data ?? [];
+  // Ranks are retired under economy v2: the 'Rank' stat (unit 'rank', rank_ordinal) is never offered.
+  const rows = (data ?? []) as MetricCatalogRow[];
+  return ECONOMY_V2_ENABLED ? rows.filter((r) => r.unit !== 'rank') : rows;
 }
 
 export async function fetchMetricLeaderboard(args: {

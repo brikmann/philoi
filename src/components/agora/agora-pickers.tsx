@@ -146,7 +146,7 @@ export function AgoraAchievementPicker({
         <ActivityIndicator color={Colors.coral} style={styles.loader} />
       ) : sections.length === 0 ? (
         <Text style={styles.empty}>
-          Nothing here yet. Lock in, rank up, or post a milestone — then come back and show it off.
+          Nothing here yet. Lock in, keep a streak, or post a milestone — then come back and show it off.
         </Text>
       ) : (
         <ScrollView contentContainerStyle={styles.list}>
