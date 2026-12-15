@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { AgoraCommentsSheet } from '@/components/agora/agora-comments-sheet';
@@ -11,13 +11,16 @@ import type { HomeMode } from '@/components/log/log-modes';
 import { logKindOf, LogPostCard, StudyMoment } from '@/components/log/log-post-card';
 import { PlaceTiles, placeColor } from '@/components/log/place-tiles';
 import { StoryRail } from '@/components/log/story-rail';
+import { ReportBlockSheet } from '@/components/report-block-sheet';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { V2 } from '@/components/v2/tokens';
 import { VerifyCampusCard } from '@/components/identity-v2/verify-campus-card';
 import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
-import { fetchAgoraFeed } from '@/lib/api/agora';
+import { onAgoraRemoved } from '@/lib/agora-just-posted';
+import { blockAgoraUser, deleteAgoraPost, fetchAgoraFeed, reportAgora, setMilestoneInAgora } from '@/lib/api/agora';
 import { fetchMyFriends } from '@/lib/api/friends';
 import { fetchPlaceFeed, fetchPlaceTiles, type PlaceTile } from '@/lib/api/place-feed';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -117,6 +120,10 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [usedScope, setUsedScope] = useState<AgoraScope>('log');
   const [commenting, setCommenting] = useState<AgoraItem | null>(null);
+  // Your own card's Delete, someone else's Report / Block (QA 2026-12-15: the Log had neither).
+  const [moreFor, setMoreFor] = useState<AgoraItem | null>(null);
+  const [removeFor, setRemoveFor] = useState<AgoraItem | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [liveFriendIds, setLiveFriendIds] = useState<Set<string>>(() => new Set());
   const [friendIds, setFriendIds] = useState<Set<string> | null>(null);
   const done = useRef(false);
@@ -323,6 +330,68 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
     setPlaceItems((prev) => (Array.isArray(prev) ? prev.map((i) => (i.id === itemId ? { ...i, comments: count } : i)) : prev));
   }, []);
 
+  const dropItem = useCallback((id: string) => {
+    setItems((prev) => prev?.filter((i) => i.id !== id) ?? prev);
+    setPlaceItems((prev) => (Array.isArray(prev) ? prev.filter((i) => i.id !== id) : prev));
+  }, []);
+
+  // A post deleted on its own screen leaves this feed too, not at the next refresh.
+  useEffect(() => onAgoraRemoved(dropItem), [dropItem]);
+
+  // Same split as the Agora: your own item gets Delete, someone else's gets report/block (Apple
+  // 1.2 — every surface that shows UGC needs both).
+  const onMore = useCallback(
+    (item: AgoraItem) => (item.user_id === myId ? setRemoveFor(item) : setMoreFor(item)),
+    [myId]
+  );
+
+  async function confirmRemove() {
+    if (!removeFor || removing) return;
+    const item = removeFor;
+    setRemoving(true);
+    try {
+      if (item.item_type === 'post') await deleteAgoraPost(item.id);
+      // A milestone lives on the author's Journal; taking it out of the feed is the narrower action.
+      else await setMilestoneInAgora(item.id, false);
+      dropItem(item.id);
+      setRemoveFor(null);
+    } catch (e) {
+      setRemoveFor(null);
+      Alert.alert('Could not remove', getErrorMessage(e, 'Something went wrong.'));
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  async function handleBlock() {
+    if (!moreFor || !myId) return;
+    const target = moreFor;
+    try {
+      await blockAgoraUser(myId, target.user_id);
+      setItems((prev) => prev?.filter((i) => i.user_id !== target.user_id) ?? prev);
+      setPlaceItems((prev) => (Array.isArray(prev) ? prev.filter((i) => i.user_id !== target.user_id) : prev));
+    } catch (e) {
+      Alert.alert('Could not block', getErrorMessage(e, 'Something went wrong.'));
+    }
+  }
+
+  async function handleReport() {
+    if (!moreFor || !myId) return;
+    const target = moreFor;
+    try {
+      await reportAgora({
+        reporterId: myId,
+        reportedUserId: target.user_id,
+        reason: 'Reported from the Log',
+        postId: target.item_type === 'post' ? target.id : null,
+      });
+      dropItem(target.id);
+      Alert.alert('Reported', 'Thanks — we’ll take a look. You won’t see this post again.');
+    } catch (e) {
+      Alert.alert('Could not report', getErrorMessage(e, 'Something went wrong.'));
+    }
+  }
+
   const placeList = Array.isArray(placeItems) ? placeItems : [];
 
   return (
@@ -374,7 +443,7 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
           </View>
         }
         renderItem={({ item }) => {
-          const props = { item, saved: isSaved(logItemKey(item)), onComment, onToggleSave, loadout: loadouts[item.user_id] };
+          const props = { item, saved: isSaved(logItemKey(item)), onComment, onToggleSave, onMore, loadout: loadouts[item.user_id] };
           return logKindOf(item) === 'moment' ? <StudyMoment {...props} /> : <LogPostCard {...props} />;
         }}
         ListEmptyComponent={
@@ -427,6 +496,16 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
         }
       />
       <AgoraCommentsSheet item={commenting} onClose={() => setCommenting(null)} onCountChange={onCountChange} />
+      <ReportBlockSheet visible={moreFor !== null} onClose={() => setMoreFor(null)} onReport={handleReport} onBlock={handleBlock} />
+      <ConfirmDialog
+        visible={removeFor !== null}
+        title={removeFor?.item_type === 'post' ? 'Delete this post?' : 'Take this off the Log?'}
+        body={removeFor?.item_type === 'post' ? 'It disappears for everyone.' : 'It stays on your Journal — it just stops showing here.'}
+        confirmLabel={removeFor?.item_type === 'post' ? 'Delete' : 'Remove'}
+        busy={removing}
+        onCancel={() => setRemoveFor(null)}
+        onConfirm={() => void confirmRemove()}
+      />
     </>
   );
 }

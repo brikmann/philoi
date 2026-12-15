@@ -51,12 +51,14 @@ type CardProps = {
   saved: boolean;
   onComment: (item: AgoraItem) => void;
   onToggleSave: (item: AgoraItem) => void;
+  /** The ⋯ button: Delete on your own post, Report / Block on anyone else's (the list decides). */
+  onMore?: (item: AgoraItem) => void;
   /** The author's public loadout (usePublicLoadouts, batched by the list). Feed = a repeated
    *  surface: reduced flare, flame pin, and their card theme behind the author row. */
   loadout?: Loadout;
 };
 
-function Author({ item, loadout }: { item: AgoraItem; loadout?: Loadout }) {
+function Author({ item, loadout, onMore }: { item: AgoraItem; loadout?: Loadout; onMore?: (item: AgoraItem) => void }) {
   const router = useRouter();
   const { session } = useAuth();
   const place = placeChip(item);
@@ -104,6 +106,11 @@ function Author({ item, loadout }: { item: AgoraItem; loadout?: Loadout }) {
             {place}
           </Text>
         </View>
+      ) : null}
+      {onMore ? (
+        <Pressable onPress={() => onMore(item)} hitSlop={10} accessibilityRole="button" accessibilityLabel="More options">
+          <Ionicons name="ellipsis-horizontal" size={18} color={Colors.spaceDim} />
+        </Pressable>
       ) : null}
     </View>
   );
@@ -160,7 +167,7 @@ export const LogPostCard = memo(function LogPostCard(props: CardProps) {
 
   return (
     <View style={[styles.card, night && styles.cardNight]}>
-      <Author item={item} loadout={props.loadout} />
+      <Author item={item} loadout={props.loadout} onMore={props.onMore} />
       {video ? (
         <AgoraVideoTile postId={item.id} video={video} ambient={isTimelapsePost(item)} />
       ) : img ? (

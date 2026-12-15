@@ -31,3 +31,19 @@ export function onAgoraPost(listener: (p: JustPosted) => void): () => void {
     listeners.delete(listener);
   };
 }
+
+// The other direction (QA 2026-12-15 "can't delete posts"): a post deleted somewhere else — the
+// post screen's own Delete — is gone from every mounted feed at once, instead of sitting in the
+// Log until a refresh and reading as a delete that didn't work.
+const removedListeners = new Set<(id: string) => void>();
+
+export function announceAgoraRemoved(id: string) {
+  removedListeners.forEach((l) => l(id));
+}
+
+export function onAgoraRemoved(listener: (id: string) => void): () => void {
+  removedListeners.add(listener);
+  return () => {
+    removedListeners.delete(listener);
+  };
+}

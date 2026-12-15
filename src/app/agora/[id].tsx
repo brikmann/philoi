@@ -13,6 +13,7 @@ import { Icon } from '@/components/ui/icon';
 import { ScreenBackground } from '@/components/ui/screen-background';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { usePublicLoadout } from '@/hooks/use-public-loadouts';
+import { announceAgoraRemoved } from '@/lib/agora-just-posted';
 import {
   blockAgoraUser,
   deleteAgoraPost,
@@ -131,6 +132,7 @@ export default function AgoraPostScreen() {
     try {
       if (item.item_type === 'post') await deleteAgoraPost(item.id);
       else await setMilestoneInAgora(item.id, false);
+      announceAgoraRemoved(item.id);
       setRemoveOpen(false);
       router.back();
     } catch (e) {
