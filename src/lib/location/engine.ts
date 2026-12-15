@@ -1,0 +1,372 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useSyncExternalStore } from 'react';
+import { AppState, Linking, type AppStateStatus } from 'react-native';
+
+import { getMyLocationSharing, SHARING_OFF, updateMyLiveLocation, type MyLocationSharing } from '@/lib/api/live-location';
+import { checkInAt, fetchMyPresence, setPresenceVisibility, type PresenceVisibility } from '@/lib/api/presence';
+import {
+  getForegroundLocationPermission,
+  isLocationRequestInFlight,
+  locationModule,
+  requestForegroundLocationPermission,
+  type LocationObject,
+  type LocationPermission,
+} from '@/lib/location-permission';
+
+import { adopt, INITIAL_CHECKIN_STATE, pause, step, type CheckInState } from './checkin-machine';
+import { fenceAt, metresPastEdge, type PlaceFence } from './geofence';
+import { fetchPlaceFences } from './place-fences';
+
+// THE FOREGROUND LOCATION ENGINE (spec 21 §B + §C). One module-level singleton, so there is exactly
+// one GPS watcher however many screens read it:
+//
+//   • auto check-in: feeds the dwell/exit machine (checkin-machine.ts) and calls set_presence
+//   • live sharing:  posts my position via update_my_live_location every ~30 s while I'm sharing
+//   • the Map:       my own dot, re-centre/follow, the "You're at {place}" chip
+//
+// It runs only while the app is in the FOREGROUND ("while using" permission, Phase 1) and the user
+// is signed in + campus-verified. Backgrounding stops the watcher and pauses the machine (no clock
+// may span a gap we didn't observe); resuming re-reads the server's presence and starts again.
+// Ghost mode (presence.visibility 'off') pauses check-in AND live posting.
+//
+// Where it's hosted: useLocationEngineHost() — mounted by the Map screen, and meant to be mounted
+// once app-wide (AutoCheckInHost) so check-in works on every tab.
+//
+// PRIVACY. The raw fix lives in this module's memory only. It goes to set_presence never (we send a
+// venue id), and to update_my_live_location only while the user has chosen to share.
+
+export type LocationStatus = 'unavailable' | 'checking' | 'undetermined' | 'denied' | 'granted';
+export type DeviceFix = { lat: number; lng: number; accuracy: number | null; at: number };
+
+export type EngineSnapshot = {
+  status: LocationStatus;
+  canAskAgain: boolean;
+  fix: DeviceFix | null;
+  /** The venue I'm checked in at (auto or adopted from the server), with its name for the chip. */
+  checkedIn: { id: string; name: string } | null;
+  visibility: PresenceVisibility;
+  ghost: boolean;
+  sharing: MyLocationSharing;
+  fences: PlaceFence[];
+};
+
+/** Re-evaluate the last fix this often (a stationary phone sends no updates, but dwell time passes). */
+const TICK_MS = 20_000;
+/** Post my live position this often while sharing. */
+const LIVE_POST_MS = 30_000;
+/** Re-read venue boundaries on resume when older than this. */
+const FENCES_TTL_MS = 60 * 60_000;
+const PREV_VISIBILITY_KEY = 'philoi.ghost.prevVisibility';
+
+let snap: EngineSnapshot = {
+  status: locationModule() ? 'checking' : 'unavailable',
+  canAskAgain: true,
+  fix: null,
+  checkedIn: null,
+  visibility: 'campus',
+  ghost: false,
+  sharing: SHARING_OFF,
+  fences: [],
+};
+const listeners = new Set<() => void>();
+
+function set(patch: Partial<EngineSnapshot>) {
+  snap = { ...snap, ...patch };
+  listeners.forEach((l) => l());
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
+export function getLocationEngineSnapshot(): EngineSnapshot {
+  return snap;
+}
+
+/** The engine's state, for any screen. Does not start anything: see useLocationEngineHost. */
+export function useLocationEngine(): EngineSnapshot {
+  return useSyncExternalStore(subscribe, getLocationEngineSnapshot, getLocationEngineSnapshot);
+}
+
+// ── internals ───────────────────────────────────────────────────────────────────────────────
+
+let config: { userId: string | null; verified: boolean } = { userId: null, verified: false };
+let hosts = 0;
+let appActive = AppState.currentState === 'active';
+let appSub: { remove: () => void } | null = null;
+let watchSub: { remove: () => void } | null = null;
+let watchToken = 0;
+let tickTimer: ReturnType<typeof setInterval> | null = null;
+let liveTimer: ReturnType<typeof setInterval> | null = null;
+let machine: CheckInState = INITIAL_CHECKIN_STATE;
+let fencesAt = 0;
+let writing = false;
+
+function fenceName(id: string | null): { id: string; name: string } | null {
+  if (!id) return null;
+  return { id, name: snap.fences.find((f) => f.id === id)?.name ?? 'a campus spot' };
+}
+
+function setMachine(next: CheckInState) {
+  machine = next;
+  const cur = snap.checkedIn?.id ?? null;
+  if (cur !== next.checkedIn || (next.checkedIn && snap.checkedIn?.name === 'a campus spot')) {
+    set({ checkedIn: fenceName(next.checkedIn) });
+  }
+}
+
+function shouldRun(): boolean {
+  return hosts > 0 && appActive && !!config.userId && config.verified && snap.status === 'granted';
+}
+
+function applyPermission(r: LocationPermission) {
+  set({ status: r.status, canAskAgain: r.canAskAgain });
+  reconcile();
+}
+
+async function syncPresence() {
+  const uid = config.userId;
+  if (!uid || !config.verified) return;
+  try {
+    const me = await fetchMyPresence(uid);
+    if (uid !== config.userId) return;
+    const visibility = me?.visibility ?? 'campus';
+    set({ visibility, ghost: visibility === 'off' });
+    setMachine(adopt(machine, me?.place_id ?? null));
+  } catch {
+    // keep the last known view
+  }
+}
+
+async function refreshFencesIfStale(force = false) {
+  if (!config.userId || !config.verified) return;
+  if (!force && Date.now() - fencesAt < FENCES_TTL_MS && snap.fences.length > 0) return;
+  try {
+    const fences = await fetchPlaceFences();
+    fencesAt = Date.now();
+    set({ fences });
+    if (machine.checkedIn) set({ checkedIn: fenceName(machine.checkedIn) });
+  } catch {
+    // keep the last boundaries
+  }
+}
+
+export async function refreshLocationSharing(): Promise<MyLocationSharing> {
+  if (!config.userId) return snap.sharing;
+  try {
+    const sharing = await getMyLocationSharing();
+    set({ sharing });
+    reconcileLiveTimer();
+    return sharing;
+  } catch {
+    return snap.sharing;
+  }
+}
+
+/** Run the machine on a sample and carry out its action. */
+async function evaluate(now: number) {
+  const fix = snap.fix;
+  if (!fix || snap.ghost || writing || snap.fences.length === 0) return;
+  const inside = fenceAt(fix.lat, fix.lng, snap.fences);
+  const checkedFence = machine.checkedIn ? snap.fences.find((f) => f.id === machine.checkedIn) : undefined;
+  const { state, action } = step(machine, {
+    t: now,
+    accuracy: fix.accuracy,
+    insideId: inside?.id ?? null,
+    pastCheckedInEdgeM: checkedFence ? metresPastEdge(checkedFence, fix.lat, fix.lng) : null,
+  });
+  if (!action) {
+    machine = state;
+    return;
+  }
+  writing = true;
+  try {
+    await checkInAt(action.type === 'check_in' ? action.placeId : null);
+    setMachine(state);
+  } catch {
+    // The write failed (offline, 0308 missing, not on my campus): leave the machine where it was so
+    // the next sample retries, but drop a dwell that can never succeed for an unknown venue.
+    setMachine(action.type === 'check_in' ? { ...machine, candidate: null } : machine);
+  } finally {
+    writing = false;
+  }
+}
+
+function onFix(loc: LocationObject) {
+  set({
+    fix: { lat: loc.coords.latitude, lng: loc.coords.longitude, accuracy: loc.coords.accuracy ?? null, at: Date.now() },
+  });
+  void evaluate(Date.now());
+}
+
+async function postLive() {
+  const fix = snap.fix;
+  if (!fix || snap.ghost || !snap.sharing.sharing_now) return;
+  try {
+    const stored = await updateMyLiveLocation(fix.lat, fix.lng, fix.accuracy);
+    // The server says I'm not sharing (expired, stopped on another device): re-read.
+    if (!stored) await refreshLocationSharing();
+  } catch {
+    // next tick retries
+  }
+}
+
+function reconcileLiveTimer() {
+  const want = shouldRun() && snap.sharing.sharing_now && !snap.ghost;
+  if (want && !liveTimer) {
+    void postLive();
+    liveTimer = setInterval(() => void postLive(), LIVE_POST_MS);
+  } else if (!want && liveTimer) {
+    clearInterval(liveTimer);
+    liveTimer = null;
+  }
+}
+
+function startWatch() {
+  const L = locationModule();
+  if (!L || watchSub) return;
+  const token = ++watchToken;
+  // Seed from a recent last-known fix so the map centres at once indoors.
+  L.getLastKnownPositionAsync({ maxAge: 2 * 60_000 })
+    .then((loc) => {
+      if (token === watchToken && loc && !snap.fix) onFix(loc);
+    })
+    .catch(() => {});
+  // High accuracy while the app is open: check-in needs <= 50 m, which Balanced (≈100 m on iOS)
+  // rarely reports. Foreground-only, so the battery cost ends when the app closes.
+  L.watchPositionAsync({ accuracy: L.Accuracy.High, distanceInterval: 10, timeInterval: 10_000 }, (loc) => {
+    if (token === watchToken) onFix(loc);
+  })
+    .then((s) => {
+      if (token === watchToken) watchSub = s;
+      else s.remove();
+    })
+    .catch(() => {});
+  tickTimer = setInterval(() => void evaluate(Date.now()), TICK_MS);
+}
+
+function stopWatch() {
+  watchToken++;
+  watchSub?.remove();
+  watchSub = null;
+  if (tickTimer) clearInterval(tickTimer);
+  tickTimer = null;
+  machine = pause(machine);
+}
+
+function reconcile() {
+  if (shouldRun()) startWatch();
+  else stopWatch();
+  reconcileLiveTimer();
+}
+
+async function onResume() {
+  if (!isLocationRequestInFlight() && snap.status !== 'unavailable') {
+    const r = await getForegroundLocationPermission();
+    // An 'undetermined' read on resume is never applied (see use-device-location: it would disarm
+    // the Map's first-open ask). Everything else is the OS's real answer.
+    if (r.status !== 'unavailable' && r.status !== 'undetermined') set({ status: r.status, canAskAgain: r.canAskAgain });
+    else if (snap.status === 'checking') set({ status: r.status, canAskAgain: r.canAskAgain });
+  }
+  await Promise.all([syncPresence(), refreshFencesIfStale(), refreshLocationSharing()]);
+  reconcile();
+}
+
+function onAppState(st: AppStateStatus) {
+  const active = st === 'active';
+  if (active === appActive) return;
+  appActive = active;
+  if (active) void onResume();
+  else reconcile();
+}
+
+// ── public API ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Mount once (or more: it's ref-counted) to run the engine for the signed-in user. The Map screen
+ * mounts it; AutoCheckInHost mounts it app-wide.
+ */
+export function useLocationEngineHost(userId: string | null, verified: boolean) {
+  useEffect(() => {
+    hosts++;
+    if (!appSub) appSub = AppState.addEventListener('change', onAppState);
+    return () => {
+      hosts--;
+      if (hosts === 0) {
+        appSub?.remove();
+        appSub = null;
+        reconcile();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const changedUser = config.userId !== userId;
+    config = { userId, verified };
+    if (changedUser) {
+      machine = INITIAL_CHECKIN_STATE;
+      fencesAt = 0;
+      set({ checkedIn: null, fences: [], sharing: SHARING_OFF, ghost: false, visibility: 'campus' });
+    }
+    if (!userId || !verified) {
+      reconcile();
+      return;
+    }
+    void (async () => {
+      if (snap.status === 'checking') {
+        const r = await getForegroundLocationPermission();
+        if (r.status !== 'undetermined' || snap.status === 'checking') set({ status: r.status, canAskAgain: r.canAskAgain });
+      }
+      await Promise.all([syncPresence(), refreshFencesIfStale(true), refreshLocationSharing()]);
+      reconcile();
+    })();
+  }, [userId, verified]);
+}
+
+/** The Map's first open: ask once if the OS has never been asked. Never re-prompts. */
+export async function askLocationOnce(): Promise<void> {
+  if (snap.status === 'granted' || snap.status === 'unavailable') return;
+  let r = await getForegroundLocationPermission();
+  if (r.status === 'undetermined' && r.canAskAgain) r = await requestForegroundLocationPermission();
+  applyPermission(r);
+}
+
+/** The "Turn on location" button: ask again if the OS still lets us, otherwise open Settings. */
+export async function requestLocation(): Promise<void> {
+  if (!locationModule()) return;
+  if (!snap.canAskAgain) {
+    await Linking.openSettings().catch(() => {});
+    return;
+  }
+  applyPermission(await requestForegroundLocationPermission());
+}
+
+/**
+ * Ghost mode. On: presence visibility 'off' (friends stop seeing me, venues stop counting me),
+ * auto check-in and live posting pause. Off: the visibility I had before comes back.
+ */
+export async function setGhostMode(on: boolean): Promise<void> {
+  if (on === snap.ghost) return;
+  if (on) {
+    const prev = snap.visibility === 'off' ? 'campus' : snap.visibility;
+    await AsyncStorage.setItem(PREV_VISIBILITY_KEY, prev).catch(() => {});
+    await setPresenceVisibility('off');
+    machine = pause(machine);
+    set({ ghost: true, visibility: 'off' });
+  } else {
+    const stored = await AsyncStorage.getItem(PREV_VISIBILITY_KEY).catch(() => null);
+    const prev: PresenceVisibility = stored === 'friends' || stored === 'campus' ? stored : 'campus';
+    await setPresenceVisibility(prev);
+    set({ ghost: false, visibility: prev });
+    void evaluate(Date.now());
+  }
+  reconcileLiveTimer();
+}
+
+/** Re-read the server's presence (after the map's own refresh, or a manual check-in elsewhere). */
+export function syncLocationEnginePresence(): Promise<void> {
+  return syncPresence();
+}
