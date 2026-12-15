@@ -421,6 +421,10 @@ export function BoardV2() {
           })}
       </View>
 
+      {/* V4 §H: centred on the SCREEN's middle line. The row spans the full width with symmetric
+          padding and nothing else in it (the top bar, and any back button, sit in their own row
+          above), so the chips' centre is the screen's centre at every width; on a 320 dp phone the
+          three chips fit with room to spare, and shrink rather than overflow if a font scale won't. */}
       {isPrivate ? null : (
         <View style={styles.scopes}>
           {SCOPES.map((s) => {
@@ -432,7 +436,9 @@ export function BoardV2() {
                 style={[styles.scopeBtn, on && styles.scopeBtnOn]}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: on }}>
-                <Text style={[styles.scopeText, on && styles.scopeTextOn]}>{s.label}</Text>
+                <Text style={[styles.scopeText, on && styles.scopeTextOn]} numberOfLines={1}>
+                  {s.label}
+                </Text>
               </Pressable>
             );
           })}
@@ -559,8 +565,22 @@ const styles = StyleSheet.create({
   boardText: { color: V2.dim, fontSize: 13, fontFamily: Fonts.bodyBold },
   boardTextOn: { color: V2.ctaInk },
   // Mock .chips/.c: quiet pills, the active one inverted to ink.
-  scopes: { flexDirection: 'row', gap: 7, paddingHorizontal: 20, marginTop: 14, marginBottom: 4 },
-  scopeBtn: { paddingVertical: 7, paddingHorizontal: 13, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.06)' },
+  scopes: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    marginTop: 14,
+    marginBottom: 4,
+  },
+  scopeBtn: {
+    flexShrink: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 13,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
   scopeBtnOn: { backgroundColor: V2.ink },
   scopeText: { color: Colors.muted, fontSize: 12, fontFamily: Fonts.black },
   scopeTextOn: { color: Colors.bgRadialMid },

@@ -19,6 +19,7 @@ import {
   resetPermissionPromptForTests,
   withPermissionPrompt,
 } from '../src/lib/permission-prompt.ts';
+import { DEFAULT_TIMELAPSE_PREFS, normalizeTimelapsePrefs, TIMELAPSE_PREFS_VERSION } from '../src/lib/timelapse/prefs-model.ts';
 
 let failures = 0;
 function check(name: string, ok: boolean, detail = ''): void {
@@ -159,6 +160,25 @@ console.log('permission prompt (audit C: the camera dialog paused a new lock-in 
   await b;
   check('nested: clears after the last one + settle', !permissionPromptActive(now + PERMISSION_SETTLE_MS));
   resetPermissionPromptForTests();
+}
+
+console.log('prefs: front camera by default (V4 §F)');
+{
+  check('new install films the person (front)', normalizeTimelapsePrefs(null).facing === 'front');
+  check('DEFAULT_TIMELAPSE_PREFS.facing is front', DEFAULT_TIMELAPSE_PREFS.facing === 'front');
+  const v1Back = normalizeTimelapsePrefs(JSON.stringify({ film: false, dim: false, facing: 'back', firstRunDone: true, cameraAsked: true }));
+  check('v1 blob on the old back default migrates to front', v1Back.facing === 'front', v1Back.facing);
+  check(
+    'v1 migration keeps the other switches',
+    !v1Back.film && !v1Back.dim && v1Back.firstRunDone && v1Back.cameraAsked && v1Back.v === TIMELAPSE_PREFS_VERSION
+  );
+  check('v1 blob already on front stays front', normalizeTimelapsePrefs(JSON.stringify({ facing: 'front' })).facing === 'front');
+  const v2Back = normalizeTimelapsePrefs(JSON.stringify({ facing: 'back', v: TIMELAPSE_PREFS_VERSION }));
+  check('a deliberate flip to back after the bump is kept', v2Back.facing === 'back', v2Back.facing);
+  const v2Front = normalizeTimelapsePrefs(JSON.stringify({ facing: 'front', v: TIMELAPSE_PREFS_VERSION }));
+  check('v2 front stays front', v2Front.facing === 'front');
+  check('junk blob reads as defaults', normalizeTimelapsePrefs('{nope').facing === 'front');
+  check('null JSON reads as defaults', normalizeTimelapsePrefs('null').facing === 'front');
 }
 
 if (failures > 0) {

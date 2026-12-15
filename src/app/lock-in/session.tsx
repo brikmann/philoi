@@ -1278,7 +1278,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           elapsedSeconds={elapsedSeconds}
           paused={paused}
           firstRun={!tlPrefs?.firstRunDone}
-          facing={tlPrefs?.facing ?? 'back'}
+          facing={tlPrefs?.facing ?? 'front'}
           dimEnabled={tlPrefs?.dim !== false}
           busy={stopping || pauseBusy}
           onCountdownDone={countdownDone}

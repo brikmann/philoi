@@ -136,22 +136,26 @@ export function LogModes({ banner }: { banner?: ReactNode }) {
   );
 }
 
-/** The moon in the Log's header: Afterglow mode for the whole app (FEED_AND_NAV §5). */
+/**
+ * The moon in the Log's header: Afterglow mode for the whole app (FEED_AND_NAV §5). Only exists
+ * during nightlife hours (V4 §G) — outside them it isn't drawn at all, not greyed out.
+ */
 export function AfterglowModeButton() {
   const { on, status, setOn } = useAfterglowMode();
+  if (!status.open) return null;
   return (
     <Pressable
       onPress={() => {
-        // Outside the window: an in-theme notice under the mode pill, never a stock system Alert.
-        if (!setOn(!on) && !status.open) showLogNotice(`${status.reason}`.trim() || 'Afterglow opens on weekend nights.');
+        // Turning it on re-themes the whole app: say so (and when it ends) in the Log's notice.
+        if (setOn(!on) && !on) showLogNotice(`Afterglow on · ${status.label}`);
       }}
       hitSlop={6}
       style={[styles.moonBtn, on && styles.moonBtnOn]}
       accessibilityRole="switch"
-      accessibilityState={{ checked: on, disabled: !status.open }}
+      accessibilityState={{ checked: on }}
       accessibilityLabel="Afterglow night mode"
-      accessibilityHint={status.open ? status.label : status.reason}>
-      <Icon name="moon" size={18} color={on ? '#FFD27A' : status.open ? '#b98bff' : V2.dim} />
+      accessibilityHint={status.label}>
+      <Icon name="moon" size={18} color={on ? '#FFD27A' : '#b98bff'} />
     </Pressable>
   );
 }
