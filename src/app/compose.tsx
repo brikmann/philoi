@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { useCampusVerified } from '@/hooks/use-campus-verified';
-import { useDeviceLocation } from '@/hooks/use-device-location';
+import { PRECISE_ACCURACY_M, useDeviceLocation } from '@/hooks/use-device-location';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
 import { placeAt } from '@/lib/campus-geo';
 import { AudienceSelector, PlacePicker, useLivePlaces, V2Section } from '@/components/v2/composer-blocks';
@@ -114,7 +114,10 @@ export default function ComposeScreen() {
   // Auto-detect (§6): watch the fix only while nothing better has decided the spot.
   const autoDetecting = !placeTouched && placeId === null && myPlaceId === null && places.length > 0;
   const { fix } = useDeviceLocation(autoDetecting);
-  const detected = fix && (fix.accuracy == null || fix.accuracy <= 100) ? placeAt(fix.lat, fix.lng, places, radii) : null;
+  // Only a building-level fix may tag a spot: venues are 19–116 m across, so a 100 m fix tagged the
+  // neighbour. (An unknown accuracy is still trusted, as before; iOS/Android always report one.)
+  const detected =
+    fix && (fix.accuracy == null || fix.accuracy <= PRECISE_ACCURACY_M) ? placeAt(fix.lat, fix.lng, places, radii) : null;
 
   const effectivePlace = !campusVerified
     ? null

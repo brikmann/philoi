@@ -15,15 +15,28 @@
 // That throw used to land in the Map's catch and park the status at 'unavailable' for the session:
 // no automatic location, and a chip that could not be tapped.
 
+import { Platform } from 'react-native';
+
 export type LocationPermissionStatus = 'unavailable' | 'undetermined' | 'denied' | 'granted';
 
 export type LocationPermission = {
   status: LocationPermissionStatus;
   /** false: the OS will not show the dialog again; only Settings can turn it on. */
   canAskAgain: boolean;
+  /**
+   * false: granted, but only APPROXIMATE (Android 12+ "Approximate", iOS 14+ Precise Location off).
+   * Those fixes are blurred to ~1–3 km, so the dot lands blocks away and no venue (25–100 m) can
+   * ever check you in. expo-location still reports status 'granted' for them.
+   */
+  precise: boolean;
 };
 
-type PermissionResponse = { status: 'granted' | 'denied' | 'undetermined'; canAskAgain: boolean };
+type PermissionResponse = {
+  status: 'granted' | 'denied' | 'undetermined';
+  canAskAgain: boolean;
+  android?: { accuracy?: 'fine' | 'coarse' | 'none' };
+  ios?: { accuracy?: 'full' | 'reduced' };
+};
 export type LocationObject = { coords: { latitude: number; longitude: number; accuracy: number | null } };
 type Subscription = { remove: () => void };
 export type LocationModule = {
@@ -52,10 +65,11 @@ export function locationModule(): LocationModule | null {
   return cached;
 }
 
-const UNAVAILABLE: LocationPermission = { status: 'unavailable', canAskAgain: false };
+const UNAVAILABLE: LocationPermission = { status: 'unavailable', canAskAgain: false, precise: true };
 
 function toPermission(r: PermissionResponse): LocationPermission {
-  return { status: r.status, canAskAgain: r.canAskAgain };
+  const approximate = r.android?.accuracy === 'coarse' || r.ios?.accuracy === 'reduced';
+  return { status: r.status, canAskAgain: r.canAskAgain, precise: !(r.status === 'granted' && approximate) };
 }
 
 let inFlight: Promise<LocationPermission> | null = null;
@@ -89,13 +103,28 @@ export async function getForegroundLocationPermission(): Promise<LocationPermiss
  * - No expo-location in this binary: `{ status: 'unavailable' }`.
  */
 export function requestForegroundLocationPermission(): Promise<LocationPermission> {
+  return requestPermission(false);
+}
+
+/**
+ * Granted but approximate: ask Android 12+ to upgrade to precise (the system's "Change to precise
+ * location?" dialog). Re-requesting FINE while only COARSE is held is how Android offers it. iOS has
+ * no in-app upgrade through expo-location (Settings → Precise Location), so there this only re-reads.
+ * Never throws; the OS may also decline silently after repeated refusals (the result stays approximate).
+ */
+export function requestPreciseLocationPermission(): Promise<LocationPermission> {
+  return requestPermission(true);
+}
+
+function requestPermission(upgradeApproximate: boolean): Promise<LocationPermission> {
   const L = locationModule();
   if (!L) return Promise.resolve(UNAVAILABLE);
   if (inFlight) return inFlight;
   const p = (async (): Promise<LocationPermission> => {
     try {
       const current = await L.getForegroundPermissionsAsync();
-      if (current.status === 'granted' || !current.canAskAgain) return toPermission(current);
+      const upgrade = upgradeApproximate && Platform.OS === 'android' && !toPermission(current).precise;
+      if ((current.status === 'granted' && !upgrade) || !current.canAskAgain) return toPermission(current);
       return toPermission(await L.requestForegroundPermissionsAsync());
     } catch {
       // A failed request is not "no location module": re-read what the OS actually has.

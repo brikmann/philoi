@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useSyncExternalStore } from 'react';
-import { AppState, Linking, type AppStateStatus } from 'react-native';
+import { AppState, Linking, Platform, type AppStateStatus } from 'react-native';
 
 import { getMyLocationSharing, SHARING_OFF, updateMyLiveLocation, type MyLocationSharing } from '@/lib/api/live-location';
 import { checkInAt, fetchMyPresence, setPresenceVisibility, type PresenceVisibility } from '@/lib/api/presence';
@@ -9,6 +9,7 @@ import {
   isLocationRequestInFlight,
   locationModule,
   requestForegroundLocationPermission,
+  requestPreciseLocationPermission,
   type LocationObject,
   type LocationPermission,
 } from '@/lib/location-permission';
@@ -41,6 +42,8 @@ export type DeviceFix = { lat: number; lng: number; accuracy: number | null; at:
 export type EngineSnapshot = {
   status: LocationStatus;
   canAskAgain: boolean;
+  /** false: granted but APPROXIMATE (blurred to km); the Map asks for precise. See location-permission. */
+  precise: boolean;
   fix: DeviceFix | null;
   /** The venue I'm checked in at (auto or adopted from the server), with its name for the chip. */
   checkedIn: { id: string; name: string } | null;
@@ -57,10 +60,13 @@ const LIVE_POST_MS = 30_000;
 /** Re-read venue boundaries on resume when older than this. */
 const FENCES_TTL_MS = 60 * 60_000;
 const PREV_VISIBILITY_KEY = 'philoi.ghost.prevVisibility';
+/** A last-known fix wider than this never seeds the map (it's a cell tower, not a building). */
+const SEED_MAX_ACCURACY_M = 100;
 
 let snap: EngineSnapshot = {
   status: locationModule() ? 'checking' : 'unavailable',
   canAskAgain: true,
+  precise: true,
   fix: null,
   checkedIn: null,
   visibility: 'campus',
@@ -104,6 +110,8 @@ let liveTimer: ReturnType<typeof setInterval> | null = null;
 let machine: CheckInState = INITIAL_CHECKIN_STATE;
 let fencesAt = 0;
 let writing = false;
+/** The in-app "upgrade to precise" dialog was offered once this session; the next tap opens Settings. */
+let preciseAsked = false;
 
 function fenceName(id: string | null): { id: string; name: string } | null {
   if (!id) return null;
@@ -123,8 +131,15 @@ function shouldRun(): boolean {
 }
 
 function applyPermission(r: LocationPermission) {
-  set({ status: r.status, canAskAgain: r.canAskAgain });
+  const wasPrecise = snap.precise;
+  set({ status: r.status, canAskAgain: r.canAskAgain, precise: r.precise });
+  restartIfPrecisionChanged(wasPrecise);
   reconcile();
+}
+
+/** Approximate ↔ precise: re-register the watcher so the fused provider serves the new granularity. */
+function restartIfPrecisionChanged(wasPrecise: boolean) {
+  if (wasPrecise !== snap.precise && tickTimer) stopWatch();
 }
 
 async function syncPresence() {
@@ -227,24 +242,35 @@ function reconcileLiveTimer() {
 
 function startWatch() {
   const L = locationModule();
-  if (!L || watchSub) return;
+  // tickTimer is set synchronously below, watchSub only once watchPositionAsync resolves: guarding on
+  // watchSub alone let two hosts' near-simultaneous reconcile() start two watchers and leak a tick.
+  if (!L || watchSub || tickTimer) return;
   const token = ++watchToken;
-  // Seed from a recent last-known fix so the map centres at once indoors.
-  L.getLastKnownPositionAsync({ maxAge: 2 * 60_000 })
+  // Seed from a recent last-known fix so the map centres at once indoors. Only a building-level one:
+  // a cell-tower last-known (often 500 m+) drew the dot blocks away until the first watch update.
+  L.getLastKnownPositionAsync({ maxAge: 2 * 60_000, requiredAccuracy: SEED_MAX_ACCURACY_M })
     .then((loc) => {
       if (token === watchToken && loc && !snap.fix) onFix(loc);
     })
     .catch(() => {});
   // High accuracy while the app is open: check-in needs <= 50 m, which Balanced (≈100 m on iOS)
   // rarely reports. Foreground-only, so the battery cost ends when the app closes.
-  L.watchPositionAsync({ accuracy: L.Accuracy.High, distanceInterval: 10, timeInterval: 10_000 }, (loc) => {
+  // distanceInterval 0, on purpose: Android's fused provider drops any update less than that far from
+  // the last one DELIVERED, whatever its accuracy. With 10 m, a phone sitting still in the library
+  // could keep its first coarse (60–100 m) fix for good: the tick re-judged that same fix forever,
+  // the dwell never saw a precise sample, and it never checked in. Time-gated updates cost no extra
+  // GPS (High already keeps it on); they just let a sharper fix through.
+  L.watchPositionAsync({ accuracy: L.Accuracy.High, distanceInterval: 0, timeInterval: 10_000 }, (loc) => {
     if (token === watchToken) onFix(loc);
   })
     .then((s) => {
       if (token === watchToken) watchSub = s;
       else s.remove();
     })
-    .catch(() => {});
+    .catch(() => {
+      // No watcher: drop the tick too, so the next reconcile() (resume, permission change) retries.
+      if (token === watchToken) stopWatch();
+    });
   tickTimer = setInterval(() => void evaluate(Date.now()), TICK_MS);
 }
 
@@ -265,11 +291,14 @@ function reconcile() {
 
 async function onResume() {
   if (!isLocationRequestInFlight() && snap.status !== 'unavailable') {
+    const wasPrecise = snap.precise;
     const r = await getForegroundLocationPermission();
     // An 'undetermined' read on resume is never applied (see use-device-location: it would disarm
     // the Map's first-open ask). Everything else is the OS's real answer.
-    if (r.status !== 'unavailable' && r.status !== 'undetermined') set({ status: r.status, canAskAgain: r.canAskAgain });
-    else if (snap.status === 'checking') set({ status: r.status, canAskAgain: r.canAskAgain });
+    if (r.status !== 'unavailable' && r.status !== 'undetermined') set({ status: r.status, canAskAgain: r.canAskAgain, precise: r.precise });
+    else if (snap.status === 'checking') set({ status: r.status, canAskAgain: r.canAskAgain, precise: r.precise });
+    // Back from Settings with Precise Location switched on (or off).
+    restartIfPrecisionChanged(wasPrecise);
   }
   await Promise.all([syncPresence(), refreshFencesIfStale(), refreshLocationSharing()]);
   reconcile();
@@ -318,7 +347,7 @@ export function useLocationEngineHost(userId: string | null, verified: boolean) 
     void (async () => {
       if (snap.status === 'checking') {
         const r = await getForegroundLocationPermission();
-        if (r.status !== 'undetermined' || snap.status === 'checking') set({ status: r.status, canAskAgain: r.canAskAgain });
+        if (r.status !== 'undetermined' || snap.status === 'checking') set({ status: r.status, canAskAgain: r.canAskAgain, precise: r.precise });
       }
       await Promise.all([syncPresence(), refreshFencesIfStale(true), refreshLocationSharing()]);
       reconcile();
@@ -334,9 +363,22 @@ export async function askLocationOnce(): Promise<void> {
   applyPermission(r);
 }
 
-/** The "Turn on location" button: ask again if the OS still lets us, otherwise open Settings. */
+/**
+ * The "Turn on location" button: ask again if the OS still lets us, otherwise open Settings.
+ * Granted but approximate: offer Android's in-app upgrade to precise once, then Settings (iOS has
+ * no in-app upgrade, so straight to Settings → Precise Location).
+ */
 export async function requestLocation(): Promise<void> {
   if (!locationModule()) return;
+  if (snap.status === 'granted' && !snap.precise) {
+    if (Platform.OS === 'android' && !preciseAsked) {
+      preciseAsked = true;
+      applyPermission(await requestPreciseLocationPermission());
+    } else {
+      await Linking.openSettings().catch(() => {});
+    }
+    return;
+  }
   if (!snap.canAskAgain) {
     await Linking.openSettings().catch(() => {});
     return;

@@ -65,9 +65,11 @@ export function useDeviceLocation(active: boolean) {
   }, [active, status, apply]);
 
   // Watch while focused + granted. A recent last-known position lands first so the map centres on
-  // you straight away (Android's first Balanced watch update can take seconds indoors). Balanced is
-  // building-level, which is all a venue snap needs; 15 m between updates keeps the dot honest
-  // without burning battery.
+  // you straight away (Android's first watch update can take seconds indoors). High, not Balanced:
+  // Android's Balanced never turns on GPS and reports 40–100 m+, wider than most venues (19–60 m), so
+  // the composer's auto-tag picked the neighbouring spot. No distance filter: Android drops updates
+  // closer than it to the last one delivered, so a sharper fix for a still phone never arrived. The
+  // composer is the only caller and watches only while it is still detecting, so the cost is brief.
   useEffect(() => {
     const L = locationModule();
     if (!L || !active || status !== 'granted') return;
@@ -79,7 +81,7 @@ export function useDeviceLocation(active: boolean) {
         if (alive && loc && !gotLive) setFix(toFix(loc));
       })
       .catch(() => {});
-    L.watchPositionAsync({ accuracy: L.Accuracy.Balanced, distanceInterval: 15, timeInterval: 10_000 }, (loc) => {
+    L.watchPositionAsync({ accuracy: L.Accuracy.High, distanceInterval: 0, timeInterval: 5_000 }, (loc) => {
       if (!alive) return;
       gotLive = true;
       setFix(toFix(loc));

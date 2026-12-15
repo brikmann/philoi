@@ -163,14 +163,17 @@ export function MapScreenV2() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // The map frames and follows me only near campus; off campus it stays on the venues.
-  const fix = engine.fix;
+  // The map frames and follows me only near campus; off campus it stays on the venues. An APPROXIMATE
+  // grant (Android "Approximate" / iOS Precise Location off) blurs the fix to ~1–3 km: drawing that
+  // as "you are here" put the dot blocks away, so it is not drawn; the banner below asks for precise.
+  const fix = engine.precise ? engine.fix : null;
   const center = centroid(places);
   const me =
     fix && center && metresBetween(fix.lat, fix.lng, center.lat, center.lng) <= ON_CAMPUS_FOLLOW_M
       ? { lat: fix.lat, lng: fix.lng }
       : null;
   const locOff = engine.status === 'denied' || engine.status === 'unavailable' || engine.status === 'undetermined';
+  const locApprox = engine.status === 'granted' && !engine.precise;
 
   // ghost hides friends both ways (the server hides me; I don't watch them while hidden)
   const shownPlaces = useMemo(() => places.filter((p) => showsGroup(filters, groupOf(p.category))), [places, filters]);
@@ -351,6 +354,19 @@ export function MapScreenV2() {
                 <Text style={styles.bannerBtnText}>{engine.canAskAgain ? 'Turn on' : 'Settings'}</Text>
               </Pressable>
             ) : null}
+          </View>
+        ) : null}
+        {verified && locApprox && places.length > 0 ? (
+          <View style={styles.banner}>
+            <Icon name="pin" size={16} color={MAP_CHROME.ink} />
+            <Text style={styles.bannerText}>Precise location is off, so spots can&apos;t check you in.</Text>
+            <Pressable
+              onPress={() => void requestLocation()}
+              style={styles.bannerBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Turn on precise location">
+              <Text style={styles.bannerBtnText}>Turn on</Text>
+            </Pressable>
           </View>
         ) : null}
         {!verified && !loading ? (

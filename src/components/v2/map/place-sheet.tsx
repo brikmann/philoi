@@ -151,7 +151,10 @@ export function PlaceSheet({
             {place.name}
           </Text>
 
-          {/* the big live count — a number only at 8+; below that, "quiet", never a small number */}
+          {/* the big live count — a number only at 8+ (0308's privacy floor: a small venue must never
+              reveal that exactly one person is there). Below it: "Under 8", which is true for 0–7 and
+              singles no one out. It used to say "Quiet", which read as "empty / not registering" to a
+              tester standing in the spot with a friend. */}
           <View style={styles.countRow}>
             {place.live_count != null ? (
               <>
@@ -160,8 +163,10 @@ export function PlaceSheet({
               </>
             ) : (
               <>
-                <Text style={[styles.countQuiet, { color: tint }]}>Quiet</Text>
-                <Text style={styles.countLabel}>numbers show from 8 people</Text>
+                <Text style={[styles.countQuiet, { color: tint }]}>Under 8</Text>
+                <Text style={styles.countLabel} numberOfLines={2}>
+                  {imHere ? 'here now, you included' : 'here now'} · exact counts start at 8 so no one is singled out
+                </Text>
               </>
             )}
             {place.level === 'busy' ? (
@@ -307,7 +312,7 @@ const styles = StyleSheet.create({
   countRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 6 },
   count: { fontSize: 44, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: -1 },
   countQuiet: { fontSize: 30, fontWeight: '900' },
-  countLabel: { color: V2.dim, fontSize: 13, fontWeight: '600' },
+  countLabel: { color: V2.dim, fontSize: 13, fontWeight: '600', flexShrink: 1 },
   busy: { marginLeft: 'auto', borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, alignSelf: 'center' },
   busyText: { fontSize: 11, fontWeight: '800' },
   section: { marginTop: 18, marginBottom: 8 },

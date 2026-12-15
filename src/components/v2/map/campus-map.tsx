@@ -12,7 +12,9 @@ import { MAP_PROVIDER, MAP_STYLE } from './map-style';
 // The v2 campus map, REAL (spec 21 §A): react-native-maps on Google tiles (one provider constant,
 // map-style.ts), full bleed, with Philoi's own layers on top:
 //   • venue pins from campus_places, category-coloured, with the live count (place_live_counts —
-//     null under the privacy threshold, painted as "—", never as a small number)
+//     null under the privacy threshold of 8, never painted as a small number). Under it the badge
+//     reads "you" on the venue I'm checked in at (I already know I'm there) and is hidden elsewhere:
+//     the "—" it used to show read as "nobody here / not working" even with me standing in it.
 //   • grid clusters when zoomed out (cluster.ts), tap → zoom into them
 //   • friends sharing live location: avatar + green live dot (get_friend_live_locations)
 //   • friends NOT sharing: at their checked-in venue with how long ago ("12m") (friends_on_map)
@@ -58,7 +60,7 @@ function Avatar({ name, url, size }: { name: string; url: string | null; size: n
 
 function PlacePin({ place, mine, selected, onPress }: { place: LivePlace; mine: boolean; selected: boolean; onPress: () => void }) {
   const tint = MAP_GROUP_COLOR[groupOf(place.category)];
-  const count = place.live_count != null ? String(place.live_count) : '—';
+  const count = place.live_count != null ? String(place.live_count) : mine ? 'you' : null;
   const tracks = useSettling(`${place.name}|${count}|${mine}|${selected}`);
   return (
     <Marker
@@ -67,15 +69,17 @@ function PlacePin({ place, mine, selected, onPress }: { place: LivePlace; mine: 
       onPress={onPress}
       tracksViewChanges={tracks}
       zIndex={selected ? 30 : mine ? 20 : 10}
-      accessibilityLabel={`${place.name}, ${place.live_count != null ? `${place.live_count} here` : 'quiet'}`}>
+      accessibilityLabel={`${place.name}, ${place.live_count != null ? `${place.live_count} here` : mine ? "you're here" : 'fewer than 8 here'}`}>
       <View style={styles.pinWrap}>
-        <View style={[styles.pin, { backgroundColor: tint }, (mine || selected) && styles.pinRing]}>
+        <View style={[styles.pin, { backgroundColor: tint }, count == null && styles.pinNoCount, (mine || selected) && styles.pinRing]}>
           <Text style={styles.pinName} numberOfLines={1}>
             {place.name}
           </Text>
-          <View style={styles.pinCount}>
-            <Text style={styles.pinCountText}>{count}</Text>
-          </View>
+          {count != null ? (
+            <View style={styles.pinCount}>
+              <Text style={styles.pinCountText}>{count}</Text>
+            </View>
+          ) : null}
         </View>
         <View style={[styles.pinTail, { borderTopColor: tint }]} />
       </View>
@@ -360,6 +364,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
+  pinNoCount: { paddingRight: 8 },
   pinRing: { borderWidth: 2, borderColor: '#ffffff' },
   pinName: { color: '#ffffff', fontSize: 11, fontWeight: '800', flexShrink: 1 },
   pinCount: { backgroundColor: 'rgba(0,0,0,0.30)', borderRadius: 8, paddingHorizontal: 5, minWidth: 18, alignItems: 'center' },
