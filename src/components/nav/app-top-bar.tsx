@@ -1,13 +1,12 @@
-import { Image } from 'expo-image';
 import { useFocusEffect, usePathname, useRouter } from 'expo-router';
 import { useCallback, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useNavDrawer } from '@/components/nav/app-drawer';
 import { NavGlyph, type NavGlyphName } from '@/components/ui/nav-glyph';
+import { ShellTopBar } from '@/components/v2/shell/shell-top-bar';
 import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
-import { useAuth } from '@/lib/auth/auth-context';
 import { useDmUnread } from '@/hooks/use-dm-unread';
 import { useNotifications } from '@/hooks/use-notifications';
 
@@ -16,16 +15,22 @@ import { useNotifications } from '@/hooks/use-notifications';
 // its place and carries the 1:1 DM unread count the old bottom-bar Chat slot used to. Group chats live
 // in Rooms (Home → Rooms), never behind this icon.
 
-export function AppTopBar({
-  title,
-  right,
-  showMessages = true,
-}: {
+type AppTopBarProps = {
   title?: string;
   right?: ReactNode;
   /** Off on the Chat tab: that list already holds every DM, and its own New-message button sits here. */
   showMessages?: boolean;
-}) {
+};
+
+// UI_V2 (v4 shell, spec 21 §E): every caller gets the Instagram-style ShellTopBar instead —
+// ＋ Post · title or wordmark · `right` · bell. No ☰ (its rows moved to Profile's "Settings and
+// more" menu) and no ✉ (Messages is a bottom-bar slot now, with the DM unread badge).
+export function AppTopBar(props: AppTopBarProps) {
+  if (UI_V2) return <ShellTopBar title={props.title} right={props.right} />;
+  return <AppTopBarV1 {...props} />;
+}
+
+function AppTopBarV1({ title, right, showMessages = true }: AppTopBarProps) {
   const router = useRouter();
   const onMessages = usePathname() === '/messages' || !showMessages;
   const { open } = useNavDrawer();
@@ -59,30 +64,8 @@ export function AppTopBar({
         )}
         <GlobalButton glyph="bell" label="Notifications" badge={unread} onPress={() => router.push('/notifications')} />
         <GlobalButton glyph="menu" label="Menu" onPress={open} />
-        {/* v2: You/profile left the bottom bar (Log · Map · + · Board · Chat) — it's this avatar now. */}
-        {UI_V2 ? <ProfileAvatarButton /> : null}
       </View>
     </View>
-  );
-}
-
-function ProfileAvatarButton() {
-  const router = useRouter();
-  const { profile } = useAuth();
-  const initials = (profile?.display_name || profile?.handle || '?').slice(0, 2).toUpperCase();
-  return (
-    <Pressable
-      onPress={() => router.navigate('/profile')}
-      hitSlop={6}
-      style={[styles.btn, styles.avatarBtn]}
-      accessibilityRole="button"
-      accessibilityLabel="Your profile">
-      {profile?.avatar_url ? (
-        <Image source={{ uri: profile.avatar_url }} style={styles.avatarImg} contentFit="cover" />
-      ) : (
-        <Text style={styles.avatarText}>{initials}</Text>
-      )}
-    </Pressable>
   );
 }
 
@@ -155,9 +138,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarBtn: { overflow: 'hidden', borderColor: Colors.navEmber2 },
-  avatarImg: { width: '100%', height: '100%' },
-  avatarText: { fontFamily: Fonts.bodyBold, fontSize: 12, color: Colors.ink },
   badge: {
     position: 'absolute',
     top: -4,

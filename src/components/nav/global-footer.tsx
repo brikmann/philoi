@@ -1,15 +1,16 @@
 import { usePathname, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomBar, TAB_SLOTS, type TabKey } from '@/components/nav/bottom-bar';
-import { BottomBarV2, V2_SLOTS, type V2TabKey } from '@/components/nav/bottom-bar-v2';
+import { FloatingTabBar, SHELL_TABS, shellBarClearance, type ShellTabKey } from '@/components/v2/shell/floating-tab-bar';
 import { UI_V2 } from '@/constants/feature-flags';
+import { fetchMyDmThreads } from '@/lib/api/dm';
 import { useActiveSession } from '@/lib/active-session-context';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useClubMode } from '@/lib/club/club-mode';
-import { FULL_BLEED_PATHS, setFloatingFooterHeight } from '@/lib/floating-footer';
+import { FULL_BLEED_PATHS, setFloatingFooterClearance, setFloatingFooterHeight } from '@/lib/floating-footer';
 
 // THE FOOTER THAT NEVER GOES AWAY (ui_pass2 §2).
 //
@@ -25,6 +26,10 @@ import { FULL_BLEED_PATHS, setFloatingFooterHeight } from '@/lib/floating-footer
 //
 // Hidden where a bar would be wrong: the immersive lock-in, the first-run gates, OAuth returns,
 // chat threads (their composer owns the bottom edge), and every modal / full-screen flow.
+//
+// UI_V2 (v4 shell, spec 21 §E): the bar is the FLOATING pill (components/v2/shell/floating-tab-bar)
+// and is absolutely positioned. On the five main tabs content runs under it; on every other route a
+// spacer of the bar's clearance sits where the in-flow bar used to, so those screens are unchanged.
 
 const TAB_PATHS: Record<string, TabKey> = {
   '/': 'index',
@@ -36,23 +41,22 @@ const TAB_PATHS: Record<string, TabKey> = {
   '/board': 'profile',
 };
 
-// v2 (UI_V2, FEED_AND_NAV §4): Log · Map · [Lock in] · Board · Chat. Old routes keep resolving and
-// light the slot that now owns them — the Agora (/social) is part of the Log, Challenges sit under
-// Board, the lock-in picker lights the center. /profile lights nothing of its own (it's the header
-// avatar now), so no slot lights there (V2_UNLIT_PATHS).
-const V2_TAB_PATHS: Record<string, V2TabKey> = {
-  '/': 'log',
-  '/social': 'log',
+// v2 / v4 shell (UI_V2, spec 21 §E): Home · Map · [Lock in] · Messages · Profile. Old routes keep
+// resolving and light the slot that now owns them — Discover (/social) is reached from Home's
+// search, /messages is the old DM list. The Board and Challenges have no slot any more (Board opens
+// from Profile and from Lock in), so they keep the slot you came from lit.
+const V2_TAB_PATHS: Record<string, ShellTabKey> = {
+  '/': 'home',
+  '/social': 'home',
   '/map': 'map',
-  '/board': 'board',
   '/lock-in': 'lockin',
-  '/challenges': 'board',
-  '/chat': 'chat',
+  '/chat': 'messages',
+  '/messages': 'messages',
+  '/profile': 'profile',
 };
 
-// Screens that are no tab's child, so no slot lights (audit A): your own profile is the header
-// avatar's, and lighting the tab you came from (Map, say) read as "you're on the Map".
-const V2_UNLIT_PATHS = new Set(['/profile']);
+/** Don't re-read the DM unread count more often than this on ordinary route changes. */
+const DM_UNREAD_MIN_GAP_MS = 20_000;
 
 /** Path prefixes with no footer. Matched as `path === p || path.startsWith(p + '/')`. */
 const HIDDEN: string[] = [
@@ -118,7 +122,8 @@ function GlobalFooterV2() {
   const { session: activeSession } = useActiveSession();
   const { activeClub } = useClubMode();
   const onTab = V2_TAB_PATHS[pathname] ?? null;
-  const [lastTab, setLastTab] = useState<V2TabKey>('log');
+  const [lastTab, setLastTab] = useState<ShellTabKey>('home');
+  const messagesUnread = useDmUnreadByRoute(pathname, session?.user.id ?? null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- remembers the last tab across a route change; the pathname is the external system here
@@ -127,45 +132,76 @@ function GlobalFooterV2() {
 
   const usable = Boolean(session) && !needsHandle && !needsConsent && !needsAccountDisabled;
   const shown = usable && !isHidden(pathname);
-  // Full-bleed routes (the v2 Map): the bar floats OVER the screen instead of sitting under it, so
-  // the map runs to the bottom edge behind it. The screen insets its own controls by the height
-  // published here (lib/floating-footer).
-  const floating = shown && FULL_BLEED_PATHS.has(pathname);
+  // The bar ALWAYS floats (spec 21 §E). On the main tabs (FULL_BLEED_PATHS) content runs to the
+  // bottom edge beneath it and pads its scroll by the clearance published here; on every other screen
+  // a spacer in normal flow keeps the screen's last row above the bar instead.
+  const fullBleed = shown && FULL_BLEED_PATHS.has(pathname);
+  const clearance = shellBarClearance(insets.bottom);
   useEffect(() => {
-    if (!floating) setFloatingFooterHeight(0);
-  }, [floating]);
+    setFloatingFooterHeight(fullBleed ? clearance : 0);
+    setFloatingFooterClearance(shown ? clearance : 0);
+  }, [fullBleed, shown, clearance]);
   if (!shown) return null;
 
-  const bar = (
-    <BottomBarV2
-      active={onTab ?? (V2_UNLIT_PATHS.has(pathname) ? null : lastTab)}
-      sessionLive={Boolean(activeSession)}
-      bottomInset={insets.bottom}
-      club={Boolean(activeClub)}
-      floating={floating}
-      onSelect={(key) => {
-        const slot = V2_SLOTS.find((s) => s.key === key);
-        if (!slot) return;
-        // Club mode: a club doesn't lock in; the center opens the Broadcast composer (S2 §2).
-        if (activeClub && slot.center) {
-          router.push('/club/broadcast' as never);
-          return;
-        }
-        // Every slot, the center Lock-in included, is a tab: navigate() back to the one copy, never
-        // a second. Post is not here (FEED_AND_NAV §4) — it's the story rail's own-avatar "+".
-        router.navigate(slot.href as never);
-      }}
-    />
-  );
-  if (!floating) return bar;
   return (
-    <View
-      style={styles.floating}
-      pointerEvents="box-none"
-      onLayout={(e) => setFloatingFooterHeight(e.nativeEvent.layout.height)}>
-      {bar}
-    </View>
+    <>
+      {fullBleed ? null : <View style={{ height: clearance }} />}
+      <View style={[styles.floating, { height: clearance }]} pointerEvents="box-none">
+        <FloatingTabBar
+          active={onTab ?? lastTab}
+          sessionLive={Boolean(activeSession)}
+          bottomInset={insets.bottom}
+          messagesUnread={messagesUnread}
+          club={Boolean(activeClub)}
+          onSelect={(key) => {
+            const tab = SHELL_TABS.find((t) => t.key === key);
+            if (!tab) return;
+            // Club mode: a club doesn't lock in; the centre opens the Broadcast composer (S2 §2).
+            if (activeClub && tab.center) {
+              router.push('/club/broadcast' as never);
+              return;
+            }
+            // Every slot, the centre Lock in included, is a tab: navigate() back to the one copy,
+            // never a second. Post is the top bar's ＋ (ShellTopBar).
+            router.navigate(tab.href as never);
+          }}
+        />
+      </View>
+    </>
   );
+}
+
+/**
+ * Unread 1:1 DMs for the Messages slot. The footer lives OUTSIDE every navigator screen, so it can't
+ * use useFocusEffect (hooks/use-dm-unread); it re-reads on route changes instead — always when you
+ * leave the Messages list or a thread (reading clears unread), otherwise at most every 20s.
+ */
+function useDmUnreadByRoute(pathname: string, userId: string | null): number {
+  const [unread, setUnread] = useState(0);
+  const last = useRef<{ at: number; path: string }>({ at: 0, path: '' });
+
+  useEffect(() => {
+    if (!userId) return;
+    const prev = last.current.path;
+    const leftMessages = prev === '/chat' || prev === '/messages' || prev.startsWith('/dm');
+    const stale = Date.now() - last.current.at > DM_UNREAD_MIN_GAP_MS;
+    last.current.path = pathname;
+    if (!leftMessages && !stale) return;
+    last.current.at = Date.now();
+    let live = true;
+    fetchMyDmThreads()
+      .then((threads) => {
+        if (live) setUnread(threads.reduce((n, t) => n + (t.unread ?? 0), 0));
+      })
+      .catch(() => {
+        // Ambient decoration — a failed count draws no badge rather than an error.
+      });
+    return () => {
+      live = false;
+    };
+  }, [pathname, userId]);
+
+  return userId ? unread : 0;
 }
 
 const styles = StyleSheet.create({

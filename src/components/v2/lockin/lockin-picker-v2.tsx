@@ -4,13 +4,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppTopBar } from '@/components/nav/app-top-bar';
 import { FlameLogo } from '@/components/ui/flame-logo';
 import { Icon, type IconName } from '@/components/ui/icon';
+import { ShellIconButton, ShellTopBar } from '@/components/v2/shell/shell-top-bar';
 import { V2, V2_EMBER_GRADIENT } from '@/components/v2/tokens';
 import { Fonts } from '@/constants/theme';
 import { useActiveSession } from '@/lib/active-session-context';
 import { fetchMyWeek, type MyWeek } from '@/lib/api/home';
+import { useFloatingFooterClearance } from '@/lib/floating-footer';
 import { formatSessionDuration } from '@/lib/format';
 import { startLockIn, type LockInChoice } from '@/lib/lockin-start';
 
@@ -53,6 +54,8 @@ function tileForPlace(category: string | undefined): Tile['key'] | null {
 
 export function LockInPickerV2() {
   const router = useRouter();
+  // Full-bleed under the floating bottom bar (v4 shell): the scroll pads itself clear of it.
+  const footerClearance = useFloatingFooterClearance();
   const { session: activeSession } = useActiveSession();
 
   // /lock-in?place=<placeId>&placeName=&placeCategory= (FIX-E, the Map's place sheet / Places deck).
@@ -97,8 +100,14 @@ export function LockInPickerV2() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
-      <AppTopBar title="Lock in" />
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      {/* The Board left the bottom bar (v4 shell, spec 21 §E): it opens from here and from Profile. */}
+      <ShellTopBar
+        title="Lock in"
+        right={<ShellIconButton glyph="board" label="Board" onPress={() => router.push('/board')} />}
+      />
+      <ScrollView
+        contentContainerStyle={[styles.body, { paddingBottom: 32 + footerClearance }]}
+        showsVerticalScrollIndicator={false}>
         <View style={styles.stats}>
           <View style={styles.stat}>
             <Text style={styles.statValue}>{week ? formatSessionDuration(week.thisWeekSeconds) : '–'}</Text>

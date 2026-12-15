@@ -10,7 +10,7 @@ import { FeedbackSheet } from '@/components/feedback-sheet';
 import { ShareCampfireSheet } from '@/components/nav/share-campfire-sheet';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { PhiloiIcon, type PhiloiIconName } from '@/components/ui/philoi-icon';
-import { CLUBS_ENABLED } from '@/constants/feature-flags';
+import { CLUBS_ENABLED, UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { campfireUrl } from '@/lib/api/rooms';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -49,8 +49,14 @@ type NavRow = {
 //
 // Achievements is OUT (QA round 1): the Trophy Hall leads with season placements ("#3 of 40") and
 // tiered relic ladders, which is rank language the launch retired. Relics stay counted on Profile.
+//
+// UI_V2 (v4 shell, spec 21 §E): there is no global ☰ any more. This drawer is Profile's "Settings and
+// more" menu (the ☰ in Profile's top bar, Instagram's pattern), so it drops the Profile row (you're on
+// it) and gains the Board, which left the bottom bar.
 const YOU_ROWS: NavRow[] = [
-  { key: 'profile', label: 'Profile', icon: 'profile', route: '/profile', match: ['/profile', '/edit-profile'] },
+  ...(UI_V2
+    ? [{ key: 'board', label: 'Board', icon: 'leaderboards', route: '/board', match: ['/board', '/challenges'] } satisfies NavRow]
+    : [{ key: 'profile', label: 'Profile', icon: 'profile', route: '/profile', match: ['/profile', '/edit-profile'] } satisfies NavRow]),
   // Your own analytics (PHILOI_PLUS_SPEC §3). Self only by construction: /patterns has no ?userId=.
   { key: 'patterns', label: 'Your patterns', icon: 'profile', glyph: 'chart', route: '/patterns', match: ['/patterns', '/patterns-story'] },
   // CORE-1 §A: this week's club events + what fits your calendar. Free; no Plus gate. Club events

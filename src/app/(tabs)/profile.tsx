@@ -28,6 +28,7 @@ import { fetchMyProgram } from '@/lib/api/house';
 import { ProfileV2Screen } from '@/components/identity-v2/profile-v2';
 import { UI_V2 } from '@/constants/feature-flags';
 import { fetchProfileById } from '@/lib/api/profile';
+import { useFloatingFooterClearance } from '@/lib/floating-footer';
 import type { Profile } from '@/types/database';
 import type { MyProgramRow } from '@/types/house';
 
@@ -88,6 +89,8 @@ function ProfileScreen() {
   // visitor out — every block that reads it then simply isn't drawn.
   const { identity } = useProfileIdentity(viewingUserId);
   const showcase = useShowcaseData(viewingUserId, isOwn);
+  // UI_V2: /profile runs full-bleed under the floating bottom bar (0 with the flag off).
+  const footerClearance = useFloatingFooterClearance();
 
   const [otherProfile, setOtherProfile] = useState<Profile | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -147,7 +150,7 @@ function ProfileScreen() {
           </Pressable>
         </View>
       )}
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: Spacing.six + footerClearance }]}>
         {/* ① THE IDENTITY CARD (mocks 248 + 325) — flare border, banner mat, card, the person (plain
             avatar), the name in its flame, @handle, campus, and no rank (QA3). */}
         <ProfileHero

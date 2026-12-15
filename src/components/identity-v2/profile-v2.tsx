@@ -6,9 +6,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IdentityLine } from '@/components/house/identity-line';
 import { OwnProfileIntegrationBlocks } from '@/components/integrations/profile-integration-blocks';
-import { AppTopBar } from '@/components/nav/app-top-bar';
+import { useNavDrawer } from '@/components/nav/app-drawer';
 import { ProfileClubs } from '@/components/profile/profile-clubs';
 import { Icon } from '@/components/ui/icon';
+import { ShellIconButton, ShellTopBar } from '@/components/v2/shell/shell-top-bar';
 import { Fonts } from '@/constants/theme';
 import { useMyRanks } from '@/hooks/use-my-ranks';
 import { useNameAccents } from '@/hooks/use-name-accents';
@@ -16,6 +17,7 @@ import { useTrophyHall } from '@/hooks/use-trophy-hall';
 import { fetchMyProgram } from '@/lib/api/house';
 import { fetchMyLogPosts, type MyLogPost } from '@/lib/api/my-log';
 import { useAuth } from '@/lib/auth/auth-context';
+import { useFloatingFooterClearance } from '@/lib/floating-footer';
 import type { MyProgramRow } from '@/types/house';
 
 import { useEquippedCosmetics } from './equipped';
@@ -49,6 +51,10 @@ export function ProfileV2Screen() {
   const userId = profile?.id;
   // Your Philoi+ name accent (0316), via the same Plus-checked read everyone else gets.
   const myAccent = useNameAccents([userId])[userId ?? ''];
+  // The v4 shell: no global ☰ — the old drawer is this screen's "Settings and more" menu.
+  const { open: openMenu } = useNavDrawer();
+  // Full-bleed under the floating bottom bar: the scroll pads itself clear of it.
+  const footerClearance = useFloatingFooterClearance();
 
   useFocusEffect(
     useCallback(() => {
@@ -77,8 +83,11 @@ export function ProfileV2Screen() {
   return (
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.flex}>
-        <AppTopBar />
-        <ScrollView contentContainerStyle={styles.scroll}>
+        <ShellTopBar
+          title={profile.handle ? `@${profile.handle}` : 'Profile'}
+          right={<ShellIconButton glyph="menu" label="Settings and more" onPress={openMenu} />}
+        />
+        <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(120, footerClearance + 24) }]}>
           {/* ① identity hero, on the equipped card theme */}
           <View style={styles.hero}>
             <CardThemeBackdrop theme={cosmetics.cardTheme} radius={V2_RADIUS.card} />
@@ -134,6 +143,20 @@ export function ProfileV2Screen() {
             <View style={styles.flex}>
               <Text style={styles.patternsTitle}>Your patterns</Text>
               <Text style={styles.patternsSub}>Your term at a glance, your balance, your best hours</Text>
+            </View>
+            <Icon name="forward" size={16} color={V2.dim} />
+          </Pressable>
+
+          {/* ④¾ The Board (v4 shell): it left the bottom bar; it opens from here and from Lock in. */}
+          <Pressable
+            style={({ pressed }) => [styles.patternsRow, pressed && styles.patternsPressed]}
+            onPress={() => router.push('/board')}
+            accessibilityRole="button"
+            accessibilityLabel="Board">
+            <Icon name="chart" size={18} color={V2.legend} />
+            <View style={styles.flex}>
+              <Text style={styles.patternsTitle}>Board</Text>
+              <Text style={styles.patternsSub}>Friends and campus</Text>
             </View>
             <Icon name="forward" size={16} color={V2.dim} />
           </Pressable>

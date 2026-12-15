@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
 
+import { UI_V2 } from '@/constants/feature-flags';
 
 // THE BOTTOM BAR (mock 331, connection-first): Home · Discover · 🔥 Lock In (raised center) · Chat · You.
 // Connection is the chrome; ranking is something you choose to walk into, never implied by the bar.
@@ -17,10 +18,13 @@ import { Tabs } from 'expo-router';
 // /(tabs)/challenges, and moving the files would break all of them. The board is reached from
 // You → Standings; Challenges from the drawer.
 
-// v2 (UI_V2, PHILOI_v2_DIRECTION §5): Log · Map · (+) · Board · Chat is drawn by the same footer
-// (components/nav/bottom-bar-v2.tsx). Log = `index`, Board = `leaderboards`, Chat = `chat`, Map = `map`;
-// `social`, `lockin` and `profile` stay registered so every old deep link still resolves — profile is
-// reached from the header avatar, the Agora and lock-in from inside the Log and the Board.
+// v4 shell (UI_V2, spec 21 §E — Instagram-style): Home · Map · [Lock in] · Messages · Profile, drawn
+// by the same footer as a FLOATING pill (components/v2/shell/floating-tab-bar.tsx); every main screen
+// carries ShellTopBar (＋ Post · title · bell). Home = `index`, Map = `map`, Lock in = `lock-in`,
+// Messages = `chat`, Profile = `profile`. No route was renamed or removed:
+//   · `board` (+ the `leaderboards` redirect) is off the bar — opened from Profile and from Lock in;
+//   · `social` (Discover / search board) is opened from Home's search button;
+//   · `lockin`, `leaderboards` and `challenges` stay registered so every old deep link still resolves.
 
 export default function TabsLayout() {
   return (
@@ -36,17 +40,17 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: 'transparent' },
       }}>
       <Tabs.Screen name="index" options={{ title: 'Home' }} />
-      <Tabs.Screen name="social" options={{ title: 'Discover' }} />
-      <Tabs.Screen name="lock-in" options={{ title: 'Lock In' }} />
+      <Tabs.Screen name="social" options={{ title: UI_V2 ? 'Search' : 'Discover' }} />
+      <Tabs.Screen name="lock-in" options={{ title: UI_V2 ? 'Lock in' : 'Lock In' }} />
       {/* Old addresses, kept so installed builds and server-written routes still land (redirect files). */}
       <Tabs.Screen name="lockin" options={{ href: null }} />
       <Tabs.Screen name="leaderboards" options={{ href: null }} />
-      <Tabs.Screen name="chat" options={{ title: 'Chat' }} />
-      <Tabs.Screen name="profile" options={{ title: 'You' }} />
-      <Tabs.Screen name="board" options={{ title: 'Standings', href: null }} />
+      <Tabs.Screen name="chat" options={{ title: UI_V2 ? 'Messages' : 'Chat' }} />
+      <Tabs.Screen name="profile" options={{ title: UI_V2 ? 'Profile' : 'You' }} />
+      <Tabs.Screen name="board" options={{ title: UI_V2 ? 'Board' : 'Standings', href: null }} />
       <Tabs.Screen name="challenges" options={{ title: 'Challenges', href: null }} />
-      {/* v2 (UI_V2): the Map slot. The v1 bar never draws it, so it's inert until the flag is on. */}
-      <Tabs.Screen name="map" options={{ title: 'Map', href: null }} />
+      {/* The Map is a real tab under UI_V2 (v4 shell). With the flag off the v1 bar never draws it. */}
+      <Tabs.Screen name="map" options={UI_V2 ? { title: 'Map' } : { title: 'Map', href: null }} />
     </Tabs>
   );
 }
