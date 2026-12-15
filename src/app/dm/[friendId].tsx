@@ -25,6 +25,7 @@ import { UiGlyph } from '@/components/ui/ui-glyph';
 import { ActivityDot } from '@/components/activity/activity-dot';
 import { listeningLine, NowPlayingNote } from '@/components/activity/now-playing-note';
 import { PresenceDot, PresenceText } from '@/components/v2/chat/presence-dot';
+import { DmCardView, parseDmCard, tallyPolls, voteBody } from '@/components/v2/chat/dm-cards';
 import { parseSharedLocation, SharedLocationCard } from '@/components/v2/chat/shared-location';
 import { presenceLine, useChatPresence } from '@/components/v2/chat/use-chat-presence';
 import { UI_V2 } from '@/constants/feature-flags';
@@ -35,13 +36,12 @@ import { useFriendActivityOf } from '@/hooks/use-friend-activity';
 import { useNameAccents } from '@/hooks/use-name-accents';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
 import { track } from '@/lib/analytics';
-import { chatDeleteMyMessage, reportChatMessage, type ChatAttachment } from '@/lib/api/chat';
+import { chatDeleteMyMessage, chatSend, reportChatMessage, type ChatAttachment } from '@/lib/api/chat';
 import { deleteMyDm, sendDm, type DmThreadMessage } from '@/lib/api/dm';
 import { fetchProfileById } from '@/lib/api/profile';
 import { useAuth } from '@/lib/auth/auth-context';
 import { blockUser } from '@/lib/api/agora';
 import { getErrorMessage } from '@/lib/errors';
-import { supabase } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 
 /**
@@ -133,6 +133,20 @@ export default function DmThreadScreen() {
     await sendDm(thread.threadId, body);
   }
 
+  // A poll vote from a card (dm-cards.tsx): one more text body, on whichever send path this server
+  // has. The tally is recomputed from the thread, so the refetch is what moves the bars.
+  async function sendVote(option: string, question: string) {
+    if (!thread.threadId) return;
+    const body = voteBody(option, question);
+    try {
+      if (rich) await chatSend('dm', thread.threadId, body, []);
+      else await sendDm(thread.threadId, body);
+      await thread.refetch();
+    } catch (e) {
+      Alert.alert('Could not vote', getErrorMessage(e, 'Try again.'));
+    }
+  }
+
   function handleMore(message: DmRow) {
     if (rich) {
       setSheetFor(message);
@@ -184,6 +198,11 @@ export default function DmThreadScreen() {
   }
 
   const name = friend?.display_name ?? '…';
+  // Every poll card's votes, from the vote bodies that follow it in the thread.
+  const pollTallies = useMemo(
+    () => (UI_V2 ? tallyPolls(thread.messages, myUserId) : new Map()),
+    [thread.messages, myUserId]
+  );
 
   function handleChallenge() {
     if (!friendId) return;
@@ -329,7 +348,10 @@ export default function DmThreadScreen() {
                   const attachments = Array.isArray(item.attachments) ? item.attachments : [];
                   if (kind !== 'text' && !(kind === 'media' && attachments.length > 0)) return null;
                   const sharedPlace = UI_V2 && attachments.length === 0 ? parseSharedLocation(item.body) : null;
-                  const hasText = Boolean(item.body?.trim()) && !sharedPlace;
+                  // The tray's card shares (live location, cheer, session, poll, vote, Afterglow)
+                  // are text bodies an old build shows as a sentence; this build draws the card.
+                  const card = UI_V2 && attachments.length === 0 && !sharedPlace ? parseDmCard(item.body) : null;
+                  const hasText = Boolean(item.body?.trim()) && !sharedPlace && !card;
                   const isOwn = item.sender_id === myUserId;
                   // The joined author, with the header profile as the fallback: a row fetched
                   // before `friend` landed still has its own `profiles`, and `friend` still covers
@@ -358,6 +380,24 @@ export default function DmThreadScreen() {
                             <SharedLocationCard placeName={sharedPlace} own={isOwn} />
                             <Text style={styles.time}>{formatRelativeTime(item.created_at)}</Text>
                           </Pressable>
+                        ) : null}
+                        {card ? (
+                          <View style={isOwn && styles.attachmentsOwn}>
+                            <DmCardView
+                              card={card}
+                              own={isOwn}
+                              senderName={senderName}
+                              createdAt={item.created_at}
+                              tally={pollTallies.get(item.id)}
+                              onVote={(option, question) => void sendVote(option, question)}
+                              onOpenMap={() => router.navigate('/map' as never)}
+                              onOpenPost={(postId) => router.push({ pathname: '/agora/[id]', params: { id: postId } })}
+                              onLongPress={() => handleMore(item)}
+                            />
+                            {card.type !== 'vote' ? (
+                              <Text style={styles.time}>{formatRelativeTime(item.created_at)}</Text>
+                            ) : null}
+                          </View>
                         ) : null}
                         {hasText ? (
                         <Pressable
@@ -421,7 +461,14 @@ export default function DmThreadScreen() {
               onSent={thread.refetch}
               // v2 · the (+) is the full attachment picker, and Challenge is one of its tiles, so
               // the separate challenge "+" beside the field stands down.
-              v2={UI_V2 ? { onChallenge: friendId ? handleChallenge : undefined } : undefined}
+              v2={
+                UI_V2
+                  ? {
+                      onChallenge: friendId ? handleChallenge : undefined,
+                      friend: friendId ? { id: friendId, name: friend?.display_name ?? 'your friend' } : undefined,
+                    }
+                  : undefined
+              }
               leading={
                 UI_V2 ? undefined : (
                 // The campfire's "+" next to the composer, here a straight line to a 1:1 duel with
