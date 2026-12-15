@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useAfterglowMode } from '@/lib/afterglow-mode';
 import { fetchPlaceLiveCounts, type LivePlace } from '@/lib/api/presence';
 import type { AgoraVisibility } from '@/types/database';
 
@@ -175,7 +176,10 @@ export const ATTACH_OPTIONS: { key: AttachOption; label: string; icon: keyof typ
   { key: 'afterglow', label: 'Afterglow clip', icon: 'moon', tint: '#b98bff' },
 ];
 
-/** 4-column grid of attachment tiles. `disabled` keys render dimmed with a "soon" tag. */
+/**
+ * 4-column grid of attachment tiles. `disabled` keys render dimmed with a "soon" tag. The Afterglow
+ * tile only exists during nightlife hours (V4 §G): outside them it is left out, not dimmed.
+ */
 export function AttachGrid({
   onPick,
   options = ATTACH_OPTIONS,
@@ -185,9 +189,11 @@ export function AttachGrid({
   options?: typeof ATTACH_OPTIONS;
   disabled?: AttachOption[];
 }) {
+  const nightOpen = useAfterglowMode().status.open;
+  const shown = nightOpen ? options : options.filter((o) => o.key !== 'afterglow');
   return (
     <View style={styles.grid}>
-      {options.map((o) => {
+      {shown.map((o) => {
         const off = disabled.includes(o.key);
         return (
           <Pressable

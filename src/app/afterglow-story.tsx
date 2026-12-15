@@ -9,6 +9,7 @@ import { StoryShareBar } from '@/components/souvenirs/story-share-bar';
 import { AFTERGLOW } from '@/components/log/afterglow-toggle';
 import { Icon } from '@/components/ui/icon';
 import { Colors, Fonts } from '@/constants/theme';
+import { useAfterglowRouteGate } from '@/lib/afterglow-mode';
 import { useAuth } from '@/lib/auth/auth-context';
 import { storyWatermark, thisWeekendWindow, useMyMoments } from '@/lib/souvenirs/data';
 import { STORY_LAYOUT } from '@/lib/story-sticker/share';
@@ -32,6 +33,9 @@ export default function AfterglowStoryScreen() {
   const exportRef = useRef<View>(null);
 
   const single = typeof params.photo === 'string' && params.photo.length > 0 ? params.photo : null;
+  // V4 §G: "Share your night" (no photo) is Afterglow and only exists during nightlife hours. The
+  // one-photo share card (from a post's Story button) is the everyday share and stays.
+  const allowed = useAfterglowRouteGate(!single);
   const [openedAt] = useState(() => Date.now());
   const [win] = useState(() => (single ? null : thisWeekendWindow()));
   const { moments } = useMyMoments(win);
@@ -49,6 +53,7 @@ export default function AfterglowStoryScreen() {
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const surface = single ? 'moment' : 'afterglow';
 
+  if (!allowed) return null;
   return (
     <View style={[styles.root, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 14 }]}>
       <Stack.Screen options={{ headerShown: false, animation: 'fade' }} />

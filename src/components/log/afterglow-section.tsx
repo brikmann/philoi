@@ -7,15 +7,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { AFTERGLOW, useAfterglowStatus } from '@/components/log/afterglow-toggle';
 import { feedCardImage } from '@/components/home/home-feed';
 import { Fonts } from '@/constants/theme';
-import { AFTERGLOW_WINDOW_LABEL } from '@/lib/afterglow';
 import type { AgoraItem } from '@/types/database';
 
 // AFTERGLOW, the section inside the Log (PHILOI_v2_DIRECTION §4/§6). The weekend-night strand of the
 // feed in its own night palette (purple/pink/cyan — never the warm daytime ember). Tap → the reveal.
 //
 // It only ever shows posts their author put into Afterglow (`afterglow === true`) — consented faces
-// only, so a night photo posted to the plain Log never ends up here by inference. Empty, it's a
-// teaser with the window: never a fake count.
+// only, so a night photo posted to the plain Log never ends up here by inference. Empty, it says
+// it's open: never a fake count. Outside nightlife hours (V4 §G) the section isn't drawn at all.
 
 export function AfterglowSection({ items }: { items: AgoraItem[] }) {
   const router = useRouter();
@@ -23,12 +22,8 @@ export function AfterglowSection({ items }: { items: AgoraItem[] }) {
   const moments = items.filter((i) => i.afterglow === true);
   const thumbs = moments.map(feedCardImage).filter((u): u is string => Boolean(u)).slice(0, 4);
 
-  const line =
-    moments.length > 0
-      ? `${moments.length} nightlife moment${moments.length === 1 ? '' : 's'}`
-      : status.open
-        ? 'Open now — post your night'
-        : 'The weekend, after dark';
+  if (!status.open) return null;
+  const line = moments.length > 0 ? `${moments.length} nightlife moment${moments.length === 1 ? '' : 's'}` : 'Open now — post your night';
 
   return (
     <Pressable
@@ -64,10 +59,8 @@ export function AfterglowSection({ items }: { items: AgoraItem[] }) {
           ))}
         </View>
       ) : (
-        <View style={[styles.lock, status.open && styles.lockOpen]}>
-          <Text style={[styles.lockText, status.open && styles.lockTextOpen]}>
-            {status.open ? status.label : AFTERGLOW_WINDOW_LABEL.replace(' · ', '\n')}
-          </Text>
+        <View style={[styles.lock, styles.lockOpen]}>
+          <Text style={[styles.lockText, styles.lockTextOpen]}>{status.label}</Text>
         </View>
       )}
     </Pressable>

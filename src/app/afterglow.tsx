@@ -11,6 +11,7 @@ import { AFTERGLOW, useAfterglowStatus } from '@/components/log/afterglow-toggle
 import { feedCardImage } from '@/components/home/home-feed';
 import { Fonts } from '@/constants/theme';
 import { AFTERGLOW_WINDOW_LABEL } from '@/lib/afterglow';
+import { useAfterglowRouteGate } from '@/lib/afterglow-mode';
 import { fetchAgoraFeed } from '@/lib/api/agora';
 import { withPostMeta } from '@/lib/log-meta';
 import { thisWeekendWindow } from '@/lib/souvenirs/data';
@@ -166,6 +167,8 @@ export default function AfterglowScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const status = useAfterglowStatus();
+  // V4 §G: the reveal only exists during nightlife hours; outside them it closes itself.
+  const allowed = useAfterglowRouteGate();
   const { stars, buildings } = useSkyline(width);
   const [moments, setMoments] = useState<AgoraItem[] | null>(null);
   const [twinkle] = useState(() => new Animated.Value(0.4));
@@ -209,6 +212,7 @@ export default function AfterglowScreen() {
   const cityBase = waterTop;
   const islandY = height - 120;
 
+  if (!allowed) return null;
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ headerShown: false, animation: 'fade' }} />

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { useAfterglowStatus } from '@/components/log/afterglow-toggle';
@@ -10,10 +11,11 @@ import type { AfterglowStatus } from '@/lib/afterglow';
 // while it's on the whole interface gets the night treatment (starfield + glow, drawn by
 // ScreenBackground) and everything you post is an Afterglow post. The per-post switch is gone.
 //
-// The weekend window still gates it (lib/afterglow.ts: Fri–Sun 20:00–04:00 local): the mode can
-// only be switched ON while the window is open, and it switches itself OFF when the window closes,
-// so nobody is left in a starfield on Monday at noon. The server re-checks the window on every
-// post (set_agora_post_meta), so this is presentation + intent, not enforcement.
+// Nightlife hours gate it (lib/afterglow.ts → lib/nightlife-hours.ts: Thu–Sat 20:00–03:00,
+// Sun–Wed 21:00–02:00): the mode can only be switched ON while the window is open, and it switches
+// itself OFF when the window closes, so nobody is left in a starfield at noon. `on` is false
+// outside the window whatever is stored, so the night theme never renders then. The server
+// re-checks the window on every post (set_agora_post_meta), so this is presentation + intent.
 //
 // Persisted per device (a viewer convenience, like a theme) so reopening the app mid-night keeps it.
 
@@ -69,11 +71,29 @@ export function AfterglowModeProvider({ children }: { children: ReactNode }) {
 
 const OFF: AfterglowMode = {
   on: false,
-  status: { open: false, opensAt: new Date(0), label: '', reason: '' },
+  status: { open: false, label: '', reason: '' },
   setOn: () => false,
 };
 
 /** Safe outside the provider (reads as off) so a stray ScreenBackground never throws. */
 export function useAfterglowMode(): AfterglowMode {
   return useContext(Ctx) ?? OFF;
+}
+
+/**
+ * For a screen that only exists during nightlife hours (V4 §G): the Afterglow reveal, "Share your
+ * night", the Afterglow-seeded story builder. Returns whether it may render; once the window is
+ * closed (opened by a stale link, or it closed while the screen was up) it leaves — back, or Home.
+ * Render nothing while this is false. `applies` = false for a screen's non-Afterglow uses.
+ */
+export function useAfterglowRouteGate(applies = true): boolean {
+  const { status } = useAfterglowMode();
+  const router = useRouter();
+  const blocked = applies && !status.open;
+  useEffect(() => {
+    if (!blocked) return;
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }, [blocked, router]);
+  return !blocked;
 }

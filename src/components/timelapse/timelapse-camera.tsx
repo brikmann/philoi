@@ -198,13 +198,11 @@ export function TimelapseCamera(props: TimelapseCameraProps) {
             <Pill text={props.label} />
             <Pill text="Starting" rec />
           </View>
-          {/* T1's dashed aim frame: where the desk should sit in the shot. */}
+          {/* T1's dashed aim frame: where you (front) or the desk (back) should sit in the shot. */}
           <View style={styles.aimFrame} pointerEvents="none" />
           <View style={styles.countWrap} pointerEvents="none">
             <Text style={styles.countNum}>{Math.max(count, 1)}</Text>
-            <Text style={styles.countLine}>
-              {props.firstRun ? 'Point it at your desk, not at other people.' : 'Point it at your desk'}
-            </Text>
+            <Text style={styles.countLine}>{framingHint(props.facing, props.firstRun)}</Text>
           </View>
           <View style={[styles.roundRow, { bottom: insets.bottom + 34 }]}>
             <RoundButton icon="camera-flip" label="Flip" onPress={props.onFlip} />
@@ -269,6 +267,14 @@ export function TimelapseCamera(props: TimelapseCameraProps) {
       )}
     </View>
   );
+}
+
+/** V4 §F: the timelapse films the person, so the default (front) hint is about propping the phone. */
+function framingHint(facing: CameraFacing, firstRun: boolean): string {
+  if (facing === 'front') {
+    return firstRun ? 'Prop your phone so it can see you — not other people.' : 'Prop your phone so it can see you';
+  }
+  return firstRun ? 'Point it at your desk, not at other people.' : 'Point it at your desk';
 }
 
 function Pill({ text, rec, icon }: { text: string; rec?: boolean; icon?: IconName }) {

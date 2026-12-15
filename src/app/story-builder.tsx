@@ -25,6 +25,7 @@ import { StoryStarfield, StoryWatermark } from '@/components/souvenirs/story-fra
 import { StoryShareBar } from '@/components/souvenirs/story-share-bar';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { Fonts } from '@/constants/theme';
+import { useAfterglowRouteGate } from '@/lib/afterglow-mode';
 import { useAuth } from '@/lib/auth/auth-context';
 import { lastClosedWeek, storyWatermark, thisWeekendWindow, useMyMoments } from '@/lib/souvenirs/data';
 import { buildDataStickers, type DataSticker } from '@/lib/souvenirs/stickers';
@@ -85,6 +86,8 @@ export default function StoryBuilderScreen() {
   const canvas = useMemo(() => ({ width: canvasW, height: canvasH }), [canvasW, canvasH]);
 
   const seed = params.seed === 'souvenir' || params.seed === 'photo' ? params.seed : 'afterglow';
+  // V4 §G: the Afterglow-seeded builder only exists during nightlife hours.
+  const allowed = useAfterglowRouteGate(seed === 'afterglow');
   const [win] = useState(() => (seed === 'souvenir' ? lastClosedWeek(Date.now(), Math.max(0, Number(params.back ?? 0) || 0)) : thisWeekendWindow()));
   const { moments } = useMyMoments(win);
 
@@ -197,6 +200,7 @@ export default function StoryBuilderScreen() {
     { key: 'bg', icon: 'palette', label: 'Change background', onPress: cycleBackground },
   ];
 
+  if (!allowed) return null;
   return (
     <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom + 10 }]}>
       <Stack.Screen options={{ headerShown: false, animation: 'slide_from_bottom', gestureEnabled: false }} />
