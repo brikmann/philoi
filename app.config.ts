@@ -90,20 +90,22 @@ const config: ExpoConfig = {
       // expo-audio's config plugin adds this too when enableBackgroundPlayback is on (set
       // explicitly below). Declared here as well because it is a review-visible capability and it
       // should be readable in this file rather than inferred from a plugin default.
-      UIBackgroundModes: ['audio'],
+      // 'location': background auto check-in (src/lib/location/background-checkin.ts).
+      UIBackgroundModes: ['audio', 'location'],
       // The story-share sticker (modules/philoi-story-share). canOpenURL answers false for any
       // scheme not declared here, so without it "Share to Instagram Stories" always falls back to
       // the share sheet even with Instagram installed. `snapchat` is the same rule for Snap's
       // Creative Kit Lite hand-off (snapchat://creativekit/preview/1).
       LSApplicationQueriesSchemes: ['instagram-stories', 'snapchat'],
-      // The Map (spec 21 §B/§C). Foreground "when in use" ONLY — no Always, no background location
-      // mode (Phase 2 background geofencing is behind BACKGROUND_CHECKIN_ENABLED = false in
-      // src/lib/location/background-checkin.ts and adds nothing here). The fix checks you in to a
-      // venue automatically, and is shared as a live position only with friends you choose.
-      // Declared here rather than through expo-location's config plugin so this file stays the one
-      // place review-visible strings live.
+      // The Map (spec 21 §B/§C). "When in use" for the Map and live sharing; "Always" for background
+      // auto check-in (Phase 2, on since 2026-12-15: src/lib/location/background-checkin.ts), asked
+      // only after the in-app explanation. The fix checks you in to a venue automatically, and is
+      // shared as a live position only with friends you choose. Declared here rather than through
+      // expo-location's config plugin so this file stays the one place review-visible strings live.
       NSLocationWhenInUseUsageDescription:
         'Philoi checks you in to campus spots you visit and lets you share your live location with friends you choose. Everyone else only sees how busy a spot is.',
+      NSLocationAlwaysAndWhenInUseUsageDescription:
+        'Philoi checks you in to campus spots as you arrive, even when the app is closed, so you never have to open it to show up. Your exact location is never shown to anyone you have not chosen. Turn it off any time with Ghost mode.',
     },
     // Google Maps client keys: see the react-native-maps plugin entry in `plugins` below.
   },
@@ -184,10 +186,14 @@ const config: ExpoConfig = {
       // Still deliberately NOT here: FOREGROUND_SERVICE_SPECIAL_USE and WAKE_LOCK.
       //
       // The Map (FIX-E, spec 21 §B): foreground location for auto check-in and live sharing. Fine +
-      // coarse so Android 12+ can offer "approximate" and the map still works on it. Never
-      // ACCESS_BACKGROUND_LOCATION (Phase 2 needs Play's separate background-location review).
+      // coarse so Android 12+ can offer "approximate" and the map still works on it.
       'android.permission.ACCESS_FINE_LOCATION',
       'android.permission.ACCESS_COARSE_LOCATION',
+      // Background auto check-in (Phase 2, on since 2026-12-15): "Allow all the time" + the
+      // location-type foreground service expo-location's LocationTaskService runs as. Play Console
+      // needs its location-permissions declaration (with a video) before a PRODUCTION release.
+      'android.permission.ACCESS_BACKGROUND_LOCATION',
+      'android.permission.FOREGROUND_SERVICE_LOCATION',
     ],
   },
   web: {

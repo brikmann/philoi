@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { AppState, Linking, Platform, type AppStateStatus } from 'react-native';
 
 import { getMyLocationSharing, SHARING_OFF, updateMyLiveLocation, type MyLocationSharing } from '@/lib/api/live-location';
-import { checkInAt, fetchMyPresence, setPresenceVisibility, type PresenceVisibility } from '@/lib/api/presence';
+import { checkInAt, fetchMyPresence, setPresenceVisibility, touchPlacePresence, type PresenceVisibility } from '@/lib/api/presence';
 import {
   getForegroundLocationPermission,
   isLocationRequestInFlight,
@@ -13,9 +13,17 @@ import {
   type LocationObject,
   type LocationPermission,
 } from '@/lib/location-permission';
+import { supabase } from '@/lib/supabase';
 
+import {
+  getBackgroundLocationPermission,
+  requestBackgroundLocationPermission,
+  startBackgroundCheckIn,
+  stopBackgroundCheckIn,
+  type BackgroundPermission,
+} from './background-checkin';
 import { adopt, INITIAL_CHECKIN_STATE, pause, step, type CheckInState } from './checkin-machine';
-import { fenceAt, metresPastEdge, type PlaceFence } from './geofence';
+import { fenceAt, metresPastZone, type PlaceFence } from './geofence';
 import { fetchPlaceFences } from './place-fences';
 
 // THE FOREGROUND LOCATION ENGINE (spec 21 §B + §C). One module-level singleton, so there is exactly
@@ -25,10 +33,13 @@ import { fetchPlaceFences } from './place-fences';
 //   • live sharing:  posts my position via update_my_live_location every ~30 s while I'm sharing
 //   • the Map:       my own dot, re-centre/follow, the "You're at {place}" chip
 //
-// It runs only while the app is in the FOREGROUND ("while using" permission, Phase 1) and the user
-// is signed in + campus-verified. Backgrounding stops the watcher and pauses the machine (no clock
-// may span a gap we didn't observe); resuming re-reads the server's presence and starts again.
-// Ghost mode (presence.visibility 'off') pauses check-in AND live posting.
+// The watcher runs while the app is in the FOREGROUND and the user is signed in + campus-verified.
+// With "Allow all the time" granted, the background service (background-checkin.ts) keeps feeding
+// the same machine after the app closes, through ingestBackgroundFixes: the machine's clocks then
+// carry across backgrounding, and its state is saved to disk so a killed app can pick it back up.
+// Without it, backgrounding stops the watcher and pauses the machine (no clock may span a gap we
+// didn't observe). Resuming re-reads the server's presence either way.
+// Ghost mode (presence.visibility 'off') pauses check-in AND live posting, and stops the service.
 //
 // Where it's hosted: useLocationEngineHost() — mounted by the Map screen, and meant to be mounted
 // once app-wide (AutoCheckInHost) so check-in works on every tab.
@@ -38,6 +49,10 @@ import { fetchPlaceFences } from './place-fences';
 
 export type LocationStatus = 'unavailable' | 'checking' | 'undetermined' | 'denied' | 'granted';
 export type DeviceFix = { lat: number; lng: number; accuracy: number | null; at: number };
+/** "Allow all the time": the OS grant, and whether the background service is running. */
+export type BackgroundState = { status: BackgroundPermission['status'] | 'checking'; canAskAgain: boolean; running: boolean };
+/** What the background task hands us (expo-location's LocationObject). */
+export type BackgroundFix = { timestamp: number; coords: { latitude: number; longitude: number; accuracy: number | null } };
 
 export type EngineSnapshot = {
   status: LocationStatus;
@@ -51,6 +66,7 @@ export type EngineSnapshot = {
   ghost: boolean;
   sharing: MyLocationSharing;
   fences: PlaceFence[];
+  background: BackgroundState;
 };
 
 /** Re-evaluate the last fix this often (a stationary phone sends no updates, but dwell time passes). */
@@ -62,6 +78,11 @@ const FENCES_TTL_MS = 60 * 60_000;
 const PREV_VISIBILITY_KEY = 'philoi.ghost.prevVisibility';
 /** A last-known fix wider than this never seeds the map (it's a cell tower, not a building). */
 const SEED_MAX_ACCURACY_M = 100;
+/** While checked in from the background, keep the place live (presence lapses 30 min untouched). */
+const BG_TOUCH_MS = 5 * 60_000;
+/** What a killed app needs to resume checking in: whose it is, the machine, ghost. */
+const BG_STATE_KEY = 'philoi.location.bg.state.v1';
+const BG_FENCES_KEY = 'philoi.location.bg.fences.v1';
 
 let snap: EngineSnapshot = {
   status: locationModule() ? 'checking' : 'unavailable',
@@ -73,6 +94,7 @@ let snap: EngineSnapshot = {
   ghost: false,
   sharing: SHARING_OFF,
   fences: [],
+  background: { status: 'checking', canAskAgain: true, running: false },
 };
 const listeners = new Set<() => void>();
 
@@ -112,6 +134,10 @@ let fencesAt = 0;
 let writing = false;
 /** The in-app "upgrade to precise" dialog was offered once this session; the next tap opens Settings. */
 let preciseAsked = false;
+/** Serialises start/stop of the background service. */
+let bgChain: Promise<void> = Promise.resolve();
+let bgTouchedAt = 0;
+let persistedState = '';
 
 function fenceName(id: string | null): { id: string; name: string } | null {
   if (!id) return null;
@@ -120,6 +146,7 @@ function fenceName(id: string | null): { id: string; name: string } | null {
 
 function setMachine(next: CheckInState) {
   machine = next;
+  persistState();
   const cur = snap.checkedIn?.id ?? null;
   if (cur !== next.checkedIn || (next.checkedIn && snap.checkedIn?.name === 'a campus spot')) {
     set({ checkedIn: fenceName(next.checkedIn) });
@@ -128,6 +155,99 @@ function setMachine(next: CheckInState) {
 
 function shouldRun(): boolean {
   return hosts > 0 && appActive && !!config.userId && config.verified && snap.status === 'granted';
+}
+
+/** The background service should be running: signed in, verified, precise + "all the time", visible. */
+function wantBackground(): boolean {
+  return (
+    !!config.userId &&
+    config.verified &&
+    snap.status === 'granted' &&
+    snap.precise &&
+    snap.background.status === 'granted' &&
+    !snap.ghost
+  );
+}
+
+/**
+ * Start or stop the background service to match wantBackground(). Starting only happens with the app
+ * in the foreground (Android 12+ refuses a foreground-service start from the background); stopping
+ * happens from anywhere.
+ */
+function reconcileBackground(): Promise<void> {
+  bgChain = bgChain.then(async () => {
+    const want = wantBackground();
+    if (want && appActive && !snap.background.running) {
+      const ok = await startBackgroundCheckIn();
+      if (ok) {
+        set({ background: { ...snap.background, running: true } });
+        persistState();
+      }
+    } else if (!want && snap.background.running) {
+      await stopBackgroundCheckIn();
+      set({ background: { ...snap.background, running: false } });
+    } else if (!want && snap.background.status !== 'checking') {
+      // A service left running by an earlier session (ghost set elsewhere, permission revoked).
+      await stopBackgroundCheckIn();
+    }
+  });
+  return bgChain;
+}
+
+async function refreshBackgroundPermission() {
+  const r = await getBackgroundLocationPermission();
+  set({ background: { ...snap.background, status: r.status, canAskAgain: r.canAskAgain } });
+}
+
+/** Save what a killed app needs to keep checking in. Only for a signed-in, verified user. */
+function persistState() {
+  if (!config.userId || !config.verified) return;
+  const next = JSON.stringify({ userId: config.userId, machine, ghost: snap.ghost });
+  if (next === persistedState) return;
+  persistedState = next;
+  AsyncStorage.setItem(BG_STATE_KEY, next).catch(() => {});
+}
+
+function clearPersisted() {
+  persistedState = '';
+  AsyncStorage.multiRemove([BG_STATE_KEY, BG_FENCES_KEY]).catch(() => {});
+}
+
+/**
+ * Make sure this JS runtime knows who it's checking in, for the background task. Warm (the app was
+ * open earlier in this process): nothing to do. Cold (the OS woke a killed app just for the task):
+ * restore what the last foreground run saved. false = no signed-in, verified user to check in.
+ */
+async function hydrateForBackground(): Promise<boolean> {
+  let uid: string | null = null;
+  try {
+    uid = (await supabase.auth.getSession()).data.session?.user.id ?? null;
+  } catch {
+    return false;
+  }
+  if (!uid) return false;
+  if (config.userId === uid && snap.fences.length > 0) return config.verified;
+  try {
+    const [[, rawState], [, rawFences]] = await AsyncStorage.multiGet([BG_STATE_KEY, BG_FENCES_KEY]);
+    if (!rawState || !rawFences) return false;
+    const saved = JSON.parse(rawState) as { userId: string; machine: CheckInState; ghost: boolean };
+    const savedFences = JSON.parse(rawFences) as { userId: string; fences: PlaceFence[] };
+    if (saved.userId !== uid || savedFences.userId !== uid || !Array.isArray(savedFences.fences)) return false;
+    config = { userId: uid, verified: true };
+    machine = saved.machine ?? INITIAL_CHECKIN_STATE;
+    persistedState = rawState;
+    set({
+      fences: savedFences.fences,
+      ghost: !!saved.ghost,
+      visibility: saved.ghost ? 'off' : 'campus',
+      status: 'granted',
+      background: { status: 'granted', canAskAgain: true, running: true },
+    });
+    set({ checkedIn: fenceName(machine.checkedIn) });
+    return savedFences.fences.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 function applyPermission(r: LocationPermission) {
@@ -163,6 +283,9 @@ async function refreshFencesIfStale(force = false) {
     const fences = await fetchPlaceFences();
     fencesAt = Date.now();
     set({ fences });
+    if (config.verified && config.userId) {
+      AsyncStorage.setItem(BG_FENCES_KEY, JSON.stringify({ userId: config.userId, fences })).catch(() => {});
+    }
     if (machine.checkedIn) set({ checkedIn: fenceName(machine.checkedIn) });
   } catch {
     // keep the last boundaries
@@ -191,10 +314,11 @@ async function evaluate(now: number) {
     t: now,
     accuracy: fix.accuracy,
     insideId: inside?.id ?? null,
-    pastCheckedInEdgeM: checkedFence ? metresPastEdge(checkedFence, fix.lat, fix.lng) : null,
+    pastCheckedInEdgeM: checkedFence ? metresPastZone(checkedFence, fix.lat, fix.lng) : null,
   });
   if (!action) {
     machine = state;
+    if (!appActive) persistState();
     return;
   }
   writing = true;
@@ -274,19 +398,22 @@ function startWatch() {
   tickTimer = setInterval(() => void evaluate(Date.now()), TICK_MS);
 }
 
-function stopWatch() {
+/** keepClocks: the background service is taking over, so the dwell/exit clocks carry on. */
+function stopWatch(keepClocks = false) {
   watchToken++;
   watchSub?.remove();
   watchSub = null;
   if (tickTimer) clearInterval(tickTimer);
   tickTimer = null;
-  machine = pause(machine);
+  if (!keepClocks) machine = pause(machine);
+  persistState();
 }
 
 function reconcile() {
   if (shouldRun()) startWatch();
-  else stopWatch();
+  else stopWatch(snap.background.running && wantBackground());
   reconcileLiveTimer();
+  void reconcileBackground();
 }
 
 async function onResume() {
@@ -300,7 +427,7 @@ async function onResume() {
     // Back from Settings with Precise Location switched on (or off).
     restartIfPrecisionChanged(wasPrecise);
   }
-  await Promise.all([syncPresence(), refreshFencesIfStale(), refreshLocationSharing()]);
+  await Promise.all([syncPresence(), refreshFencesIfStale(), refreshLocationSharing(), refreshBackgroundPermission()]);
   reconcile();
 }
 
@@ -339,6 +466,7 @@ export function useLocationEngineHost(userId: string | null, verified: boolean) 
       machine = INITIAL_CHECKIN_STATE;
       fencesAt = 0;
       set({ checkedIn: null, fences: [], sharing: SHARING_OFF, ghost: false, visibility: 'campus' });
+      clearPersisted();
     }
     if (!userId || !verified) {
       reconcile();
@@ -349,10 +477,66 @@ export function useLocationEngineHost(userId: string | null, verified: boolean) 
         const r = await getForegroundLocationPermission();
         if (r.status !== 'undetermined' || snap.status === 'checking') set({ status: r.status, canAskAgain: r.canAskAgain, precise: r.precise });
       }
-      await Promise.all([syncPresence(), refreshFencesIfStale(true), refreshLocationSharing()]);
+      await Promise.all([syncPresence(), refreshFencesIfStale(true), refreshLocationSharing(), refreshBackgroundPermission()]);
       reconcile();
     })();
   }, [userId, verified]);
+}
+
+/**
+ * The background task's entry (background-task.ts). Feeds the OS's fixes through the same machine,
+ * in time order, and keeps a live check-in from lapsing. Runs warm (app alive in the background) or
+ * cold (the OS started a killed app just for this).
+ */
+export async function ingestBackgroundFixes(fixes: readonly BackgroundFix[]): Promise<void> {
+  // The app is open with its own watcher on: that one is already feeding the machine.
+  if (shouldRun() && watchSub) return;
+  if (!(await hydrateForBackground())) {
+    // Signed out (or never verified) since the service started: nothing to check in, so stop it.
+    await stopBackgroundCheckIn();
+    set({ background: { ...snap.background, running: false } });
+    return;
+  }
+  if (snap.ghost) return;
+  const ordered = [...fixes].filter((f) => f?.coords).sort((a, b) => a.timestamp - b.timestamp);
+  for (const f of ordered) {
+    set({ fix: { lat: f.coords.latitude, lng: f.coords.longitude, accuracy: f.coords.accuracy ?? null, at: f.timestamp } });
+    await evaluate(f.timestamp);
+  }
+  if (machine.checkedIn && Date.now() - bgTouchedAt >= BG_TOUCH_MS) {
+    bgTouchedAt = Date.now();
+    await touchPlacePresence().catch(() => {});
+  }
+  persistState();
+}
+
+/**
+ * "Check in automatically, even when Philoi is closed": call after the in-app disclosure. Asks for
+ * "Allow all the time" (Android 11+ sends the user to the app's location settings to pick it), or
+ * opens Settings when the OS won't ask again. true = granted and the service is starting.
+ */
+export async function enableBackgroundCheckIn(): Promise<boolean> {
+  if (snap.status !== 'granted') {
+    await requestLocation();
+    // requestLocation() changed snap: re-read it (TS would keep the narrowed value).
+    if (getLocationEngineSnapshot().status !== 'granted') return false;
+  }
+  if (snap.background.status === 'unavailable') return false;
+  if (snap.background.status === 'denied' && !snap.background.canAskAgain) {
+    await Linking.openSettings().catch(() => {});
+    return false;
+  }
+  const r = await requestBackgroundLocationPermission();
+  set({ background: { ...snap.background, status: r.status, canAskAgain: r.canAskAgain } });
+  reconcile();
+  return r.status === 'granted';
+}
+
+/** Sign-out: stop the service and forget the saved state (the auth context calls this). */
+export async function resetBackgroundCheckIn(): Promise<void> {
+  clearPersisted();
+  await stopBackgroundCheckIn();
+  set({ background: { ...snap.background, running: false } });
 }
 
 /** The Map's first open: ask once if the OS has never been asked. Never re-prompts. */
@@ -398,14 +582,16 @@ export async function setGhostMode(on: boolean): Promise<void> {
     await setPresenceVisibility('off');
     machine = pause(machine);
     set({ ghost: true, visibility: 'off' });
+    persistState();
   } else {
     const stored = await AsyncStorage.getItem(PREV_VISIBILITY_KEY).catch(() => null);
     const prev: PresenceVisibility = stored === 'friends' || stored === 'campus' ? stored : 'campus';
     await setPresenceVisibility(prev);
     set({ ghost: false, visibility: prev });
+    persistState();
     void evaluate(Date.now());
   }
-  reconcileLiveTimer();
+  reconcile();
 }
 
 /** Re-read the server's presence (after the map's own refresh, or a manual check-in elsewhere). */

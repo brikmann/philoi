@@ -97,13 +97,36 @@ export function metresPastEdge(fence: PlaceFence, lat: number, lng: number): num
   return metresBetween(lat, lng, fence.lat, fence.lng) - fence.radiusM;
 }
 
-/** The venue containing the point; overlapping venues → the one whose centre is nearest. */
+/**
+ * Grace around a building OUTLINE for check-in. Indoor GPS sits 10–40 m off, and the outlines are
+ * tight: Peters is ~2,350 m² (a ~27 m radius), the cafés 150–600 m². With no grace, a 30 m-accurate
+ * fix in the middle of Peters still landed outside its walls most of the time and never checked in
+ * (Noah, 2026-12-15). Circle venues need none: their radius_m was already drawn loose.
+ */
+export const OUTLINE_SLACK_M = 25;
+
+/** Metres past the venue's edge as check-in judges it: an outline's walls sit OUTLINE_SLACK_M further out. */
+export function metresPastZone(fence: PlaceFence, lat: number, lng: number): number {
+  return metresPastEdge(fence, lat, lng) - (fence.polygon ? OUTLINE_SLACK_M : 0);
+}
+
+/**
+ * The venue the point is in. Strictly inside an outline (or circle) beats only being in some
+ * outline's grace band, so standing inside Peters is never claimed by a neighbour's slack. Within a
+ * tier, overlapping venues → the one whose centre is nearest (a café inside a hall wins the hall).
+ */
 export function fenceAt(lat: number, lng: number, fences: readonly PlaceFence[]): PlaceFence | null {
-  let best: { f: PlaceFence; d: number } | null = null;
+  let strict: { f: PlaceFence; d: number } | null = null;
+  let grace: { f: PlaceFence; d: number } | null = null;
   for (const f of fences) {
-    if (metresPastEdge(f, lat, lng) > 0) continue;
+    const past = metresPastEdge(f, lat, lng);
+    if (past - (f.polygon ? OUTLINE_SLACK_M : 0) > 0) continue;
     const d = metresBetween(lat, lng, f.lat, f.lng);
-    if (!best || d < best.d) best = { f, d };
+    if (past <= 0) {
+      if (!strict || d < strict.d) strict = { f, d };
+    } else if (!grace || d < grace.d) {
+      grace = { f, d };
+    }
   }
-  return best?.f ?? null;
+  return (strict ?? grace)?.f ?? null;
 }

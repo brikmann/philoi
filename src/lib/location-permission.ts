@@ -1,5 +1,6 @@
 // Foreground location permission, shared by the v2 Map (hooks/use-device-location) and any opt-in
-// step that wants to ask up front (onboarding). Foreground "when in use" ONLY: no background, ever.
+// step that wants to ask up front (onboarding). Foreground "when in use" only; the background
+// ("all the time") grant for auto check-in lives in location/background-checkin.ts.
 //
 // expo-location is a NATIVE module. It is required lazily, inside try/catch, so that:
 //   • a binary built before expo-location was compiled in degrades to 'unavailable' (the Map then

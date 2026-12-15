@@ -1,18 +1,22 @@
 // The auto check-in state machine (spec 21 §B). PURE: a reducer over location samples with an
 // explicit clock, so scripts/check-checkin.mts can drive it with a fake one.
 //
-//   IN:  inside a venue for >= 2 min, every counted sample at accuracy <= 50 m  → check in there
-//   OUT: checked in, and either outside it for >= 5 min, or > 150 m past its edge → check out
+//   IN:  inside a venue for >= 15 s (two fixes in a row), each counted one at accuracy <= 50 m → check in
+//   OUT: checked in, and either outside it for >= 90 s, or > 150 m past its edge → check out
+//
+// Near-instant on purpose (Noah, 2026-12-15: "make check-ins with the GPS nearly instant"). The
+// dwell is no longer a "did they stay" test, only "two fixes agree", so one stray fix can't check
+// anyone in. The cost: cutting through a building can check you in briefly, and 90 s later out.
 //
 // There is no manual Leave (Noah's call): walking out is the only check-out, and Ghost mode is the
 // instant way to disappear. Ghost pauses this machine (the engine stops feeding it).
 
-/** Dwell before an automatic check-in. */
-export const CHECKIN_DWELL_MS = 2 * 60_000;
+/** Dwell before an automatic check-in: two fixes ~15 s apart (foreground watch is every 10 s). */
+export const CHECKIN_DWELL_MS = 15_000;
 /** A sample counts toward a check-in only at this accuracy (68% radius, metres) or better. */
 export const CHECKIN_MAX_ACCURACY_M = 50;
 /** Outside the checked-in venue for this long → check out. */
-export const CHECKOUT_AFTER_MS = 5 * 60_000;
+export const CHECKOUT_AFTER_MS = 90_000;
 /** This far past the checked-in venue's edge → check out at once. */
 export const CHECKOUT_PAST_EDGE_M = 150;
 /** Exit evidence needs at least this accuracy: a 400 m cell-tower fix must not check anyone out. */
@@ -59,6 +63,14 @@ export function step(state: CheckInState, s: Sample): { state: CheckInState; act
         const left = checkedIn;
         // A precise fix already inside another venue keeps dwelling there (its clock is untouched).
         const keep = candidate && precise && s.insideId === candidate.id ? candidate : null;
+        // ...and if that dwell is already complete, go straight there: set_presence overwrites the
+        // place, so checking in at the new venue IS leaving the old one (no empty gap between).
+        if (keep && s.t - keep.since >= CHECKIN_DWELL_MS) {
+          return {
+            state: { checkedIn: keep.id, candidate: null, outsideSince: null },
+            action: { type: 'check_in', placeId: keep.id },
+          };
+        }
         return { state: { checkedIn: null, candidate: keep, outsideSince: null }, action: { type: 'check_out', placeId: left } };
       }
     }

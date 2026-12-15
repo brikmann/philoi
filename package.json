@@ -1,6 +1,6 @@
 {
   "name": "philoi-app",
-  "main": "expo-router/entry",
+  "main": "index.js",
   "version": "1.0.0",
   "dependencies": {
     "@bacons/apple-targets": "5.0.0",
@@ -50,6 +50,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-symbols": "~57.0.3",
     "expo-system-ui": "~57.0.4",
+    "expo-task-manager": "~57.0.24",
     "expo-updates": "~57.0.23",
     "expo-video": "~57.0.5",
     "expo-video-thumbnails": "~57.0.2",

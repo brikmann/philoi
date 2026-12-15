@@ -13,6 +13,7 @@ import {
   saveWebResume,
 } from '@/lib/auth/web-accounts';
 import { signOutGoogle } from '@/lib/auth/providers';
+import { resetBackgroundCheckIn } from '@/lib/location/engine';
 import { configureBilling, resetBilling } from '@/lib/billing';
 import { getErrorMessage } from '@/lib/errors';
 import { unregisterPushToken } from '@/lib/notifications';
@@ -251,6 +252,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // a goal payout queued seconds before sign-out would otherwise fire its reveal at whoever
       // signs in next, announcing embers that are not theirs.
       clearGoalReveals();
+      // Background auto check-in: stop the service (and its notification) and forget the saved
+      // machine, so a phone handed to the next person never checks the last one in anywhere.
+      await resetBackgroundCheckIn();
       if (userId) await unregisterPushToken(userId);
       // Same reason as the Google sign-out below: RevenueCat caches the identified user, so on a
       // shared device the next person to sign in would inherit this account's Forge Pass

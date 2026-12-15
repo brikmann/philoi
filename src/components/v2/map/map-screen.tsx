@@ -1,10 +1,12 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VenueInsightsAsk } from '@/components/faculty/venue-insights-ask';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { useCampusVerified } from '@/hooks/use-campus-verified';
 import {
@@ -26,6 +28,7 @@ import { getErrorMessage } from '@/lib/errors';
 import { useFloatingFooterHeight } from '@/lib/floating-footer';
 import {
   askLocationOnce,
+  enableBackgroundCheckIn,
   refreshLocationSharing,
   requestLocation,
   setGhostMode,
@@ -64,6 +67,8 @@ const FAB = 40;
 const FAB_RIGHT = 12;
 const FAB_GAP = 10;
 const TOAST_MS = 2400;
+/** The background check-in explanation has opened by itself once on this device. */
+const BG_ASKED_KEY = 'philoi.map.bgCheckinAsked';
 /** Within this of the venues' centre, the map frames and follows my fix. */
 const ON_CAMPUS_FOLLOW_M = 3000;
 
@@ -98,6 +103,7 @@ export function MapScreenV2() {
   const [recenterKey, setRecenterKey] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [sheetPlace, setSheetPlace] = useState<string | null>(null);
+  const [bgAskOpen, setBgAskOpen] = useState(false);
   const [card, setCard] = useState<{ friend: FriendOnMap; nearby: FriendOnMap[] } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const safe = useSafeAreaInsets();
@@ -174,6 +180,14 @@ export function MapScreenV2() {
       : null;
   const locOff = engine.status === 'denied' || engine.status === 'unavailable' || engine.status === 'undetermined';
   const locApprox = engine.status === 'granted' && !engine.precise;
+  // Background auto check-in: offered once location is on and precise, until "all the time" is granted.
+  const bgOffer =
+    verified &&
+    !ghost &&
+    engine.status === 'granted' &&
+    engine.precise &&
+    (engine.background.status === 'undetermined' || engine.background.status === 'denied');
+  const bgFirstAsk = bgOffer && engine.background.status === 'undetermined';
 
   // ghost hides friends both ways (the server hides me; I don't watch them while hidden)
   const shownPlaces = useMemo(() => places.filter((p) => showsGroup(filters, groupOf(p.category))), [places, filters]);
@@ -217,6 +231,26 @@ export function MapScreenV2() {
     } finally {
       setBusy(false);
     }
+  }
+
+  // The explanation opens by itself once per device, the first time it can; after that the banner.
+  useEffect(() => {
+    if (!bgFirstAsk || !focused) return;
+    let live = true;
+    void (async () => {
+      const seen = await AsyncStorage.getItem(BG_ASKED_KEY).catch(() => '1');
+      if (!live || seen) return;
+      await AsyncStorage.setItem(BG_ASKED_KEY, '1').catch(() => {});
+      if (live) setBgAskOpen(true);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [bgFirstAsk, focused]);
+
+  async function turnOnBackground() {
+    setBgAskOpen(false);
+    if (await enableBackgroundCheckIn()) setToast('Auto check-in is on');
   }
 
   function recenter() {
@@ -369,6 +403,21 @@ export function MapScreenV2() {
             </Pressable>
           </View>
         ) : null}
+        {bgOffer && places.length > 0 ? (
+          <View style={styles.banner}>
+            <Icon name="pin" size={16} color={MAP_CHROME.ink} />
+            <Text style={styles.bannerText} numberOfLines={2}>
+              Check in automatically, even when Philoi is closed.
+            </Text>
+            <Pressable
+              onPress={() => setBgAskOpen(true)}
+              style={styles.bannerBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Turn on automatic check-in">
+              <Text style={styles.bannerBtnText}>Turn on</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {!verified && !loading ? (
           <View style={styles.banner}>
             <Icon name="lock" size={16} color={MAP_CHROME.ink} />
@@ -417,6 +466,24 @@ export function MapScreenV2() {
         nearby={card?.nearby ?? []}
         onClose={() => setCard(null)}
         onSelect={(f) => setCard((c) => (c ? { ...c, friend: f } : c))}
+      />
+
+      {/* Play's "prominent disclosure": said in-app, before the OS asks for "all the time". */}
+      <ConfirmDialog
+        visible={bgAskOpen}
+        title="Check in without opening Philoi"
+        body={
+          'Philoi uses your location in the background, even when the app is closed or not in use, to check you in to campus spots as you arrive.\n\n' +
+          "Your exact location is never shown to anyone you haven't chosen. Spots only show how busy they are.\n\n" +
+          (Platform.OS === 'android'
+            ? 'On the next screen, choose "Allow all the time". Ghost mode turns this off any time.'
+            : 'Next, choose "Change to Always Allow". Ghost mode turns this off any time.')
+        }
+        cancelLabel="Not now"
+        confirmLabel={engine.background.status === 'denied' && !engine.background.canAskAgain ? 'Open Settings' : 'Continue'}
+        destructive={false}
+        onCancel={() => setBgAskOpen(false)}
+        onConfirm={() => void turnOnBackground()}
       />
     </View>
   );

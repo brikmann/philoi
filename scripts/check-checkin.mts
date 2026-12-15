@@ -15,7 +15,16 @@ import {
   type CheckInState,
   type Sample,
 } from '../src/lib/location/checkin-machine.ts';
-import { fenceAt, metresPastEdge, parsePolygon, pointInPolygon, type PlaceFence } from '../src/lib/location/geofence.ts';
+import {
+  fenceAt,
+  metresBetween,
+  metresPastEdge,
+  metresPastZone,
+  OUTLINE_SLACK_M,
+  parsePolygon,
+  pointInPolygon,
+  type PlaceFence,
+} from '../src/lib/location/geofence.ts';
 import { clusterPlaces, showsGroup, toggleFilter, type MapFilter } from '../src/components/v2/map/cluster.ts';
 
 let failures = 0;
@@ -58,10 +67,13 @@ const at = (id: string): CheckInState => ({ checkedIn: id, candidate: null, outs
 
 console.log('dwell (check in)');
 {
-  const r = run([inside(0), inside(60 * S), inside(CHECKIN_DWELL_MS - 1)]);
-  check('no check-in before 2 min', r.actions.length === 0, JSON.stringify(r.actions));
-  const r2 = run([inside(0), inside(60 * S), inside(CHECKIN_DWELL_MS)]);
-  check('check-in at exactly 2 min', r2.actions.length === 1 && r2.actions[0].type === 'check_in' && r2.actions[0].placeId === 'lib');
+  check('dwell is near-instant (<= 20 s)', CHECKIN_DWELL_MS > 0 && CHECKIN_DWELL_MS <= 20 * S, `${CHECKIN_DWELL_MS}`);
+  const r = run([inside(0), inside(CHECKIN_DWELL_MS / 2), inside(CHECKIN_DWELL_MS - 1)]);
+  check('no check-in before the dwell', r.actions.length === 0, JSON.stringify(r.actions));
+  const one = run([inside(0)]);
+  check('one fix alone never checks in', one.actions.length === 0);
+  const r2 = run([inside(0), inside(CHECKIN_DWELL_MS / 2), inside(CHECKIN_DWELL_MS)]);
+  check('check-in at exactly the dwell', r2.actions.length === 1 && r2.actions[0].type === 'check_in' && r2.actions[0].placeId === 'lib');
   check('state records the venue', r2.state.checkedIn === 'lib' && r2.state.candidate === null);
 
   const r3 = run([inside(0, 'lib', 80), inside(MIN, 'lib', 80), inside(3 * MIN, 'lib', 80)]);
@@ -73,9 +85,9 @@ console.log('dwell (check in)');
 
   const r6 = run([inside(0), outside(MIN, null), inside(90 * S), inside(90 * S + CHECKIN_DWELL_MS - 1)]);
   check('a precise sample outside resets the dwell', r6.actions.length === 0);
-  const r7 = run([inside(0), inside(MIN, 'lib', 200), inside(CHECKIN_DWELL_MS)]);
+  const r7 = run([inside(0), inside(CHECKIN_DWELL_MS / 2, 'lib', 200), inside(CHECKIN_DWELL_MS)]);
   check('an imprecise blip neither breaks nor completes a dwell', r7.actions.length === 1 && r7.actions[0].type === 'check_in');
-  const r8 = run([inside(0, 'lib'), inside(MIN, 'gym'), inside(CHECKIN_DWELL_MS, 'gym')]);
+  const r8 = run([inside(0, 'lib'), inside(MIN, 'gym'), inside(MIN + CHECKIN_DWELL_MS - 1, 'gym')]);
   check('switching venue restarts the dwell', r8.actions.length === 0 && r8.state.candidate?.id === 'gym');
 
   const r9 = run([inside(0, 'lib', 20, -10), inside(5 * MIN, 'lib', 20, -10)], at('lib'));
@@ -85,9 +97,9 @@ console.log('dwell (check in)');
 console.log('exit (check out)');
 {
   const r = run([outside(0, 40), outside(CHECKOUT_AFTER_MS - 1, 40)], at('lib'));
-  check('no check-out before 5 min outside', r.actions.length === 0);
+  check('no check-out before CHECKOUT_AFTER_MS outside', r.actions.length === 0);
   const r2 = run([outside(0, 40), outside(CHECKOUT_AFTER_MS, 40)], at('lib'));
-  check('check-out after 5 min outside', r2.actions.length === 1 && r2.actions[0].type === 'check_out' && r2.state.checkedIn === null);
+  check('check-out after CHECKOUT_AFTER_MS outside', r2.actions.length === 1 && r2.actions[0].type === 'check_out' && r2.state.checkedIn === null);
   const r3 = run([outside(0, 151)], at('lib'));
   check('> 150 m past the edge checks out at once', r3.actions.length === 1 && r3.actions[0].type === 'check_out');
   const r4 = run([outside(0, 150)], at('lib'));
@@ -104,6 +116,19 @@ console.log('exit (check out)');
     'walking lib → gym nearby: checks in at gym after its dwell',
     r8.actions.length === 1 && r8.actions[0].type === 'check_in' && r8.actions[0].placeId === 'gym' && r8.state.checkedIn === 'gym',
     JSON.stringify(r8.actions)
+  );
+  // Dwell in the new venue completes on the same sample the old one times out: go straight there.
+  const T = CHECKOUT_AFTER_MS;
+  const r9 = run([outside(0, 60), inside(T - CHECKIN_DWELL_MS, 'gym', 20, 90), inside(T, 'gym', 20, 90)], at('lib'));
+  check(
+    'exit + finished dwell on one sample: a single check-in, no gap',
+    r9.actions.length === 1 && r9.actions[0].type === 'check_in' && r9.actions[0].placeId === 'gym',
+    JSON.stringify(r9.actions)
+  );
+  const r10 = run([outside(0, 60), inside(T - 1000, 'gym', 20, 90), inside(T, 'gym', 20, 90)], at('lib'));
+  check(
+    'exit with an unfinished dwell: check out, keep dwelling',
+    r10.actions.length === 1 && r10.actions[0].type === 'check_out' && r10.state.candidate?.id === 'gym'
   );
 }
 
@@ -153,6 +178,44 @@ console.log('geofence');
   const near: PlaceFence = { ...circle, id: 'near', lat: 43.47 + 30 / 111320, radiusM: 100 };
   check('overlap picks the nearest centre', fenceAt(43.47, -80.53, [near, circle])?.id === 'gym');
   check('no venue → null', fenceAt(44, -80, [circle]) === null);
+
+  // Outline grace (Peters, 2026-12-15): a ~50 m building, fix 15 m outside its wall.
+  const small = parsePolygon({
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-80.5310, 43.4735],
+        [-80.5304, 43.4735],
+        [-80.5304, 43.4739],
+        [-80.5310, 43.4739],
+        [-80.5310, 43.4735],
+      ],
+    ],
+  });
+  if (small) {
+    const peters: PlaceFence = { id: 'peters', name: 'Peters', category: 'study', lat: 43.4737, lng: -80.5307, radiusM: 51, polygon: small };
+    const just = 43.4739 + 15 / 111320;
+    check('positive control: strict edge test rejects a fix 15 m out', metresPastEdge(peters, just, -80.5307) > 0);
+    check('grace: a fix 15 m outside the wall is at the venue', fenceAt(just, -80.5307, [peters])?.id === 'peters');
+    check('grace is OUTLINE_SLACK_M wide', Math.abs(metresPastEdge(peters, just, -80.5307) - metresPastZone(peters, just, -80.5307) - OUTLINE_SLACK_M) < 1e-9);
+    const far = 43.4739 + (OUTLINE_SLACK_M + 10) / 111320;
+    check('past the grace band: not at the venue', fenceAt(far, -80.5307, [peters]) === null);
+    // strictly inside one outline beats sitting in a neighbour's grace band, even if its centre is nearer
+    // its centre point sits nearer the fix than Peters' does, so nearest-centre alone would pick it
+    const neighbour: PlaceFence = { ...peters, id: 'next', lat: 43.4739 + 3 / 111320, polygon: [[
+      [-80.5310, 43.4739 + 20 / 111320],
+      [-80.5304, 43.4739 + 20 / 111320],
+      [-80.5304, 43.4739 + 40 / 111320],
+      [-80.5310, 43.4739 + 40 / 111320],
+      [-80.5310, 43.4739 + 20 / 111320],
+    ]] };
+    const nearTop = 43.4739 - 2 / 111320;
+    check('control: nearest centre alone would pick the neighbour', metresBetween(nearTop, -80.5307, neighbour.lat, neighbour.lng) < metresBetween(nearTop, -80.5307, peters.lat, peters.lng));
+    check('strictly inside beats a neighbour\'s grace', fenceAt(nearTop, -80.5307, [neighbour, peters])?.id === 'peters');
+    check('circles get no extra grace', metresPastZone(circle, 43.47, -80.53) === metresPastEdge(circle, 43.47, -80.53));
+  } else {
+    check('small outline parses', false);
+  }
 }
 
 console.log('filters + clustering');
