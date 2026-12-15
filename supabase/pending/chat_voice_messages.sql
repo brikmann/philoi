@@ -74,7 +74,7 @@ begin
         from storage.objects o
        where o.bucket_id = 'chat-media' and o.name = v_key;
       if not found then
-        raise exception 'That upload did not finish â€” try attaching it again.';
+        raise exception 'That upload did not finish — try attaching it again.';
       end if;
       v_snap := jsonb_strip_nulls(jsonb_build_object(
         'mime', v_meta->>'mimetype',
