@@ -1,9 +1,7 @@
 -- Voice messages in chats (DMs + forest rooms): the server half of the DM tray's Voice tile.
 --
--- ⚠ NOT A MIGRATION YET. This lives in supabase/pending/ so no `db push` can pick it up. Per
--- MIGRATIONS.md: copy it onto the push branch as the next free number (claim the number by creating
--- the file there first), push from that one branch, then commit + push the branch in the same breath.
--- Then deploy chat-media-purge (its key regex gained `m4a` in the same change) from a clean
+-- Applied 2026-12-15 as a single file + `migration repair` (approved by Noah). After applying,
+-- chat-media-purge (its key regex gained `m4a` in the same change) is deployed from a clean
 -- `git archive` export — `functions deploy` ships the working tree.
 --
 -- Why: the Voice tile was drawn "soon" because nothing on the server could hold a recording —
