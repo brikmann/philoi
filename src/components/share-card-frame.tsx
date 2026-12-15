@@ -311,7 +311,8 @@ export function ShareCardFooter({
         <Text style={styles.wordmark}>philoi</Text>
       </View>
       <View style={styles.idRow}>
-        {tier && (
+        {/* Ranks are retired under economy v2: never a rank hex, whoever renders this footer. */}
+        {tier && !ECONOMY_V2_ENABLED && (
           <View style={styles.hexWrap}>
             <RankBadge tier={tier} division={division} size={17} />
           </View>

@@ -949,9 +949,9 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
       ) : placement ? (
         <Text style={styles.noteText}>
           <Text style={styles.noteStrong}>Everyone places.</Text> The whole campfire is entered and the
-          board is ranked on {metricNoun(c.race_metric, c.lockin_goal_type)} when the clock hits zero. There is nothing to
+          board is sorted on {metricNoun(c.race_metric, c.lockin_goal_type)} when the clock hits zero. There is nothing to
           pass or fail — your reward scales with the band you finish in, and a bigger field pays more
-          for the same band. Race nothing and you still get a rank, just no payout.
+          for the same band. Race nothing and you still get a place, just no payout.
         </Text>
       ) : (
         <Text style={styles.noteText}>

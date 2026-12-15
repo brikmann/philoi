@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { SecondaryButton } from '@/components/ui/secondary-button';
 import { Toggle } from '@/components/ui/toggle';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import {
   devRevokeForgePass,
@@ -132,6 +133,10 @@ export function DevTools({ devOverride, setDevOverride, groups, isDev = false }:
 
       {status && <Text style={styles.status}>{status}</Text>}
 
+      {/* Ranks are retired under economy v2 — and this card DOES render on release builds for an
+          is_dev account (see the gate above) — so the rank-up tester is v1-only. */}
+      {ECONOMY_V2_ENABLED ? null : (
+      <>
       {/* Rank-up tester (RANKUP_SPEC §7b). These go through showRankUp() — the SAME entry point
           the global rank-watcher uses — so what you audition here is the real escalation, audio
           and haptics, not a dev-only replica that can drift. The celebration itself is presented
@@ -210,6 +215,8 @@ export function DevTools({ devOverride, setDevOverride, groups, isDev = false }:
           <Text style={styles.rankPillText}>✦ Immortal → Primordial</Text>
         </Pressable>
       </View>
+      </>
+      )}
     </Card>
   );
 }

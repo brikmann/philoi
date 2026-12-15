@@ -262,7 +262,7 @@ function CampfireCard({
     ratio = (c.my_score ?? 0) / c.target_count;
     line = formatCountProgress(c, c.my_score ?? 0);
   } else if (ranked) {
-    line = c.my_score != null ? `Your score · ${scoreText(c, c.my_score)}` : 'Ranked board';
+    line = c.my_score != null ? `Your score · ${scoreText(c, c.my_score)}` : 'Leaderboard';
   } else {
     ratio = members > 0 ? doneCount / members : 0;
     line = `${doneCount} of ${members} finished`;

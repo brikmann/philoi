@@ -117,7 +117,7 @@ export function cindyChallengeSeed(input: {
     return `Set a challenge for ${input.circleName} — everyone in the campfire. I want `;
   }
   return input.shape === 'placement'
-    ? `Help me set up a ranked race${where}. I want `
+    ? `Help me set up a placement race${where}. I want `
     : `Help me set up a group challenge${where}. I want `;
 }
 

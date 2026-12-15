@@ -108,7 +108,7 @@ export function FitnessBoardPanel({
           onPressRow={(r) => goToProfile(r.user_id)}
           onPressVerification={stat?.metric.startsWith('ex:') ? setDisputeRow : undefined}
           onVersus={(r) => router.push({ pathname: '/versus', params: { with: r.user_id } })}
-          footer={<Text style={styles.footer}>A separate board from XP — ranked purely on real fitness.</Text>}
+          footer={<Text style={styles.footer}>A separate board from XP — sorted purely on real fitness.</Text>}
           emptyTitle="Nobody on this board yet"
           emptyBody={
             scope === 'friends'

@@ -92,11 +92,11 @@ export function LeaderboardList({
           style={styles.jump}
           onPress={() => centreOnMe(true)}
           accessibilityRole="button"
-          accessibilityLabel={me.rank == null ? 'Jump to your spot, not ranked yet' : `Jump to your spot, number ${me.rank} of ${total}`}>
+          accessibilityLabel={me.rank == null ? 'Jump to your spot, not on the board yet' : `Jump to your spot, number ${me.rank} of ${total}`}>
           <Text style={styles.jumpText}>
             ↕ Jumped to your spot ·{' '}
             <Text style={styles.jumpRank}>
-              {me.rank == null ? 'not ranked yet' : `#${me.rank.toLocaleString()} of ${total.toLocaleString()}`}
+              {me.rank == null ? 'not on the board yet' : `#${me.rank.toLocaleString()} of ${total.toLocaleString()}`}
             </Text>
           </Text>
         </Pressable>

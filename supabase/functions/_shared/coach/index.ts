@@ -63,8 +63,8 @@ const SPOKEN_BREVITY =
   'out loud. Say the one thing that matters and stop.';
 
 /**
- * Reasoning effort. Chat runs higher because the rank math ("XP to Hero ÷ their XP/hour") is real
- * arithmetic over a ladder table, and that is exactly where a rushed answer invents a number.
+ * Reasoning effort. Chat runs higher because the pace math (hours from XP ÷ their XP/hour) is real
+ * arithmetic, and that is exactly where a rushed answer invents a number.
  * The one-line surfaces are pure copywriting and run cheap.
  */
 const EFFORT: Record<CoachSurface, 'low' | 'medium'> = {
@@ -127,6 +127,40 @@ export type RunCoachInput = {
  * user and it is structurally impossible to read anyone else's data — even if this function were
  * called with the wrong userId, the RPC would still return the JWT owner's rows.
  */
+/**
+ * RANKS ARE RETIRED (economy v2: lifetime XP only), so Cindy never sees a rank, tier, division or
+ * the rank ladder — she cannot mention what she is never given. get_coach_context (0193) still
+ * returns a `rank` block; this strips it here rather than restating that 12KB function in a
+ * migration (see the courses note below for why). Kept: lifetime XP and the measured XP-per-hour,
+ * under `xp`. Also dropped: unlock_progress.peak_tier and any rank-type notification rows.
+ */
+// deno-lint-ignore no-explicit-any
+function withoutRanks(context: any): Record<string, unknown> {
+  if (!context || typeof context !== 'object') return {};
+  const { rank, unlock_progress, notifications, ...rest } = context;
+  const out: Record<string, unknown> = { ...rest };
+  if (rank && typeof rank === 'object') {
+    out.xp = {
+      lifetime_xp: rank.score ?? null,
+      xp_per_hour: rank.xp_per_hour ?? null,
+      xp_rate_sessions: rank.xp_rate_sessions ?? null,
+    };
+  }
+  if (unlock_progress && typeof unlock_progress === 'object') {
+    const { peak_tier: _peakTier, ...progress } = unlock_progress;
+    out.unlock_progress = progress;
+  }
+  if (notifications && typeof notifications === 'object') {
+    const recent = Array.isArray(notifications.recent) ? notifications.recent : [];
+    out.notifications = {
+      ...notifications,
+      // deno-lint-ignore no-explicit-any
+      recent: recent.filter((n: any) => !/rank/i.test(String(n?.type ?? ''))),
+    };
+  }
+  return out;
+}
+
 export async function runCoach(input: RunCoachInput): Promise<CoachResult> {
   const { surface, userId, userClient, admin, message, history = [], situation, spoken = false } = input;
 
@@ -172,7 +206,7 @@ export async function runCoach(input: RunCoachInput): Promise<CoachResult> {
     // Merged into the one context document rather than shipped as a second block: every other fact
     // about the user is in there, and a model that has to look in two places for "what do I know
     // about them" will eventually look in one.
-    JSON.stringify({ ...(context ?? {}), courses: courses ?? [] }),
+    JSON.stringify({ ...withoutRanks(context), courses: courses ?? [] }),
     '</user_context>',
     calendarPromptBlock(calendar),
     situation ? `<situation>${JSON.stringify(situation)}</situation>` : '',

@@ -5,6 +5,7 @@ import { IdentityLine } from '@/components/house/identity-line';
 import { LiveStatusBadge } from '@/components/live-status-badge';
 import { RankBadge } from '@/components/rank-badge';
 import { Icon, type IconName } from '@/components/ui/icon';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { shortName } from '@/lib/format';
 import type { PublicLoadout } from '@/hooks/use-public-loadouts';
@@ -75,6 +76,8 @@ export function LeaderboardPersonRow({
 }) {
   // Resolved once and shared with the identity block.
   const resolved = useResolvedLoadout(userId, loadout);
+  // Ranks are retired under economy v2: no tier label, no division hex on any board row.
+  const showRank = !ECONOMY_V2_ENABLED;
 
   return (
     <View style={[styles.row, isMe && styles.rowMe]}>
@@ -93,16 +96,18 @@ export function LeaderboardPersonRow({
           <>
             {/* One truncating line: at 320pt the school is what gives way, never the tier. */}
             <Text style={styles.sub} numberOfLines={1}>
-              {formatRankTier(tier, division)}
-              <IdentityLine userId={userId} university={university} leading=" · " style={styles.sub} />
+              {showRank ? formatRankTier(tier, division) : null}
+              <IdentityLine userId={userId} university={university} leading={showRank ? ' · ' : undefined} style={styles.sub} />
             </Text>
             <LiveStatusBadge presence={presence} lastActive tagFriend />
           </>
         }
       />
-      <View>
-        <RankBadge tier={tier} division={division} size={24} />
-      </View>
+      {showRank ? (
+        <View>
+          <RankBadge tier={tier} division={division} size={24} />
+        </View>
+      ) : null}
       <View style={styles.valueColumn}>
         {valueIcon ? (
           <View style={styles.valRow}>

@@ -137,8 +137,8 @@ export default function ExerciseBoardScreen() {
   if (dial === 'private') {
     body = (
       <SpaceEmpty
-        title="Your rank is private"
-        body="Private climbers aren't on any board. Change it in Settings whenever you want in."
+        title="You're hidden from the boards"
+        body="“Just me” keeps you off every board. Change it in Settings whenever you want in."
         action={<SpaceButton label="Open Settings" onPress={() => router.push('/settings')} style={styles.emptyAction} />}
       />
     );
@@ -156,7 +156,7 @@ export default function ExerciseBoardScreen() {
     body = (
       <SpaceEmpty
         title="Pick your program"
-        body="Your program names your house. Pick it and this board ranks you against every Heir of it, at both schools."
+        body="Your program names your house. Pick it and this board places you against every Heir of it, at both schools."
         action={<SpaceButton label="Pick my program" onPress={() => router.push('/house/change-program?ceremony=1')} style={styles.emptyAction} />}
       />
     );

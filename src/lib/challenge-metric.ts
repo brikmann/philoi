@@ -229,7 +229,7 @@ export function gradeChallengeLabel(challenge: {
   shape?: ChallengeShape | null;
 }): string {
   const course = challenge.course_code?.trim();
-  if (challenge.grade_target == null) return course ? `${course} · ranked by grade` : 'Ranked by grade';
+  if (challenge.grade_target == null) return course ? `${course} · scored by grade` : 'Scored by grade';
   const target = formatMetricValue('grade', challenge.grade_target);
   return course ? `${target} in ${course}` : `${target} target`;
 }

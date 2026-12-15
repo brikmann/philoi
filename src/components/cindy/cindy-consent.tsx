@@ -20,7 +20,7 @@ import { setCoachConsent } from '@/lib/api/coach';
 // feature — if any of them ever stops being true, this copy is the thing that has become a lie.
 
 const READS = [
-  'Your ranks, XP, sessions and streaks',
+  'Your XP, sessions and streaks',
   'Your goals, challenges and standings',
   'Your cosmetics, milestones and notifications',
   'Your Google Calendar, only if you connect it',
@@ -55,8 +55,8 @@ export function CindyConsent({ onDone }: { onDone: () => void }) {
           <EquippedFlameSvg width={76} height={92} />
           <Text style={styles.title}>Meet Cindy</Text>
           <Text style={styles.sub}>
-            Your flame, with a voice. She knows your whole app — so she can tell you exactly how far Hero
-            is, what&apos;s left to unlock, and when you&apos;ve genuinely earned a night off.
+            Your flame, with a voice. She knows your whole app — so she can tell you exactly how your week
+            is going, what&apos;s left to unlock, and when you&apos;ve genuinely earned a night off.
           </Text>
         </View>
 
@@ -83,7 +83,7 @@ export function CindyConsent({ onDone }: { onDone: () => void }) {
         <Text style={styles.fine}>
           Your data is sent to an AI model on our servers to write her replies — it&apos;s never used to
           train anything, and never shown to another user. Cindy can start sessions and post milestones for
-          you, but she asks first, and she can never give you XP, embers or rank. Turn her off any time in
+          you, but she asks first, and she can never give you XP. Turn her off any time in
           Settings.
         </Text>
 

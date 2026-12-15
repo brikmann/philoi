@@ -367,7 +367,7 @@ export function SocialChallengeCard({ challenge: c, myUserId, onChanged, isAdmin
         <View style={styles.labelRow}>
           <View style={styles.labelLeft}>
             <Ionicons name="trophy" size={12} color={Colors.achieverText} />
-            <Text style={styles.labelText}>Placement · ranked</Text>
+            <Text style={styles.labelText}>Placement race</Text>
             <TierPill tier={c.difficulty_tier} />
           </View>
           <View style={styles.labelLeft}>

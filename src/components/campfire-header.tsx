@@ -8,6 +8,7 @@ import { heatToState } from '@/components/heat-flame';
 import { FlameLogo } from '@/components/ui/flame-logo';
 import { EmberFill } from '@/components/ui/ember-fill';
 import { IconText } from '@/components/ui/icon';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { RANK_TIER_LABEL, RANK_TIER_METAL } from '@/lib/rank-tiers';
 import type { CampfirePrivacy, Group, RankTierName } from '@/types/database';
@@ -114,7 +115,9 @@ export function CampfireHeader({
 
   const full = variant === 'full';
   const state = heatToState(heat);
-  const gateMetal = group?.min_join_tier ? RANK_TIER_METAL[group.min_join_tier as RankTierName] : null;
+  // Ranks are retired under economy v2: no "Gold+ to join" chip (the column stays in the DB).
+  const gateMetal =
+    !ECONOMY_V2_ENABLED && group?.min_join_tier ? RANK_TIER_METAL[group.min_join_tier as RankTierName] : null;
 
   return (
     <View style={[styles.header, full ? styles.headerFull : styles.headerCollapsed]}>

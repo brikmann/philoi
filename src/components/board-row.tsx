@@ -144,7 +144,7 @@ export function BoardRow({
         {identity !== undefined ? (
           identity
         ) : row.rank == null ? (
-          <Text style={styles.identity}>Not ranked yet</Text>
+          <Text style={styles.identity}>Not on the board yet</Text>
         ) : (
           <IdentityLine userId={row.user_id} university={row.university} style={styles.identity} />
         )}
@@ -167,7 +167,7 @@ export function BoardRow({
       ]}
       onPress={() => onPressRow(row)}
       accessibilityRole="button"
-      accessibilityLabel={`${row.rank == null ? 'Not ranked yet' : row.rank}. ${row.is_me ? 'You' : row.display_name}${title ? `, ${title.earned ? 'earned title' : 'title'} ${title.name}` : ''}${presence?.locked_in ? ', locked in now' : ''}, ${value}${row.is_me ? '' : '. Head-to-head'}`}>
+      accessibilityLabel={`${row.rank == null ? 'Not on the board yet' : row.rank}. ${row.is_me ? 'You' : row.display_name}${title ? `, ${title.earned ? 'earned title' : 'title'} ${title.name}` : ''}${presence?.locked_in ? ', locked in now' : ''}, ${value}${row.is_me ? '' : '. Head-to-head'}`}>
       {card ? (
         // Animated, as the Agora feed draws it. Only worn cards get a backdrop, so the ticking scenes
         // are the handful of rows that flex one — the same budget the feed already carries.

@@ -500,11 +500,11 @@ function CindyOpener() {
       <EquippedFlameSvg width={64} height={78} />
       <Text style={styles.openerTitle}>I&apos;m Cindy — your flame.</Text>
       <Text style={styles.openerBody}>
-        I know your ranks, your sessions, your challenges and what&apos;s left to unlock. Ask me anything, or
+        I know your XP, your sessions, your challenges and what&apos;s left to unlock. Ask me anything, or
         tell me to start a session.
       </Text>
       <View style={styles.examples}>
-        <Text style={styles.example}>“How much do I need to lock in to hit Hero?”</Text>
+        <Text style={styles.example}>“How many hours did I lock in this week?”</Text>
         <Text style={styles.example}>“Start a study session for BU111”</Text>
         <Text style={styles.example}>“How am I doing this week?”</Text>
       </View>

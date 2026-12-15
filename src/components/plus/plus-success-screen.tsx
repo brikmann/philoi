@@ -157,7 +157,7 @@ export function PlusSuccessScreen() {
       </View>
 
       <Text style={styles.receipt}>{receipt}</Text>
-      <Text style={styles.receipt}>XP, rank and the Board stay the same for everyone.</Text>
+      <Text style={styles.receipt}>XP and the Board stay the same for everyone.</Text>
     </ScrollView>
   );
 }

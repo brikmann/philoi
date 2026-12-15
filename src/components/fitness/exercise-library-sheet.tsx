@@ -135,7 +135,7 @@ export function ExerciseLibraryPanel({ onPick, onBack }: { onPick: (exercise: Pi
             <UiGlyph name="back" size={18} color={Colors.ink} />
           </Pressable>
         ) : null}
-        <Text style={styles.title}>Rank by exercise</Text>
+        <Text style={styles.title}>Board by exercise</Text>
       </View>
       <EmberSearchBar value={query} onChangeText={setQuery} placeholder="Search bench, pull-ups, hip thrust…" />
       <ScrollView style={styles.results} keyboardShouldPersistTaps="handled">
@@ -245,7 +245,7 @@ function CreateExerciseForm({
           <SpaceChip key={u} label={UNIT_LABEL[u]} selected={unit === u} onPress={() => setUnit(u)} />
         ))}
       </View>
-      <Text style={styles.note}>{UNIT_HINT[unit]} — the board ranks on this, so pick it carefully.</Text>
+      <Text style={styles.note}>{UNIT_HINT[unit]} — the board sorts on this, so pick it carefully.</Text>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <SpaceButton label="Create & open its board" onPress={handleCreate} loading={busy} disabled={trimmed.length < 2} />

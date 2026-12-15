@@ -12,6 +12,7 @@ import { SPACE_GUTTER, SpaceButton, SpaceHeader, SpaceIconButton } from '@/compo
 import { TextInput } from '@/components/ui/text-input';
 import { DisciplineIcon, type DisciplineIconName } from '@/components/ui/discipline-icon';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useGroup } from '@/hooks/use-group';
 import { setCampfireBanner, updateCampfireHouseRules, updateCampfirePrivacy, updateGroup } from '@/lib/api/groups';
@@ -72,6 +73,7 @@ export default function EditGroupScreen() {
 
   useEffect(() => {
     if (!group) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- seeds the form from the fetched group (pre-existing)
     setName(group.name);
     setGoalType(group.goal_type);
     setPrivacy(group.privacy);
@@ -166,7 +168,11 @@ export default function EditGroupScreen() {
           <PrivacySelector value={privacy} onChange={setPrivacy} />
 
           {/* The join gate (mock 94's chip). Applies to people finding you through discovery — an
-              invite code still gets someone in, because that is a member vouching in person. */}
+              invite code still gets someone in, because that is a member vouching in person.
+              Ranks are retired under economy v2: no control (groups.min_join_tier stays in the DB
+              and is saved back unchanged). */}
+          {ECONOMY_V2_ENABLED ? null : (
+          <>
           <Text style={styles.lbl}>Minimum rank to join</Text>
           <View style={styles.gateRow}>
             {GATE_OPTIONS.map((tier) => {
@@ -184,6 +190,8 @@ export default function EditGroupScreen() {
               );
             })}
           </View>
+          </>
+          )}
 
           <Text style={styles.lbl}>House rule</Text>
           <View style={styles.field}>

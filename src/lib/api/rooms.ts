@@ -1,5 +1,6 @@
 import type { PostgrestError } from '@supabase/supabase-js';
 
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { isMissingOnServer } from '@/lib/api/chat';
 import { supabase } from '@/lib/supabase';
 
@@ -134,7 +135,8 @@ export function joinRoomMessage(r: JoinRoomResult): string | null {
     case 'rate_limited':
       return 'Too many tries. Wait a bit, or message the owner or a moderator for the code.';
     case 'blocked':
-      return r.min_join_tier
+      // Ranks are retired under economy v2: never name a rank tier as the reason.
+      return r.min_join_tier && !ECONOMY_V2_ENABLED
         ? `This room takes ${r.min_join_tier[0].toUpperCase()}${r.min_join_tier.slice(1)} and above.`
         : "You can't join this room yet.";
     case 'requested':
