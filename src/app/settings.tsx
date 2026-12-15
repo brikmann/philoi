@@ -16,7 +16,7 @@ import { SpaceButton, SpaceCard, SpaceHeader, SpaceSection, SPACE_GUTTER } from 
 import { TextInput } from '@/components/ui/text-input';
 import { Toggle } from '@/components/ui/toggle';
 import { UiGlyph, type UiGlyphName } from '@/components/ui/ui-glyph';
-import { UI_V2 } from '@/constants/feature-flags';
+import { ECONOMY_V2_ENABLED, UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useCindy } from '@/hooks/use-cindy';
 import { useCoachMark } from '@/hooks/use-coach-mark';
@@ -552,6 +552,8 @@ function SettingsScreen() {
           When a lock-in ends, the screen goes back to your normal auto-lock.
         </Text>
 
+        {/* The daily fire retired with the economy (0329): no goal to tune, nothing to publish. */}
+        {!ECONOMY_V2_ENABLED && (<>
         <SpaceSection>Daily fire</SpaceSection>
         <View style={styles.group}>
           <SettingsRow
@@ -597,6 +599,7 @@ function SettingsScreen() {
             onValueChange={handleTogglePublishCompletion}
           />
         </View>
+        </>)}
 
         <SpaceSection>Privacy</SpaceSection>
         <View style={styles.group}>

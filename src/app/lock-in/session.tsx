@@ -1053,7 +1053,9 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
       // Did THIS stop cross the daily flame meter? just_completed is only true on the exact
       // call that transitions completed false->true, so later same-day lock-ins never
       // re-trigger this even though they still call the same RPC (§13).
-      const dailyFire = await fetchOrCreateDailyFire().catch(() => null);
+      // The daily fire retired with the economy (0329): under v2 it is never asked for, so a stop
+      // can't land on its payout.
+      const dailyFire = ECONOMY_V2_ENABLED ? null : await fetchOrCreateDailyFire().catch(() => null);
       if (dailyFire?.just_completed) {
         setFireCompleteInfo({
           bonusXp: dailyFire.bonus_xp,
