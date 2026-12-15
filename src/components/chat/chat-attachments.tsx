@@ -29,6 +29,7 @@ import type { AgoraAttachKind, AgoraAttachSnapshot } from '@/types/database';
 //   · video  — a clip in R2 (the Agora's upload path), poster + play; tap plays it in place.
 //              Behind CHAT_VIDEO_ENABLED + AGORA_VIDEO_ENABLED — off, it draws nothing, like any
 //              kind this build doesn't know.
+//   · voice  — a recorded .m4a in chat-media; tap plays it (one clip or voice at a time).
 //   · lockin / milestone / rank / streak / pass / cosmetic / pr — the Agora's own AttachmentRow,
 //     through attachmentView, so a session shared in a DM is literally the card the feed draws.
 //
@@ -126,6 +127,7 @@ export function ChatAttachmentList({
       {rest.map((a, i) => {
         if (a.kind === 'file' && a.key) return <ChatFileChip key={`file:${a.key}`} attachment={a} onLongPress={onLongPress} />;
         if (a.kind === 'anthem') return <ChatAnthem key={`anthem:${i}`} attachment={a} onLongPress={onLongPress} />;
+        if (a.kind === 'voice' && a.key) return <ChatVoice key={`voice:${a.key}`} attachment={a} onLongPress={onLongPress} />;
         if (a.kind === 'video') {
           const video = VIDEO_ON && scope && messageId ? chatVideoSnapshot(a) : null;
           if (!video || !scope || !messageId) return null;
@@ -141,7 +143,8 @@ export function ChatAttachmentList({
             <View key={`${a.kind}:${a.ref_id ?? a.key ?? i}`} style={styles.share}>
               <AttachmentRow
                 view={view}
-                xp={a.kind === 'lockin' ? s.xp_earned : undefined}
+                // No "+N XP" in a DM: rewards are gone from DMs (the economy is retired).
+                xp={a.kind === 'lockin' && scope !== 'dm' ? s.xp_earned : undefined}
                 onPress={() => {
                   if (view.route) router.push(view.route as never);
                 }}
@@ -403,6 +406,86 @@ function ChatVideoPlayer({ uri, fit }: { uri: string; fit: 'cover' | 'contain' }
     p.play();
   });
   return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit={fit} nativeControls />;
+}
+
+// ───────────────────────────── voice ─────────────────────────────
+
+/** A voice message: a chip with play/stop and its length. Shares the video's one-at-a-time slot. */
+function ChatVoice({ attachment, onLongPress }: { attachment: ChatAttachment; onLongPress?: () => void }) {
+  const id = `voice:${attachment.key}`;
+  const playing = useSyncExternalStore(subscribePlaying, () => nowPlaying === id);
+  const url = useChatMediaUrl(attachment.key);
+  const ms = num(snap(attachment).duration_ms);
+  const length = ms ? formatClipLength(ms / 1000) : null;
+
+  // Leaving the thread, or the chip leaving the list, stops it — the same rules as ChatVideo.
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        if (nowPlaying === id) setNowPlaying(null);
+      },
+      [id]
+    )
+  );
+  useEffect(
+    () => () => {
+      if (nowPlaying === id) setNowPlaying(null);
+    },
+    [id]
+  );
+
+  const ready = typeof url === 'string' && url !== 'failed';
+  return (
+    <Pressable
+      style={styles.chip}
+      onPress={() => {
+        if (ready) setNowPlaying(playing ? null : id);
+      }}
+      onLongPress={onLongPress}
+      accessibilityRole="button"
+      accessibilityLabel={playing ? 'Stop voice message' : `Play voice message${length ? `, ${length}` : ''}`}>
+      <View style={styles.chipIcon}>
+        {url === null ? (
+          <ActivityIndicator size="small" color={Colors.navEmber2} />
+        ) : (
+          <Icon name={playing ? 'stop' : 'play'} size={16} color={url === 'failed' ? Colors.spaceFaint : Colors.navEmber2} />
+        )}
+      </View>
+      <View style={styles.chipText}>
+        <Text style={styles.chipName} numberOfLines={1}>
+          Voice message
+        </Text>
+        {playing && ready ? (
+          <ChatVoicePlayer uri={url} length={length} onDone={() => setNowPlaying(null)} />
+        ) : (
+          <Text style={styles.chipSub} numberOfLines={1}>
+            {url === 'failed' ? 'Unavailable' : (length ?? 'Tap to play')}
+          </Text>
+        )}
+      </View>
+    </Pressable>
+  );
+}
+
+/** The live player, mounted only while its chip is the one playing — unmounting IS the stop. */
+function ChatVoicePlayer({ uri, length, onDone }: { uri: string; length: string | null; onDone: () => void }) {
+  // Deferred, like sound.ts: expo-audio binds its native module at import time.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { useAudioPlayer, useAudioPlayerStatus } = require('expo-audio') as typeof import('expo-audio');
+  const player = useAudioPlayer(uri);
+  const status = useAudioPlayerStatus(player);
+  useEffect(() => {
+    player.play();
+  }, [player]);
+  useEffect(() => {
+    if (status.didJustFinish) onDone();
+  }, [status.didJustFinish, onDone]);
+  return (
+    <Text style={styles.chipSub} numberOfLines={1}>
+      {formatClipLength(status.currentTime)}
+      {length ? ` / ${length}` : ''}
+    </Text>
+  );
 }
 
 const styles = StyleSheet.create({

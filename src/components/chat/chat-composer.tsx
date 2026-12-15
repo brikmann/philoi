@@ -9,7 +9,7 @@ import { AgoraAchievementPicker, AgoraLockInPicker, type AchievementChoice } fro
 import { formatBytes } from '@/components/chat/chat-attachments';
 import { ChatAttachSheet, type ChatAttachOption } from '@/components/v2/chat/attach-sheet';
 import { afterglowBody, cheerBody, liveLocationBody, pollBody, sessionBody } from '@/components/v2/chat/dm-cards';
-import { AfterglowPickerSheet, LiveLocationSheet, PollSheet } from '@/components/v2/chat/dm-share-sheets';
+import { AfterglowPickerSheet, LiveLocationSheet, PollSheet, VoiceSheet } from '@/components/v2/chat/dm-share-sheets';
 import { sharedLocationBody } from '@/components/v2/chat/shared-location';
 import { EmberFill } from '@/components/ui/ember-fill';
 import { Icon, type IconName } from '@/components/ui/icon';
@@ -30,9 +30,11 @@ import {
   CHAT_MEDIA_MAX_BYTES,
   chatFileType,
   chatSend,
+  chatVoiceSupported,
   discardChatUploads,
   uploadChatFile,
   uploadChatImage,
+  uploadChatVoice,
   type ChatAttachInput,
   type ChatAttachKind,
   type ChatScope,
@@ -50,8 +52,8 @@ import type { Anthem } from '@/types/social';
 // The campfire's pill-on-a-shelf input stays exactly as the DM had it; what's new is the clip
 // beside it, which opens the same media row the Agora post composer has: Photo · Camera · Video ·
 // File · Session · Reward · Anthem. Session and Reward are the Agora's OWN pickers
-// (agora-pickers.tsx), not copies, so what you can share to a friend is exactly what you can share
-// to the square.
+// (agora-pickers.tsx), not copies. A DM has no Reward: the economy is retired, and rewards are gone
+// from DMs entirely (the forest room still offers it).
 //
 //   · File — expo-document-picker, a native module first compiled into the build cut with this
 //     file. It is required lazily inside the button, so a dev client from before it still opens
@@ -68,7 +70,9 @@ import type { Anthem } from '@/types/social';
 // v2 DM tray (21_FIX_map_nav_v4 §D): Live location · Log · Cheer · Poll · Afterglow clip · Spot send
 // as TEXT bodies (dm-cards.tsx) through `sendBody`, so they work with or without 0284 (Log rides as
 // a real session attachment only when 0284 is there). Camera · Photos · File need 0284's
-// chat-media; Video also needs CHAT_VIDEO_ENABLED; GIF and Voice have no server home anywhere yet.
+// chat-media; Video also needs CHAT_VIDEO_ENABLED; Voice needs the voice migration
+// (supabase/pending/chat_voice_messages.sql — asked once via chatVoiceSupported). GIF has no server
+// home (no GIF provider) yet.
 
 /** A tray tile the composer finishes itself (the sheet finishes the venue Spot). */
 type PickKey = Exclude<ChatAttachOption, 'location'>;
@@ -125,7 +129,7 @@ export function ChatComposer({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [picker, setPicker] = useState<'lockin' | 'achievement' | null>(null);
   // The DM tray's follow-up sheets (dm-share-sheets.tsx) and the one-line notice above the shelf.
-  const [share, setShare] = useState<'live' | 'poll' | 'afterglow' | null>(null);
+  const [share, setShare] = useState<'live' | 'poll' | 'afterglow' | 'voice' | null>(null);
   // Sampled when the (+) opens, not per render: Afterglow clip exists only inside nightlife hours.
   const [night, setNight] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -144,6 +148,22 @@ export function ChatComposer({
   const videoRun = useRef(0);
 
   const videoOn = rich && CHAT_VIDEO_ENABLED && AGORA_VIDEO_ENABLED;
+  // Voice: the v2 tray only, a native recorder (no web), and a server with the voice migration.
+  const isV2 = Boolean(v2);
+  const [voiceServer, setVoiceServer] = useState(false);
+  useEffect(() => {
+    if (!rich || !isV2 || Platform.OS === 'web') return;
+    let live = true;
+    void chatVoiceSupported().then((ok) => {
+      if (live) setVoiceServer(ok);
+    });
+    return () => {
+      live = false;
+    };
+  }, [rich, isV2]);
+  const voiceOn = rich && isV2 && voiceServer && Platform.OS !== 'web';
+  // Rewards are gone from DMs (economy retired); the forest room keeps the Agora's Reward picker.
+  const rewardsOn = rich && scope !== 'dm';
   const left = CHAT_MAX_ATTACHMENTS - staged.length;
   // Not while a clip is still encoding: a send then would quietly leave the video behind.
   const canSend =
@@ -402,6 +422,25 @@ export function ChatComposer({
     setShare(null);
   }
 
+  /** v2 · Voice: upload the take into chat-media, then send it as its own 'media' message. */
+  async function sendVoice(uri: string, durationMs: number) {
+    if (!roomId || !userId) return;
+    let key: string | null = null;
+    try {
+      key = await uploadChatVoice(scope, roomId, userId, uri);
+      await chatSend(scope, roomId, '', [
+        { kind: 'voice', ref_id: null, key, meta: { duration_ms: Math.round(durationMs) } },
+      ]);
+    } catch (e) {
+      // The send didn't land, so the upload is an orphan.
+      if (key) void discardChatUploads([key]);
+      Alert.alert('Could not send the voice message', getErrorMessage(e, 'Try again.'));
+      throw e;
+    }
+    setShare(null);
+    await Promise.resolve(onSent()).catch(() => {});
+  }
+
   async function sendPoll(question: string, options: string[]) {
     await sendBody(pollBody(question, options), 'Could not send the poll');
     setShare(null);
@@ -426,14 +465,15 @@ export function ChatComposer({
    *   · camera / photos / file need 0284's private chat-media bucket — no bucket in prod today is
    *     private to a DM's two members, and a world-listable public bucket is not where a DM photo goes.
    *   · video also needs chat-video-playback-url deployed and CHAT_VIDEO_ENABLED.
-   *   · gif needs a GIF provider + key; voice needs an audio mime on chat-media. Neither exists.
+   *   · voice needs audio/mp4 on chat-media + the freeze's 'voice' arm (chatVoiceSupported).
+   *   · gif needs a GIF provider + key. None exists.
    */
   const v2Disabled: ChatAttachOption[] = [
     ...(!rich || left <= 0 ? (['camera', 'photos', 'file'] as const) : []),
     ...(!videoOn || sending ? (['video'] as const) : []),
+    ...(!voiceOn || sending ? (['voice'] as const) : []),
     ...(!v2?.onChallenge ? (['challenge'] as const) : []),
     'gif',
-    'voice',
   ];
   /**
    * The sheet has just started closing when this fires. On iOS a second Modal (or the native image /
@@ -455,6 +495,7 @@ export function ChatComposer({
     else if (key === 'live_location') setShare('live');
     else if (key === 'poll') setShare('poll');
     else if (key === 'afterglow') setShare('afterglow');
+    else if (key === 'voice') setShare('voice');
     else if (key === 'cheer') void sendBody(cheerBody(), 'Could not send the cheer').catch(() => {});
   }
 
@@ -620,7 +661,9 @@ export function ChatComposer({
           ) : null}
           <TrayButton icon="notes" label="File" on={hasFile} disabled={left <= 0} onPress={() => void pickFiles()} />
           <TrayButton icon="session" label="Session" on={hasLockin} onPress={() => setPicker('lockin')} />
-          <TrayButton icon="reward" label="Reward" on={hasReward} onPress={() => setPicker('achievement')} />
+          {rewardsOn ? (
+            <TrayButton icon="reward" label="Reward" on={hasReward} onPress={() => setPicker('achievement')} />
+          ) : null}
           <TrayButton icon="music" label="Anthem" on={hasAnthem} onPress={() => void toggleAnthem()} />
         </ScrollView>
       ) : null}
@@ -692,15 +735,17 @@ export function ChatComposer({
           extras={
             rich ? (
               <>
-                <TrayButton
-                  icon="reward"
-                  label="Reward"
-                  on={hasReward}
-                  onPress={() => {
-                    setSheetOpen(false);
-                    setPicker('achievement');
-                  }}
-                />
+                {rewardsOn ? (
+                  <TrayButton
+                    icon="reward"
+                    label="Reward"
+                    on={hasReward}
+                    onPress={() => {
+                      setSheetOpen(false);
+                      setPicker('achievement');
+                    }}
+                  />
+                ) : null}
                 <TrayButton
                   icon="music"
                   label="Anthem"
@@ -719,7 +764,7 @@ export function ChatComposer({
       {rich || v2 ? (
         <AgoraLockInPicker visible={picker === 'lockin'} onClose={() => setPicker(null)} onPick={choose} />
       ) : null}
-      {rich ? (
+      {rewardsOn ? (
         <AgoraAchievementPicker visible={picker === 'achievement'} onClose={() => setPicker(null)} onPick={choose} />
       ) : null}
 
@@ -734,6 +779,9 @@ export function ChatComposer({
             />
           ) : null}
           <PollSheet visible={share === 'poll'} onClose={() => setShare(null)} onSend={sendPoll} />
+          {voiceOn ? (
+            <VoiceSheet visible={share === 'voice'} onClose={() => setShare(null)} onSend={sendVoice} />
+          ) : null}
           <AfterglowPickerSheet
             visible={share === 'afterglow'}
             userId={userId}

@@ -36,7 +36,13 @@ import { useFriendActivityOf } from '@/hooks/use-friend-activity';
 import { useNameAccents } from '@/hooks/use-name-accents';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
 import { track } from '@/lib/analytics';
-import { chatDeleteMyMessage, chatSend, reportChatMessage, type ChatAttachment } from '@/lib/api/chat';
+import {
+  CHAT_REWARD_KINDS,
+  chatDeleteMyMessage,
+  chatSend,
+  reportChatMessage,
+  type ChatAttachment,
+} from '@/lib/api/chat';
 import { deleteMyDm, sendDm, type DmThreadMessage } from '@/lib/api/dm';
 import { fetchProfileById } from '@/lib/api/profile';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -345,7 +351,11 @@ export default function DmThreadScreen() {
                   // shipped behaviour for an unknown kind has to be "render nothing", decided now.
                   // 0284's 'media' (attachments, no words) is the one new kind this build draws.
                   const kind = item.kind as string;
-                  const attachments = Array.isArray(item.attachments) ? item.attachments : [];
+                  // Rewards are gone from DMs (the economy is retired): a reward share an older
+                  // build sent is skipped, and a message that carried only that draws nothing.
+                  const attachments = (Array.isArray(item.attachments) ? item.attachments : []).filter(
+                    (a) => !CHAT_REWARD_KINDS.has(a?.kind)
+                  );
                   if (kind !== 'text' && !(kind === 'media' && attachments.length > 0)) return null;
                   const sharedPlace = UI_V2 && attachments.length === 0 ? parseSharedLocation(item.body) : null;
                   // The tray's card shares (live location, cheer, session, poll, vote, Afterglow)

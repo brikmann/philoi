@@ -68,7 +68,10 @@ export const AGORA_VIDEO_ENABLED = true;
 //   • chat-video-playback-url is deployed (signs a clip only for a member of its room).
 // Off, a video someone sent from a newer build draws nothing, the same as any kind this build
 // doesn't know. Same native modules as Agora video; still not an OTA flip (policy).
-export const CHAT_VIDEO_ENABLED = false;
+// On since 2026-12-15: all three hold on prod (chat_freeze_attachments has the 'video' arm,
+// agora-video-upload-url and chat-video-playback-url are both deployed). Off, the DM tray's Video
+// tile was drawn as "soon" on a server that could already take it.
+export const CHAT_VIDEO_ENABLED = true;
 
 // Read-only Google Calendar (GCAL_INTEGRATION_SPEC.md) — the AI coach's deadline/free-busy
 // source. No native module is involved (the Google Sign-In SDK is already in the binary and is

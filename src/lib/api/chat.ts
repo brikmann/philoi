@@ -44,11 +44,18 @@ export type ChatAttachment = {
   kind: ChatAttachKind | (string & {});
   ref_id: string | null;
   key: string | null;
-  /** image/file: { mime, bytes, name?, width?, height? } · anthem: { title, artist?, url? } · else the Agora snapshot. */
+  /** image/file: { mime, bytes, name?, width?, height? } · voice: { mime, bytes, duration_ms? } · anthem: { title, artist?, url? } · else the Agora snapshot. */
   snapshot: Record<string, unknown> | null;
 };
 
-export type ChatAttachKind = 'image' | 'file' | 'anthem' | 'video' | Exclude<AgoraAttachKind, 'video'>;
+export type ChatAttachKind = 'image' | 'file' | 'anthem' | 'video' | 'voice' | Exclude<AgoraAttachKind, 'video'>;
+
+/**
+ * The Agora's reward shares (the Reward picker's milestone / rank / streak / pass / cosmetic / pr).
+ * The economy is retired, so a DM neither offers nor draws them; rows that already carry one are
+ * skipped by the DM screen rather than drawn.
+ */
+export const CHAT_REWARD_KINDS: ReadonlySet<string> = new Set(['milestone', 'rank', 'streak', 'pass', 'cosmetic', 'pr']);
 
 /** What the composer SENDS. chat_freeze_attachments re-reads everything it can and trusts only `meta`'s cosmetics. */
 export type ChatAttachInput = {
@@ -60,7 +67,7 @@ export type ChatAttachInput = {
    * storage owns those. A video sends no meta at all: its snapshot is frozen from the upload ledger
    * agora-video-upload-url wrote, the same as an Agora clip's.
    */
-  meta?: { name?: string; width?: number; height?: number };
+  meta?: { name?: string; width?: number; height?: number; duration_ms?: number };
 };
 
 /**
@@ -261,6 +268,38 @@ export async function uploadChatFile(
   return key;
 }
 
+/**
+ * A recorded voice message (expo-audio's AAC .m4a), uploaded into chat-media under the same key
+ * shape as a file. Only a server with the voice migration (supabase/pending/chat_voice_messages.sql)
+ * lists audio/mp4 on the bucket and admits `.m4a` in chat_freeze_attachments — ask
+ * chatVoiceSupported() before offering it.
+ */
+export function uploadChatVoice(scope: ChatScope, roomId: string, userId: string, uri: string): Promise<string> {
+  return uploadChatFile(scope, roomId, userId, uri, { ext: 'm4a', mime: 'audio/mp4' });
+}
+
+let voiceSupport: boolean | null = null;
+
+/**
+ * Can this server take a voice message? `chat_voice_supported()` exists iff the voice migration is
+ * applied. Cached once answered either way; a network failure answers false without caching.
+ */
+export async function chatVoiceSupported(): Promise<boolean> {
+  if (voiceSupport !== null) return voiceSupport;
+  try {
+    const { data, error, status } = await untyped.rpc('chat_voice_supported');
+    if (isMissingOnServer(error, status)) {
+      voiceSupport = false;
+      return false;
+    }
+    if (error) return false;
+    voiceSupport = data === true;
+    return voiceSupport;
+  } catch {
+    return false;
+  }
+}
+
 /** Best-effort: the uploads of a send that then failed. The bucket's "delete own" policy allows it. */
 export async function discardChatUploads(keys: string[]): Promise<void> {
   if (keys.length === 0) return;
@@ -389,6 +428,7 @@ const PHRASE_ICON: Record<string, IconName> = {
   'Sent photos': 'photo',
   'Sent a file': 'notes',
   'Sent a video': 'video',
+  'Sent a voice message': 'megaphone',
   'Shared a session': 'session',
   'Shared their anthem': 'music',
   'Shared a win': 'reward',

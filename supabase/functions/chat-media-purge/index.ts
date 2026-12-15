@@ -13,9 +13,12 @@ const BATCH = 200;
 const REMOVE_CHUNK = 100;
 const MAX_ATTEMPTS = 5;
 
-/** `<scope>/<room id>/<uploader id>/<uuid>.<ext>` — the only shape chat_freeze_attachments admits. */
+/**
+ * `<scope>/<room id>/<uploader id>/<uuid>.<ext>` — the only shape chat_freeze_attachments admits.
+ * `m4a` is a voice message (supabase/pending/chat_voice_messages.sql); harmless before that applies.
+ */
 const CHAT_MEDIA_KEY =
-  /^(dm|forest)\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp|heic|pdf|txt|md|docx)$/;
+  /^(dm|forest)\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp|heic|pdf|txt|md|docx|m4a)$/;
 
 type PurgeRow = { id: number; object_key: string; attempts: number };
 

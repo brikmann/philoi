@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
-import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/ui/icon';
@@ -8,13 +8,16 @@ import { TextInput } from '@/components/ui/text-input';
 import { POLL_MAX_OPTIONS, POLL_MIN_OPTIONS } from '@/components/v2/chat/dm-cards';
 import { V2 } from '@/components/v2/tokens';
 import { agoraPhotoUrl, fetchAgoraFeed } from '@/lib/api/agora';
+import { formatClipLength } from '@/lib/api/agora-video';
 import { SHARING_MINUTES, sharingMinutesLabel, type SharingMinutes } from '@/lib/api/live-location';
 import { withPostMeta } from '@/lib/log-meta';
+import { getRewardPreferencesSync } from '@/lib/reward-settings';
+import { applyAudioInterruptionMode } from '@/lib/sound';
 import type { AgoraItem } from '@/types/database';
 
-// The DM attach tray's three small follow-up sheets (21_FIX_map_nav_v4 §C.2 / §D): how long to share
-// live location for, a poll's question + options, and which of your Afterglow moments to send.
-// Each one only gathers the choice; the composer does the send (dm-cards.tsx bodies).
+// The DM attach tray's small follow-up sheets (21_FIX_map_nav_v4 §C.2 / §D): how long to share
+// live location for, a poll's question + options, which of your Afterglow moments to send, and a
+// recorded voice message. Each one only gathers the choice; the composer does the send.
 
 function Sheet({
   visible,
@@ -186,6 +189,147 @@ export function PollSheet({
   );
 }
 
+// ───────────────────────── voice ─────────────────────────
+
+/** A voice message is up to two minutes; anything under VOICE_MIN_MS is a mis-tap, not a message. */
+const VOICE_MAX_MS = 2 * 60 * 1000;
+const VOICE_MIN_MS = 700;
+
+export function VoiceSheet({
+  visible,
+  onClose,
+  onSend,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  /** Uploads + sends the recording. Throws (after saying why) to keep the take in the sheet. */
+  onSend: (uri: string, durationMs: number) => Promise<void>;
+}) {
+  const [sending, setSending] = useState(false);
+  return (
+    <Sheet visible={visible} title="Voice message" onClose={() => !sending && onClose()}>
+      {/* Mounted only while open: the recorder (and the mic) exist only while you can see them. */}
+      {visible ? <VoiceRecorder onSend={onSend} sending={sending} setSending={setSending} /> : null}
+    </Sheet>
+  );
+}
+
+function VoiceRecorder({
+  onSend,
+  sending,
+  setSending,
+}: {
+  onSend: (uri: string, durationMs: number) => Promise<void>;
+  sending: boolean;
+  setSending: (v: boolean) => void;
+}) {
+  // Deferred, like sound.ts: expo-audio binds its native module at import time.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const audio = require('expo-audio') as typeof import('expo-audio');
+  // AAC in an .m4a (what chat-media's audio/mp4 and the freeze's `.m4a` expect), mono, 64 kbps:
+  // two minutes is about a megabyte.
+  const recorder = audio.useAudioRecorder({ ...audio.RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 64000 });
+  const state = audio.useAudioRecorderState(recorder, 250);
+  const [take, setTake] = useState<{ uri: string; ms: number } | null>(null);
+  const [starting, setStarting] = useState(false);
+  // The take's own clock, and the two-minute cap — which ends it the same way the Stop button does.
+  // `cap` is also the "a take is running" bit, so the cap and the button can't both stop it.
+  const startedAt = useRef(0);
+  const cap = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Hand the audio session back to playback when the sheet goes, recording or not.
+  useEffect(
+    () => () => {
+      if (cap.current) clearTimeout(cap.current);
+      void applyAudioInterruptionMode(getRewardPreferencesSync().duck_to_music);
+    },
+    []
+  );
+
+  async function start() {
+    setStarting(true);
+    try {
+      const permission = await audio.requestRecordingPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Microphone access needed', 'Philoi needs the microphone to record a voice message.');
+        return;
+      }
+      await audio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      startedAt.current = Date.now();
+      cap.current = setTimeout(() => void stop(), VOICE_MAX_MS);
+      setTake(null);
+    } catch {
+      Alert.alert('Could not record', 'Something else may be using the microphone. Try again.');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function stop() {
+    if (!cap.current) return;
+    clearTimeout(cap.current);
+    cap.current = null;
+    const ms = Math.min(Date.now() - startedAt.current, VOICE_MAX_MS);
+    try {
+      await recorder.stop();
+    } catch {
+      // Already stopped; recorder.uri still says what was kept.
+    }
+    void applyAudioInterruptionMode(getRewardPreferencesSync().duck_to_music);
+    const uri = recorder.uri;
+    setTake(uri && ms >= VOICE_MIN_MS ? { uri, ms } : null);
+  }
+
+  async function send() {
+    if (!take) return;
+    setSending(true);
+    try {
+      await onSend(take.uri, take.ms);
+    } catch {
+      // The composer already said why; the take stays for a retry.
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const recording = state.isRecording;
+  const shown = recording ? state.durationMillis : (take?.ms ?? 0);
+  return (
+    <View style={styles.voice}>
+      <Text style={styles.voiceTime}>{formatClipLength(shown / 1000)}</Text>
+      <Text style={styles.sub}>
+        {recording
+          ? 'Recording. Tap stop when you’re done.'
+          : take
+            ? 'Send it, or record again.'
+            : `Tap to record, up to ${formatClipLength(VOICE_MAX_MS / 1000)}.`}
+      </Text>
+      <Pressable
+        onPress={() => void (recording ? stop() : start())}
+        disabled={starting || sending}
+        accessibilityRole="button"
+        accessibilityLabel={recording ? 'Stop recording' : take ? 'Record again' : 'Start recording'}
+        style={[styles.voiceBtn, recording && styles.voiceBtnOn]}>
+        {starting ? (
+          <ActivityIndicator color={V2.ink} />
+        ) : (
+          <Icon name={recording ? 'stop' : 'megaphone'} size={26} color={V2.ink} />
+        )}
+      </Pressable>
+      <Pressable
+        onPress={() => void send()}
+        disabled={!take || recording || sending}
+        accessibilityRole="button"
+        accessibilityLabel="Send voice message"
+        style={[styles.cta, styles.voiceCta, (!take || recording) && styles.ctaOff]}>
+        {sending ? <ActivityIndicator color={V2.ctaInk} /> : <Text style={styles.ctaText}>Send voice message</Text>}
+      </Pressable>
+    </View>
+  );
+}
+
 // ───────────────────────── afterglow ─────────────────────────
 
 export function AfterglowPickerSheet({
@@ -350,4 +494,19 @@ const styles = StyleSheet.create({
   loader: { marginVertical: 30 },
   pickList: { maxHeight: 420 },
   empty: { color: V2.dim, fontSize: 13, textAlign: 'center', marginVertical: 24, lineHeight: 18 },
+  voice: { alignItems: 'center', gap: 10, paddingTop: 4 },
+  voiceTime: { color: V2.ink, fontSize: 32, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  voiceBtn: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    marginTop: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: V2.cardSolid,
+    borderWidth: 1,
+    borderColor: V2.line,
+  },
+  voiceBtnOn: { backgroundColor: V2.ember, borderColor: V2.ember },
+  voiceCta: { alignSelf: 'stretch' },
 });
