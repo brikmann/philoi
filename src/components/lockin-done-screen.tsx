@@ -36,6 +36,8 @@ export type LockInDoneScreenProps = {
   category?: LockInCategory | null;
   goalDetail: string | null;
   durationSeconds: number;
+  /** The campus spot you were checked in at when you stopped (QA 2026-12-15). Only you see it. */
+  placeName?: string | null;
   checkInId: string;
   xpEarned: number;
   /** Still passed by the caller; unused since mock 332 — a rank-up has its own celebration first,

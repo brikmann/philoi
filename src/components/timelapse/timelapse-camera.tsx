@@ -66,6 +66,8 @@ export type TimelapseCameraProps = {
   sessionId: string;
   /** "Studying · KP344" */
   label: string;
+  /** The campus spot auto check-in has you at, or null. Shown only on this screen. */
+  placeName?: string | null;
   elapsedSeconds: number;
   paused: boolean;
   /** First timelapse on this phone: the countdown line adds "not at other people". */
@@ -259,6 +261,11 @@ export function TimelapseCamera(props: TimelapseCameraProps) {
             locations={[0, 0.4]}
             style={[styles.bottom, { paddingBottom: insets.bottom + 26 }]}>
             <Text style={styles.bigClock}>{clock}</Text>
+            {props.placeName && !paused ? (
+              <Text style={styles.subtle} numberOfLines={1}>
+                Locked in at {props.placeName}
+              </Text>
+            ) : null}
             <Text style={styles.subtle}>
               {paused ? 'Paused — the clock and camera are stopped' : dimEnabled ? 'Back to dim in 5s' : 'Filming'}
             </Text>

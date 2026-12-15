@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
+import { Icon } from '@/components/ui/icon';
 import { TextInput } from '@/components/ui/text-input';
 import { Fonts } from '@/constants/theme';
 import { useMyGroups } from '@/hooks/use-my-groups';
@@ -63,6 +64,7 @@ export function SessionDoneV2({
   category,
   goalDetail,
   durationSeconds,
+  placeName = null,
   checkInId,
   xpEarned,
   streakAfter,
@@ -224,6 +226,14 @@ export function SessionDoneV2({
         <Text style={styles.goal} numberOfLines={1}>
           {goalLabel.toUpperCase()}
         </Text>
+        {placeName ? (
+          <View style={styles.where} accessibilityLabel={`At ${placeName}`}>
+            <Icon name="pin" size={12} color={V2.ember2} />
+            <Text style={styles.whereText} numberOfLines={1}>
+              at {placeName}
+            </Text>
+          </View>
+        ) : null}
 
         {music ? <LockInMusicChip title={music.title} url={music.url} /> : null}
 
@@ -409,6 +419,8 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   goal: { color: V2.faint, fontFamily: Fonts.black, fontSize: 11, letterSpacing: 1.2, textAlign: 'center', marginTop: -6 },
+  where: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: 6 },
+  whereText: { color: V2.ember2, fontFamily: Fonts.bodyBold, fontSize: 13 },
   stats: {
     flexDirection: 'row',
     borderWidth: 1,

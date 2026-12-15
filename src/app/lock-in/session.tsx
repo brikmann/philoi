@@ -76,6 +76,7 @@ import { withPermissionPrompt } from '@/lib/permission-prompt';
 import { formatDurationClock } from '@/lib/format';
 import { shareFireCompleteStory } from '@/lib/fire-share-card';
 import { GOAL_TYPE_META, LOCK_IN_CATEGORY_META, sessionLabel } from '@/lib/goal-types';
+import { useLocationEngine } from '@/lib/location/engine';
 import { fetchPeopleActiveNow } from '@/lib/api/home';
 import { SessionAudioSheet } from '@/components/economy/session-audio-sheet';
 import { clearSessionAudioChoice, playEquippedSfx, stopEquippedAmbient } from '@/lib/economy/equipped-audio';
@@ -436,6 +437,12 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   // before this screen's own Done-recap render happens, so this is captured separately.
   const [doneCircleId, setDoneCircleId] = useState<string | null>(null);
   const [doneCircleName, setDoneCircleName] = useState<string | null>(null);
+  // QA 2026-12-15: the map knew you were at Lazaridis Hall, the lock-in never said so. The engine's
+  // auto check-in (2 min inside a spot, precise GPS) is the source; Ghost mode hides it, as on the
+  // map. Only you see this line — the server stamps the same place privately (0316 check_in_places).
+  const locationEngine = useLocationEngine();
+  const placeName = !locationEngine.ghost ? (locationEngine.checkedIn?.name ?? null) : null;
+  const [donePlace, setDonePlace] = useState<string | null>(null);
   // The cheers this session received, for the v2 Session Done (agents/11). get_my_lockin_cheers
   // only answers while the session is ACTIVE and useLockInCheers drops them the moment it isn't, so
   // they are snapshotted at Stop, the same way the circle is above.
@@ -1080,6 +1087,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
       // while this screen still shows the recap.
       setDoneCircleId(activeSession.circleId);
       setDoneCircleName(activeSession.circleName);
+      setDonePlace(placeName);
       setDoneCheers(cheersReceived);
       clear();
       setPosted(true);
@@ -1209,6 +1217,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           goalDetail={postedCheckIn.goal_detail}
           category={postedCheckIn.category}
           durationSeconds={postedCheckIn.duration_seconds ?? 0}
+          placeName={donePlace}
           checkInId={postedCheckIn.id}
           xpEarned={postedCheckIn.xp_earned}
           rankBefore={rankBefore}
@@ -1287,6 +1296,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           label={`${sessionLabel(activeSession.goalType, activeCategory)}${
             activeSession.goalDetail ? ` · ${activeSession.goalDetail}` : ''
           }`}
+          placeName={placeName}
           elapsedSeconds={elapsedSeconds}
           paused={paused}
           firstRun={!tlPrefs?.firstRunDone}
@@ -1595,8 +1605,11 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           {activeSession.goalDetail ? ` · ${activeSession.goalDetail}` : ''}
         </Text>
         {activeSession.circleName ? <Text style={styles.campfireName}>{activeSession.circleName}</Text> : null}
-        <Text style={[styles.lockedLabel, styles.lockedLabelUnderName, styles.eyebrow, paused && styles.pausedLabel]}>
-          {paused ? 'Paused' : 'Locked in'}
+        <Text
+          style={[styles.lockedLabel, styles.lockedLabelUnderName, styles.eyebrow, paused && styles.pausedLabel]}
+          numberOfLines={1}
+          adjustsFontSizeToFit>
+          {paused ? 'Paused' : placeName ? `Locked in at ${placeName}` : 'Locked in'}
         </Text>
         {/* White, steady (B1_DECISIONS §4): no ink->amber breathe here — QA read it as an amber
             timer. The ember lives in the text-shadow. Gym's pill keeps its pulse. */}
