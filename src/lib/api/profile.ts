@@ -116,17 +116,23 @@ export async function fetchMyStreak(userId: string): Promise<{ current_streak: n
 
 export async function updateProfile(
   userId: string,
-  input: { handle: string; university: string }
+  input: { handle: string; university: string; displayName?: string }
 ): Promise<void> {
   const normalizedHandle = normalizeHandle(input.handle);
   if (normalizedHandle.length < 3) {
     throw new Error('Handles need at least 3 characters — letters, numbers, or _.');
   }
   if (isReservedHandle(normalizedHandle)) throw new Error(RESERVED_HANDLE_MESSAGE);
+  if (input.displayName !== undefined && !input.displayName.trim()) throw new Error('Add your name.');
 
   const { error } = await supabase
     .from('profiles')
-    .update({ handle: normalizedHandle, university: input.university.trim() || null })
+    .update({
+      handle: normalizedHandle,
+      university: input.university.trim() || null,
+      // Only when the caller edits it, and never blanked: a name is how friends find you.
+      ...(input.displayName !== undefined && input.displayName.trim() ? { display_name: input.displayName.trim() } : {}),
+    })
     .eq('id', userId);
 
   if (error) {

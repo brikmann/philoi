@@ -195,6 +195,22 @@ function RootNavigator() {
     if (hasCircle) markOnboardingDone().then(() => setOnboardingDone(true));
   }, [hasCircle]);
 
+  // Sign-out lands on sign-in, every time. Routes that aren't declared inside the signed-in
+  // Stack.Protected (Your patterns, People, Friend patterns…) are not guarded, so when the guard
+  // flips they stay on the stack: QA (2026-12-16 sim run) logged out from Settings and was left
+  // on a "Your patterns" spinner with a dead Back, signed out but with no way to sign in short of
+  // a relaunch. Only the signed-in → signed-out edge resets; a cold start with no session
+  // already starts at sign-in.
+  const signedInUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    const was = signedInUserRef.current;
+    signedInUserRef.current = userId;
+    if (was && !userId) {
+      if (router.canDismiss()) router.dismissAll();
+      router.replace('/sign-in');
+    }
+  }, [userId, router]);
+
   // Register for server-sent pushes as soon as the account is usable — NOT once they have a
   // circle.
   //
@@ -632,7 +648,12 @@ function RootNavigator() {
         <Stack.Screen name="settings/strava" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="settings/timelapse" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="settings/health" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="campus" options={{ title: 'Campus' }} />
+        {/* Brings its own SpaceHeader. Undeclared, it got the native header too (a raw
+            "settings/location-sharing" bar over the real one, 2026-12-16 sim run) and sat outside
+            the signed-in guard. */}
+        <Stack.Screen name="settings/location-sharing" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        {/* minimal: the back button showed the previous route's NAME ("(tabs)", "settings"). */}
+        <Stack.Screen name="campus" options={{ title: 'Campus', headerBackButtonDisplayMode: 'minimal' }} />
         <Stack.Screen name="health-connect-rationale" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="strava-auth" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* The Google Calendar OAuth return, same shape as strava-auth: a real route is what
@@ -766,6 +787,11 @@ function RootNavigator() {
 
       {/* Public — reachable via philoi://join?code=ABC123 whether or not the user is signed in. */}
       <Stack.Screen name="join" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+
+      {/* Public, static school lore — opened from onboarding's Basics step as well as later, so it
+          can't live in one guard group. Declared so the native header (which showed the raw
+          "setup-handle"/"campus-lore" route names while the lore loaded) is never drawn. */}
+      <Stack.Screen name="campus-lore" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
 
       {/* Public — the Google OAuth redirect lands here mid-sign-in, before session exists. */}
       <Stack.Screen name="auth/callback" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />

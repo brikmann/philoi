@@ -70,7 +70,12 @@ export default function ComposeScreen() {
   const seededPlace = typeof placeParam === 'string' && placeParam.length > 0 ? placeParam : null;
   const [placeId, setPlaceId] = useState<string | null>(seededPlace);
   const [placeTouched, setPlaceTouched] = useState(seededPlace !== null);
-  const [audience, setAudience] = useState<AgoraVisibility>(hasCampus ? 'campus' : 'friends');
+  // Campus is the default only once the campus is verified. A brand-new account (school picked,
+  // email not yet verified) defaulted to Campus, so its first post went campus-wide before the
+  // person had chosen that (2026-12-16 sim run). They can still pick Campus themselves.
+  const [audience, setAudience] = useState<AgoraVisibility>(
+    hasCampus && profile?.university_email_verified ? 'campus' : 'friends'
+  );
   const { on: afterglow, status: afterglowStatus } = useAfterglowMode();
   const [radii, setRadii] = useState<Map<string, number>>(() => new Map());
   const [friends, setFriends] = useState<Friend[]>([]);
@@ -275,7 +280,9 @@ export default function ComposeScreen() {
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      {/* Dragging the form puts the keyboard away: with it up on iOS, Audience and Tag friends
+          sat under it with no way down to them (2026-12-16 sim run). */}
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
         {/* media */}
         <Pressable onPress={chooseMedia} style={styles.media} accessibilityRole="button" accessibilityLabel="Add photo or video">
           {photoUri ? (

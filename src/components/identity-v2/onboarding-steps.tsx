@@ -527,7 +527,7 @@ export function LocationStep({ onNext }: StepProps) {
       <View style={styles.locPrivacy}>
         <Icon name="shield" size={13} color={V2.dim} />
         <Text style={[os.note, styles.flex]}>
-          Only while you&apos;re using Philoi — never in the background. Others only ever see the venue, never your exact spot.
+          This asks for while-you&apos;re-using-it only. Checking in while Philoi is closed is a separate switch, on the Map, and it&apos;s off until you turn it on. Others only ever see the venue, never your exact spot.
         </Text>
       </View>
 

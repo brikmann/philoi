@@ -78,7 +78,13 @@ export function ProfileV2Screen() {
   const xp = universal?.score ?? 0;
   // No rank belt: ranks / divisions / tiers are retired (launch FIX-H). XP is the one lifetime stat.
   const programLabel = program ? program.program_abbrev || program.name : null;
-  const hours = hall ? Math.floor(hall.stats.total_seconds / 3600) : null;
+  // Under an hour reads in minutes: a first week showed "0h Locked in" beside "7m this week"
+  // (2026-12-16 sim run), which reads as the session not counting.
+  const lockedInLabel = hall
+    ? hall.stats.total_seconds < 3600
+      ? `${Math.floor(hall.stats.total_seconds / 60)}m`
+      : `${Math.floor(hall.stats.total_seconds / 3600).toLocaleString()}h`
+    : null;
 
   return (
     <View style={styles.root}>
@@ -125,7 +131,7 @@ export function ProfileV2Screen() {
 
           {/* ④ stats row */}
           <View style={styles.stats}>
-            <Stat value={hours === null ? '–' : `${hours.toLocaleString()}h`} label="Locked in" />
+            <Stat value={lockedInLabel ?? '–'} label="Locked in" />
             <Stat value={String(profile.longest_streak ?? 0)} label="Best streak" />
             <Stat value={posts ? String(posts.length >= GRID_PREVIEW ? `${GRID_PREVIEW}+` : posts.length) : '–'} label="Posts" />
           </View>

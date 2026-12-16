@@ -319,7 +319,7 @@ export function PhiloiPlusScreen() {
           </Text>
         </View>
         {!active ? (
-          <Text style={styles.renew}>Monthly and Annual renew automatically until cancelled in your store account settings.</Text>
+          <Text style={styles.renew}>Every plan renews automatically until cancelled in your store account settings.</Text>
         ) : null}
       </View>
 

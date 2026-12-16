@@ -1,11 +1,11 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { Stack, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Screen } from '@/components/ui/screen';
-import { SpaceButton, SpaceCard, SPACE_GUTTER } from '@/components/ui/space-kit';
+import { SpaceButton, SpaceCard, SpaceHeader, SPACE_GUTTER } from '@/components/ui/space-kit';
 import { TextInput } from '@/components/ui/text-input';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
@@ -16,6 +16,7 @@ import { getErrorMessage } from '@/lib/errors';
 export default function EditProfileScreen() {
   const router = useRouter();
   const { session, profile, refreshProfile } = useAuth();
+  const [displayName, setDisplayName] = useState(profile?.display_name ?? '');
   const [handle, setHandle] = useState(profile?.handle ?? '');
   const [university, setUniversity] = useState(profile?.university ?? '');
   const [avatarUri, setAvatarUri] = useState<string | null>(profile?.avatar_url ?? null);
@@ -56,7 +57,7 @@ export default function EditProfileScreen() {
     setSaving(true);
     setError(null);
     try {
-      await updateProfile(session.user.id, { handle, university });
+      await updateProfile(session.user.id, { handle, university, displayName });
       await refreshProfile();
       router.back();
     } catch (e) {
@@ -67,8 +68,11 @@ export default function EditProfileScreen() {
   }
 
   return (
-    <Screen padded={false} style={styles.container}>
-      <Stack.Screen options={{ title: 'Edit profile' }} />
+    // The route is headerless (_layout), so the screen brings its own header and back: it had
+    // none, and on iOS the only way out was saving (2026-12-16 sim run).
+    <Screen padded={false} edges={['top']}>
+      <SpaceHeader title="Edit profile" />
+      <View style={styles.container}>
 
       <Pressable
         onPress={handlePickAvatar}
@@ -93,6 +97,10 @@ export default function EditProfileScreen() {
       </Pressable>
 
       <SpaceCard style={styles.form}>
+        <View style={styles.field}>
+          <Text style={styles.label}>Name</Text>
+          <TextInput autoCapitalize="words" placeholder="Your name" value={displayName} onChangeText={setDisplayName} maxLength={40} />
+        </View>
         <View style={styles.field}>
           <Text style={styles.label}>Handle</Text>
           <TextInput
@@ -119,6 +127,7 @@ export default function EditProfileScreen() {
       </SpaceCard>
 
       <SpaceButton label="Save changes" onPress={handleSave} loading={saving} disabled={uploadingAvatar} />
+      </View>
     </Screen>
   );
 }

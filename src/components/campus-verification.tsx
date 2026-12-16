@@ -167,7 +167,7 @@ export function CampusVerification({
         <View style={styles.privacy}>
           <Ionicons name="lock-closed" size={12} color={Colors.muted} />
           <Text style={styles.privacyText}>
-            This is verification only — you still sign in with Google. We never post from it or share it.
+            This is verification only — it doesn&apos;t change how you sign in. We never post from it or share it.
           </Text>
         </View>
 

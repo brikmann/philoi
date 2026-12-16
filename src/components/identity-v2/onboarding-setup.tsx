@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { CampusVerification } from '@/components/campus-verification';
@@ -71,6 +71,18 @@ export function OnboardingSetup() {
     setStep((s) => (s < 9 ? ((s + 1) as Step) : s));
   };
   const back = () => setStep((s) => (s > 2 ? ((s - 1) as Step) : s));
+
+  // Android's hardware back steps back through setup like the on-screen Back does. Unhandled, it
+  // closed the app from any step and the relaunch restarted at Basics with both consent boxes
+  // cleared (2026-12-16 sim run). On Basics itself it still leaves, as back does on a first screen.
+  useEffect(() => {
+    if (step <= 2) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setStep((s) => (s > 2 ? ((s - 1) as Step) : s));
+      return true;
+    });
+    return () => sub.remove();
+  }, [step]);
 
   async function enterPhiloi() {
     if (!session || !consent.age || !consent.terms) {

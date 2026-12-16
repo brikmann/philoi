@@ -314,18 +314,25 @@ export function SessionDoneV2({
         </V2Card>
       </ScrollView>
 
-      <View style={styles.bottom}>
+      <View style={styles.bottom} collapsable={false}>
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Pressable onPress={() => void addToLog()} disabled={posting} accessibilityRole="button" accessibilityLabel="Add to your Log">
+        {/* collapsable={false} on all three: a style-less Pressable is FLATTENED away by Fabric
+            until `disabled` flips its accessibilityState, at which point it becomes a real view and
+            its children are re-parented into it in the same commit as the busy swap below. On
+            Android that re-parent threw "addViewAt: View already has a parent" (logcat, 2026-12-16
+            sim run), React Native dropped the whole surface, and Done left a blank plum screen
+            until a relaunch (3/3 on Android, never on iOS). Real views from the first frame
+            mean nothing ever moves. */}
+        <Pressable onPress={() => void addToLog()} disabled={posting} collapsable={false} accessibilityRole="button" accessibilityLabel="Add to your Log">
           <LinearGradient colors={V2_EMBER_GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.cta, posting && styles.dim]}>
             {posting ? <ActivityIndicator color={V2.onEmber} /> : <Text style={styles.ctaText}>Add to your Log</Text>}
           </LinearGradient>
         </Pressable>
-        <Pressable onPress={() => void done()} disabled={posting} style={styles.secondary} accessibilityRole="button">
+        <Pressable onPress={() => void done()} disabled={posting} collapsable={false} style={styles.secondary} accessibilityRole="button">
           <Text style={styles.secondaryText}>Done</Text>
         </Pressable>
         {onShare ? (
-          <Pressable onPress={onShare} disabled={sharing || posting} style={styles.storyLink} accessibilityRole="button">
+          <Pressable onPress={onShare} disabled={sharing || posting} collapsable={false} style={styles.storyLink} accessibilityRole="button">
             <Text style={styles.storyText}>{sharing ? 'Preparing…' : 'Share to your story'}</Text>
           </Pressable>
         ) : null}
