@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -82,6 +82,37 @@ export default function ComposeScreen() {
   const [tagged, setTagged] = useState<string[]>([]);
   const [showTag, setShowTag] = useState(false);
   const [posting, setPosting] = useState(false);
+
+  // A draft isn't thrown away by a stray swipe (sim QA 2026-12-16: swipe-down discarded a written
+  // post with no ask). Swipe-to-dismiss is off while there's a draft; X and Android back ask first.
+  // Posting sets leavingRef so the close after a successful post goes straight through.
+  const navigation = useNavigation();
+  const dirty = !!(body.trim() || photoUri || video);
+  const dirtyRef = useRef(dirty);
+  const leavingRef = useRef(false);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+    navigation.setOptions({ gestureEnabled: !dirty });
+  }, [navigation, dirty]);
+  useEffect(
+    () =>
+      navigation.addListener('beforeRemove', (e) => {
+        if (!dirtyRef.current || leavingRef.current) return;
+        e.preventDefault();
+        Alert.alert('Discard this post?', 'What you wrote and added will be lost.', [
+          { text: 'Keep editing', style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              leavingRef.current = true;
+              navigation.dispatch(e.data.action);
+            },
+          },
+        ]);
+      }),
+    [navigation],
+  );
   const [myPlaceId, setMyPlaceId] = useState<string | null>(null);
 
   // Campus spots tag a post only for a VERIFIED student: set_agora_post_meta checks the place against
@@ -249,6 +280,7 @@ export default function ComposeScreen() {
       } catch (e) {
         Alert.alert('Posted', `Your post is up, but the tag didn’t stick: ${getErrorMessage(e, 'unknown error')}`);
       }
+      leavingRef.current = true;
       close();
     } catch (e) {
       Alert.alert('Could not post', getErrorMessage(e, 'Try again in a moment.'));
