@@ -1,12 +1,12 @@
 import { Image } from 'expo-image';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, type Details, type Region as MapRegion } from 'react-native-maps';
 
 import type { FriendLiveLocation } from '@/lib/api/live-location';
 import type { FriendOnMap, LivePlace } from '@/lib/api/presence';
 
-import { agoShort, clusterPlaces, groupOf, MAP_GROUP_COLOR, regionFor, type Region } from './cluster';
+import { clusterPlaces, groupOf, MAP_GROUP_COLOR, regionFor, type Region } from './cluster';
 import { MAP_PROVIDER, MAP_STYLE } from './map-style';
 
 // The v2 campus map, REAL (spec 21 §A): react-native-maps on Google tiles (one provider constant,
@@ -33,6 +33,12 @@ const FOLLOW_DELTA = 0.006;
  * Custom-view markers on Android snapshot their children; an image that loads after the snapshot
  * never shows. Track view changes for a moment after mount / content change, then stop (cheap).
  */
+// Android draws a Marker's children into a bitmap once tracksViewChanges goes false; a pin whose
+// content (and so width) changed after that kept the old, clipped bitmap ("M MC u", a half-drawn
+// friend; spec 24 map pass). On Android each pin is keyed by the same string, so a content change
+// remounts the Marker and it settles again from scratch.
+const remountKey = (key: string) => (Platform.OS === 'android' ? key : undefined);
+
 function useSettling(key: string): boolean {
   const [settledKey, setSettledKey] = useState<string | null>(null);
   useEffect(() => {
@@ -61,9 +67,11 @@ function Avatar({ name, url, size }: { name: string; url: string | null; size: n
 function PlacePin({ place, mine, selected, onPress }: { place: LivePlace; mine: boolean; selected: boolean; onPress: () => void }) {
   const tint = MAP_GROUP_COLOR[groupOf(place.category)];
   const count = place.live_count != null ? String(place.live_count) : mine ? 'you' : null;
-  const tracks = useSettling(`${place.name}|${count}|${mine}|${selected}`);
+  const sk = `${place.name}|${count}|${mine}|${selected}`;
+  const tracks = useSettling(sk);
   return (
     <Marker
+      key={remountKey(sk)}
       coordinate={{ latitude: place.lat, longitude: place.lng }}
       anchor={{ x: 0.5, y: 1 }}
       onPress={onPress}
@@ -102,9 +110,11 @@ function ClusterPin({
   tint: string;
   onPress: () => void;
 }) {
-  const tracks = useSettling(`${n}|${count}|${tint}`);
+  const sk = `${n}|${count}|${tint}`;
+  const tracks = useSettling(sk);
   return (
     <Marker
+      key={remountKey(sk)}
       coordinate={{ latitude: lat, longitude: lng }}
       anchor={{ x: 0.5, y: 0.5 }}
       onPress={onPress}
@@ -120,9 +130,11 @@ function ClusterPin({
 }
 
 function LiveFriendPin({ f, onPress }: { f: FriendLiveLocation; onPress: () => void }) {
-  const tracks = useSettling(`${f.user_id}|${f.avatar_url ?? ''}`);
+  const sk = `${f.user_id}|${f.avatar_url ?? ''}|${f.display_name}`;
+  const tracks = useSettling(sk);
   return (
     <Marker
+      key={remountKey(sk)}
       coordinate={{ latitude: f.lat, longitude: f.lng }}
       anchor={{ x: 0.5, y: 0.4 }}
       onPress={onPress}
@@ -144,10 +156,14 @@ function LiveFriendPin({ f, onPress }: { f: FriendLiveLocation; onPress: () => v
 
 function VenueFriendsPin({ list, onPress }: { list: FriendOnMap[]; onPress: () => void }) {
   const first = list[0];
-  const label = `${first.display_name.split(/\s+/)[0]}${list.length > 1 ? ` +${list.length - 1}` : ''} · ${agoShort(first.updated_at)}`;
-  const tracks = useSettling(`${list.map((f) => f.user_id).join(',')}|${label}`);
+  // No "· 2m" here: updated_at is the last presence refresh, not when they arrived (spec 24), and a
+  // label that changed every minute re-rendered the bitmap every minute.
+  const label = `${first.display_name.split(/\s+/)[0]}${list.length > 1 ? ` +${list.length - 1}` : ''}`;
+  const sk = `${list.map((f) => `${f.user_id}:${f.avatar_url ?? ''}`).join(',')}|${label}`;
+  const tracks = useSettling(sk);
   return (
     <Marker
+      key={remountKey(sk)}
       coordinate={{ latitude: first.lat, longitude: first.lng }}
       anchor={{ x: 0.5, y: -0.15 }}
       onPress={onPress}
