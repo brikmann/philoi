@@ -146,6 +146,8 @@ export default function LocationSharingScreen() {
               {new Date(state.expires_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
             </Text>
           ) : null}
+          {/* With sharing Off a highlighted "Until I turn it off" read as if something were on. */}
+          {state.mode !== 'off' ? (
           <View style={styles.pills}>
             {SHARING_MINUTES.map((m) => {
               const on = state.minutes === m;
@@ -162,6 +164,7 @@ export default function LocationSharingScreen() {
               );
             })}
           </View>
+          ) : null}
 
           {state.mode === 'chosen' ? (
             <>

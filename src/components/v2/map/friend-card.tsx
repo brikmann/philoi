@@ -129,7 +129,8 @@ export function FriendQuickCard({
   // ── which primary action ──
   const lockCat = f.lockin?.category as LockInCategory | null | undefined;
   const canJoin = !!(f.lockin && f.place && lockCat && LOCKIN_CATEGORIES.includes(lockCat));
-  const primary: 'join' | 'ping' | 'where' = canJoin ? 'join' : f.place ? 'ping' : 'where';
+  // A friend already sharing live with you is on your map; asking "Where u at?" is redundant.
+  const primary: 'join' | 'ping' | 'where' = canJoin ? 'join' : f.place || live ? 'ping' : 'where';
 
   async function onPrimary() {
     setAct('busy');
@@ -139,7 +140,10 @@ export function FriendQuickCard({
         const a = f.lockin?.activity;
         const activity: FitnessActivity | undefined = a === 'cardio' || a === 'strength' ? a : undefined;
         onClose();
-        startLockIn(router, { category: lockCat, activity }, f.place.id);
+        // No place: Join must not check you in where your friend is. Presence follows your GPS; the
+        // "coming" notice above already tells them. Passing f.place.id moved Ava's presence to MC for
+        // six minutes while her own screens said Davis Centre (spec 24, map pass).
+        startLockIn(router, { category: lockCat, activity }, null);
         return;
       }
       if (primary === 'ping') {
@@ -186,8 +190,12 @@ export function FriendQuickCard({
 
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close">
-        <Pressable style={styles.card} onPress={() => {}}>
+      {/* The backdrop is a sibling behind the card, not its parent: wrapped in a Pressable labelled
+          "Close", the whole card read as one VoiceOver element and Ping / Directions / Message were
+          unreachable (spec 24, map pass). */}
+      <View style={styles.scrim}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+        <View style={styles.card}>
           <View style={styles.head}>
             <Pressable
               onPress={() => go('/friend-profile')}
@@ -289,8 +297,8 @@ export function FriendQuickCard({
               ))}
             </>
           ) : null}
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
 
       <ConfirmDialog
         visible={muteAsk}

@@ -63,8 +63,10 @@ export function directionsUrl(opts: { os: string; lat: number; lng: number; labe
 /** Path factor over the straight line, and walking pace (spec 23 §2). */
 const WALK_PATH_FACTOR = 1.3;
 const WALK_M_PER_MIN = 80;
-/** A fix older or wider than this is too stale to estimate from. */
-export const WALK_MAX_FIX_AGE_MS = 2 * 60_000;
+/** A fix older or wider than this is too stale to estimate from. 10 min, not spec 23's 2: iOS sends
+ *  no new fix while you stand still (distance filter), so at 2 min the estimate vanished on a phone
+ *  that hadn't moved (spec 24, map pass). Walking keeps fixes fresh, so an old fix means "still here". */
+export const WALK_MAX_FIX_AGE_MS = 10 * 60_000;
 export const WALK_MAX_FIX_ACCURACY_M = 100;
 
 /** Great-circle metres (haversine). */
@@ -78,7 +80,7 @@ export function haversineM(aLat: number, aLng: number, bLat: number, bLng: numbe
 }
 
 /**
- * "About a 4 min walk · 320 m", or null when my fix is missing, older than 2 min, or worse than
+ * "About a 4 min walk · 320 m", or null when my fix is missing, older than 10 min, or worse than
  * 100 m. Walk = straight line × 1.3 at 80 m/min, whole minutes (at least 1); metres to the nearest
  * 10, km with one decimal past 1 km.
  */

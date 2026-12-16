@@ -217,7 +217,15 @@ export function MapScreenV2() {
   // One merged list (venue check-ins + live shares), for the card and the "Friends out now" strip.
   const mapFriends = useMemo(() => buildMapFriends(shownVenueFriends, shownLive), [shownVenueFriends, shownLive]);
   const friendsOut = useMemo(() => sortFriendsOut(mapFriends), [mapFriends]);
-  const byId = useMemo(() => new Map(mapFriends.map((f) => [f.userId, f])), [mapFriends]);
+  // The card resolves against every visible friend, not the filtered layer: a place sheet still
+  // lists who's there under the Campus filter, and tapping one closed the sheet and opened nothing
+  // (then popped the card up unasked when you switched back to All). Spec 24, map pass.
+  const canSeeFriends = verified && !ghost;
+  const allMapFriends = useMemo(
+    () => (canSeeFriends ? buildMapFriends(friends, liveFriends) : []),
+    [canSeeFriends, friends, liveFriends],
+  );
+  const byId = useMemo(() => new Map(allMapFriends.map((f) => [f.userId, f])), [allMapFriends]);
   const cardFriend = card ? (byId.get(card.friendId) ?? null) : null;
   const cardNearby = card ? card.nearbyIds.map((id) => byId.get(id)).filter((f): f is MapFriend => f != null) : [];
   const openCard = (ids: string[]) => {
@@ -429,7 +437,7 @@ export function MapScreenV2() {
       <View style={[styles.bannerStack, { bottom: bannerBottom }]} pointerEvents="box-none">
         {sharing ? (
           <View style={styles.banner}>
-            <View style={styles.liveDot} />
+            <View style={[styles.liveDot, ghost && styles.liveDotPaused]} />
             <Text style={styles.bannerText} numberOfLines={2}>
               {ghost ? 'Live location paused while hidden' : `Sharing live location ${untilLabel(engine.sharing.expires_at)}`}
             </Text>
@@ -660,6 +668,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   liveDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#35d07f' },
+  liveDotPaused: { backgroundColor: 'rgba(255,255,255,0.35)' },
   bannerText: { color: MAP_CHROME.ink, fontSize: 12.5, fontWeight: '700', flex: 1, lineHeight: 17 },
   bannerTitle: { color: MAP_CHROME.ink, fontSize: 13, fontWeight: '800' },
   bannerSub: { color: MAP_CHROME.dim, fontSize: 11.5, marginTop: 1, lineHeight: 15 },

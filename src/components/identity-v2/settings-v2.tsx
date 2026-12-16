@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -26,6 +25,7 @@ import { isSpotifySupported } from '@/lib/spotify';
 import { restorePurchases } from '@/lib/billing';
 import { resetCoachMarks } from '@/lib/coach-marks';
 import { getErrorMessage } from '@/lib/errors';
+import { setGhostMode, useLocationEngine } from '@/lib/location/engine';
 import { resetTutorial } from '@/lib/tutorial';
 import type { PhotoVisibility, RankVisibility } from '@/types/database';
 
@@ -43,48 +43,6 @@ import { V2, V2_RADIUS } from './tokens';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
-// ── map presence prefs (no backend yet) ────────────────────────────────────────────────────────
-// TODO(presence 0308): the map presence backend (show-on-map, ghost mode, location audience) is
-// being built in another session. Until its RPC lands these persist on-device only, under the keys
-// below, and nothing server-side reads them. When 0308 ships, swap readMapPrefs/writeMapPrefs for
-// the RPC and migrate the stored values once.
-type LocationAudience = 'mutuals' | 'close' | 'nobody';
-type MapPrefs = { showOnMap: boolean; ghostMode: boolean; locationAudience: LocationAudience };
-
-const MAP_PREF_KEYS = {
-  showOnMap: 'philoi.v2.presence.show_on_map',
-  ghostMode: 'philoi.v2.presence.ghost_mode',
-  locationAudience: 'philoi.v2.presence.location_audience',
-} as const;
-
-// Opt-in by default (§7: presence is opt-in): off the map until you turn it on.
-const MAP_PREF_DEFAULTS: MapPrefs = { showOnMap: false, ghostMode: false, locationAudience: 'mutuals' };
-
-async function readMapPrefs(): Promise<MapPrefs> {
-  try {
-    const [map, ghost, audience] = await Promise.all([
-      AsyncStorage.getItem(MAP_PREF_KEYS.showOnMap),
-      AsyncStorage.getItem(MAP_PREF_KEYS.ghostMode),
-      AsyncStorage.getItem(MAP_PREF_KEYS.locationAudience),
-    ]);
-    return {
-      showOnMap: map == null ? MAP_PREF_DEFAULTS.showOnMap : map === '1',
-      ghostMode: ghost == null ? MAP_PREF_DEFAULTS.ghostMode : ghost === '1',
-      locationAudience:
-        audience === 'mutuals' || audience === 'close' || audience === 'nobody'
-          ? audience
-          : MAP_PREF_DEFAULTS.locationAudience,
-    };
-  } catch {
-    return MAP_PREF_DEFAULTS;
-  }
-}
-
-function writeMapPref<K extends keyof MapPrefs>(key: K, value: MapPrefs[K]) {
-  const raw = typeof value === 'boolean' ? (value ? '1' : '0') : String(value);
-  AsyncStorage.setItem(MAP_PREF_KEYS[key], raw).catch(() => {});
-}
-
 // ── photo consent → the existing photo_visibility column ──────────────────────────────────────
 // §7's off / friends / public maps onto the three values the production "Who can see my photos"
 // sheet already writes, so the two screens never disagree.
@@ -94,11 +52,6 @@ const PHOTO_OPTIONS: { value: PhotoVisibility; label: string }[] = [
   { value: 'everyone', label: 'Public' },
 ];
 
-const LOCATION_OPTIONS: { value: LocationAudience; label: string }[] = [
-  { value: 'mutuals', label: 'Friends' },
-  { value: 'close', label: 'Close friends' },
-  { value: 'nobody', label: 'Nobody' },
-];
 
 // profiles.rank_visibility (0217) still governs who sees you on the Board (board-v2 reads the same
 // dial), so the control stays — only the retired word "rank" goes (economy v2: ranks are retired).
@@ -257,16 +210,6 @@ export function SettingsV2() {
     show_now_playing: profile?.show_now_playing ?? false,
   });
 
-  // Local-only map presence — TODO(presence 0308).
-  const [mapPrefs, setMapPrefs] = useState<MapPrefs>(MAP_PREF_DEFAULTS);
-  useEffect(() => {
-    let live = true;
-    readMapPrefs().then((p) => live && setMapPrefs(p));
-    return () => {
-      live = false;
-    };
-  }, []);
-
   // PLUS §3f (F3) · Who can see my patterns. Off by default; sharing is free, seeing needs Plus.
   const [patternsShare, setPatternsShareState] = useState<PatternsShare>('off');
   useEffect(() => {
@@ -281,14 +224,20 @@ export function SettingsV2() {
     };
   }, [session?.user.id]);
 
+  const engine = useLocationEngine();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteText, setDeleteText] = useState('');
   const [deleting, setDeleting] = useState(false);
 
-  function setMapPref<K extends keyof MapPrefs>(key: K, value: MapPrefs[K]) {
-    setMapPrefs((p) => ({ ...p, [key]: value }));
-    writeMapPref(key, value);
+  // Ghost mode is the same switch as the Map's (one server-backed state, presence.visibility).
+  // Spec 24: the old Settings toggles here only wrote AsyncStorage, so "Ghost mode" left you visible.
+  async function toggleGhost(on: boolean) {
+    try {
+      await setGhostMode(on);
+    } catch (e) {
+      Alert.alert('Could not update', getErrorMessage(e, 'Try again in a moment.'));
+    }
   }
 
   function handlePhoto(next: PhotoVisibility) {
@@ -381,7 +330,6 @@ export function SettingsV2() {
 
   const deleteArmed = deleteText.trim().toUpperCase() === DELETE_CONFIRM_WORD;
   const displayName = profile?.display_name ?? 'Your profile';
-  const ghost = mapPrefs.ghostMode;
   const campusValue = profile?.university_email_verified
     ? 'Verified'
     : profile?.university
@@ -410,30 +358,18 @@ export function SettingsV2() {
             </View>
 
             <ToggleRow
-              icon="location"
-              label="Show me on the map"
-              sub="Venue-level only (“at the Library”), never exact GPS. Mutual friends only."
-              value={mapPrefs.showOnMap}
-              onChange={(v) => setMapPref('showOnMap', v)}
-              disabled={ghost}
-            />
-            <Divider />
-            <ToggleRow
               icon="eye-off"
               label="Ghost mode"
-              sub="Vanish from the map right now. Your dot goes stale and expires — never a permanent pin."
-              value={ghost}
-              onChange={(v) => setMapPref('ghostMode', v)}
+              sub="Off the map for your friends right now, and you stop seeing them. Same switch as on the Map."
+              value={engine.ghost}
+              onChange={(v) => void toggleGhost(v)}
             />
             <Divider />
-            <Segmented
-              icon="people"
-              label="Who can see my location"
-              sub="Mutual follows only — no one-way tracking."
-              options={LOCATION_OPTIONS}
-              value={mapPrefs.locationAudience}
-              onChange={(v) => setMapPref('locationAudience', v)}
-              disabled={ghost || !mapPrefs.showOnMap}
+            <NavRow
+              icon="navigate"
+              label="Who sees my live location"
+              sub="Off, everyone, or only friends you pick, for a set time"
+              onPress={() => router.push('/settings/location-sharing' as Href)}
             />
             <Divider />
             <Segmented
@@ -572,8 +508,6 @@ export function SettingsV2() {
             <NavRow icon="resize" label="Height & weight" onPress={() => router.push('/body-metrics')} />
             <Divider />
             <NavRow icon="school" label="Campus" value={campusValue} onPress={() => router.push('/campus')} />
-            <Divider />
-            <NavRow icon="navigate" label="Location sharing" sub="Live location with friends you choose" onPress={() => router.push('/settings/location-sharing' as Href)} />
             <Divider />
             <NavRow icon="ban" label="Blocked users" onPress={() => router.push('/blocked-users')} />
           </Group>
