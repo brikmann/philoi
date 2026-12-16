@@ -134,7 +134,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       // that the second tap is a COURSE. A tour whose whole promise is "here is what the app looks
       // like" cannot be the one screenshot that lies.
       cindy: [
-        'This is your flame — it *is* you. See the orange Lock in button? Tap it.',
+        'This is your flame — it is you. See the orange Lock in button? Tap it.',
         "Two taps, that's it. First: what are you doing? Studying is for a course, Assignments is projects and coursework. Tap Studying.",
         'Then which one — your course, or Custom for anything else. (Fitness goes Cardio or Strength.)',
         "And you're locked in. Embers and XP are already stacking, and your streak is alive. 🔥",
@@ -634,7 +634,9 @@ export function tutorialCards(displayName: string | null, handle: string | null)
   return ECONOMY_V2_ENABLED ? cards.filter((c) => !RETIRED_CARDS.has(c.key)) : cards;
 }
 
-const RETIRED_CARDS = new Set(['ranks', 'shop', 'crates', 'inventory', 'forge', 'emberfall', 'pass']);
+// 'cosmetics' too: its name-plate mock shows a rank line ("Diamond III"), a "Kindling" title and a
+// LEGENDARY rarity tag — tiers read as ranks, which the app no longer shows (spec 24, round 4).
+const RETIRED_CARDS = new Set(['ranks', 'shop', 'crates', 'inventory', 'forge', 'emberfall', 'pass', 'cosmetics']);
 
 /** Mock 226's board: three names, the middle one — yours — on fire. */
 function FlamePassPreview({ you }: { you: string }) {

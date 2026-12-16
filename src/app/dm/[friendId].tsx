@@ -117,21 +117,32 @@ export default function DmThreadScreen() {
   // and images below it had laid out (2026-12-16 sim run). Every growth re-pins until settled.
   const atBottomRef = useRef(true);
   const settledRef = useRef(false);
+  // Until settled, ALWAYS pin (round-4 retest: the list's first scroll event fires at offset 0
+  // before the first jump lands, which read as "reader scrolled up" and parked the thread at the
+  // top on both platforms). After settling, follow only while the reader is at the bottom.
   const scrollToEnd = useCallback(() => {
-    if (!atBottomRef.current) return;
+    if (settledRef.current && !atBottomRef.current) return;
     listRef.current?.scrollToEnd({ animated: settledRef.current });
   }, []);
   const onListScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!settledRef.current) return;
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
     atBottomRef.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 120;
   }, []);
   const hasMessages = thread.messages.length > 0;
   useEffect(() => {
     if (!hasMessages) return;
+    // A few instant re-pins while rows (and their reserved image boxes) lay out, then settle.
+    const pins = [50, 300, 800].map((ms) => setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), ms));
     const t = setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: false });
+      atBottomRef.current = true;
       settledRef.current = true;
     }, 1500);
-    return () => clearTimeout(t);
+    return () => {
+      pins.forEach(clearTimeout);
+      clearTimeout(t);
+    };
   }, [hasMessages]);
   const [friend, setFriend] = useState<Profile | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);

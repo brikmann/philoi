@@ -66,7 +66,7 @@ export function PushOffBanner({ style }: { style?: ViewStyle }) {
       <NavGlyph name="bell" size={18} color={Colors.navEmber2} />
       <View style={styles.copy}>
         <Text style={styles.title}>Push is off on this phone</Text>
-        <Text style={styles.body}>Goals, crates and friend requests show up here, but won’t buzz you.</Text>
+        <Text style={styles.body}>Messages, pings and friend requests show up here, but won’t buzz you.</Text>
       </View>
       <Pressable style={styles.button} onPress={turnOn} accessibilityRole="button" hitSlop={6}>
         <Text style={styles.buttonText}>Turn on</Text>
