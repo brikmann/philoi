@@ -7,7 +7,6 @@ import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { openDmThread, sendDm } from '@/lib/api/dm';
-import { nudgeToLockIn } from '@/lib/api/friends';
 import { notifyFriendComing } from '@/lib/api/presence';
 import { useAuth } from '@/lib/auth/auth-context';
 import { walkEstimate } from '@/lib/campus-geo';
@@ -26,11 +25,11 @@ import { companionsLine, destination, firstName, lockinLine, type MapFriend } fr
 //   header    avatar (green ring while they live-share with you) · name · "● Live · near X" or
 //             "At X · checked in 12m ago". Tap the name/avatar → profile; long-press → mute alerts.
 //   activity  "Locked in · 1h 12m · KP322", else "With Sam and 2 others".
-//   buttons   [Join | Ping] · Directions · Message
+//   ping      a one-line "Ping Sam…" text box that sends a plain DM. Noah, 2026-12-16: a ping is
+//             just a quick text: no "Where u at?" ask, and no canned lock-in nudge on this card
+//             (the friends list keeps that one).
+//   buttons   [Join] · Directions · Message
 //             Join: they're locked in at a spot → start my lock-in there + tell them I'm coming.
-//             Ping: nudge_to_lock_in.
-//   quick ping  not checked in anywhere and not live → a one-line text box that sends a plain DM.
-//             Noah, 2026-12-16: no "Where u at?" button; a ping is just a quick text.
 //   walk      "About a 4 min walk · 320 m" from my own fresh fix (campus-geo.walkEstimate).
 //
 // Directions go to their LIVE point only while they share it with me; otherwise to the venue centroid.
@@ -40,7 +39,7 @@ const LIVE = '#35d07f';
 const LOCKIN_CATEGORIES: readonly LockInCategory[] = ['study', 'deep_work', 'fitness'];
 
 type Extra = { streak: number | null; patron: string | null; program: string | null };
-type ActionState = 'idle' | 'busy' | 'sent' | 'limited' | 'error';
+type ActionState = 'idle' | 'busy' | 'sent' | 'error';
 
 function minutesAgo(iso: string): string {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -134,32 +133,20 @@ export function FriendQuickCard({
   const tint = live ? LIVE : ((f.place && V2_CATEGORY[f.place.category as keyof typeof V2_CATEGORY]) ?? V2.legend);
   const others = nearby.filter((n) => n.userId !== f.userId);
 
-  // ── which primary action ──
+  // ── Join: only while they are locked in at a spot ──
   const lockCat = f.lockin?.category as LockInCategory | null | undefined;
   const canJoin = !!(f.lockin && f.place && lockCat && LOCKIN_CATEGORIES.includes(lockCat));
-  // Nowhere to join or nudge about → no primary button; the quick-ping text box stands in for it.
-  const primary: 'join' | 'ping' | null = canJoin ? 'join' : f.place || live ? 'ping' : null;
 
-  async function onPrimary() {
-    setAct('busy');
-    try {
-      if (primary === 'join' && f.place && lockCat) {
-        notifyFriendComing(f.userId, f.place.id).catch(() => {});
-        const a = f.lockin?.activity;
-        const activity: FitnessActivity | undefined = a === 'cardio' || a === 'strength' ? a : undefined;
-        onClose();
-        // No place: Join must not check you in where your friend is. Presence follows your GPS; the
-        // "coming" notice above already tells them. Passing f.place.id moved Ava's presence to MC for
-        // six minutes while her own screens said Davis Centre (spec 24, map pass).
-        startLockIn(router, { category: lockCat, activity }, null);
-        return;
-      }
-      if (primary === 'ping') {
-        const r = await nudgeToLockIn(f.userId);
-        setAct(r === 'rate_limited' ? 'limited' : 'sent');
-      }
-    } catch {
-      setAct('error');
+  function onJoin() {
+    if (f.place && lockCat) {
+      notifyFriendComing(f.userId, f.place.id).catch(() => {});
+      const a = f.lockin?.activity;
+      const activity: FitnessActivity | undefined = a === 'cardio' || a === 'strength' ? a : undefined;
+      onClose();
+      // No place: Join must not check you in where your friend is. Presence follows your GPS; the
+      // "coming" notice above already tells them. Passing f.place.id moved Ava's presence to MC for
+      // six minutes while her own screens said Davis Centre (spec 24, map pass).
+      startLockIn(router, { category: lockCat, activity }, null);
     }
   }
 
@@ -178,10 +165,6 @@ export function FriendQuickCard({
     }
   }
 
-  const idleLabel = primary === 'join' ? 'Join' : 'Ping';
-  const primaryLabel =
-    act === 'sent' ? 'Pinged' : act === 'limited' ? 'Pinged recently' : act === 'error' ? 'Retry' : idleLabel;
-  const primaryIcon = act === 'sent' ? 'check' : 'bolt';
   const pingNote =
     act === 'sent' ? `Sent to ${firstName(f.name)}` : act === 'error' ? "Couldn't send that. Try again." : null;
 
@@ -269,47 +252,39 @@ export function FriendQuickCard({
             </View>
           ) : null}
 
-          {primary === null ? (
-            <>
-              <View style={styles.pingRow}>
-                <TextInput
-                  value={draft}
-                  onChangeText={(t) => {
-                    setDraft(t);
-                    if (act === 'sent' || act === 'error') setAct('idle');
-                  }}
-                  placeholder={`Ping ${firstName(f.name)}…`}
-                  placeholderTextColor={V2.dim}
-                  style={styles.pingInput}
-                  maxLength={500}
-                  returnKeyType="send"
-                  submitBehavior="submit"
-                  onSubmitEditing={() => void sendQuickPing()}
-                  accessibilityLabel={`Quick message to ${f.name}`}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Send"
-                  disabled={!draft.trim() || act === 'busy'}
-                  onPress={() => void sendQuickPing()}
-                  style={[styles.pingSend, !draft.trim() && styles.pingSendOff]}>
-                  <Icon name="send" size={16} color={V2.ctaInk} />
-                </Pressable>
-              </View>
-              {pingNote ? <Text style={[styles.pingNote, act === 'error' && styles.pingNoteErr]}>{pingNote}</Text> : null}
-            </>
-          ) : null}
+          <View style={styles.pingRow}>
+            <TextInput
+              value={draft}
+              onChangeText={(t) => {
+                setDraft(t);
+                if (act === 'sent' || act === 'error') setAct('idle');
+              }}
+              placeholder={`Ping ${firstName(f.name)}…`}
+              placeholderTextColor={V2.dim}
+              style={styles.pingInput}
+              maxLength={500}
+              returnKeyType="send"
+              submitBehavior="submit"
+              onSubmitEditing={() => void sendQuickPing()}
+              accessibilityLabel={`Quick message to ${f.name}`}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send"
+              disabled={!draft.trim() || act === 'busy'}
+              onPress={() => void sendQuickPing()}
+              style={[styles.pingSend, !draft.trim() && styles.pingSendOff]}>
+              <Icon name="send" size={16} color={V2.ctaInk} />
+            </Pressable>
+          </View>
+          {pingNote ? <Text style={[styles.pingNote, act === 'error' && styles.pingNoteErr]}>{pingNote}</Text> : null}
 
           <View style={styles.actions}>
-            {primary !== null ? (
-              <Pressable
-                accessibilityRole="button"
-                disabled={act === 'busy' || act === 'sent'}
-                onPress={onPrimary}
-                style={[styles.action, styles.actionPrimary]}>
-                <Icon name={primaryIcon} size={16} color={V2.ctaInk} />
+            {canJoin ? (
+              <Pressable accessibilityRole="button" onPress={onJoin} style={[styles.action, styles.actionPrimary]}>
+                <Icon name="bolt" size={16} color={V2.ctaInk} />
                 <Text style={styles.actionPrimaryText} numberOfLines={1}>
-                  {primaryLabel}
+                  Join
                 </Text>
               </Pressable>
             ) : null}
