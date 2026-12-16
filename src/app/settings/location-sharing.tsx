@@ -136,7 +136,7 @@ export default function LocationSharingScreen() {
             />
           ))}
 
-          <DetailSection>Time limit</DetailSection>
+          {state.mode !== 'off' || (state.sharing_now && state.expires_at) ? <DetailSection>Time limit</DetailSection> : null}
           {/* A one-off share (Where u at? → Share for 1 hr) has its own end time, separate from the
               default below. Without this line the screen read "Until I turn it off" while a share
               that ends in an hour was running (2026-12-16 sim run). */}
