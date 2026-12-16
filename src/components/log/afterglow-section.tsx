@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '@/components/ui/linear-gradient';
 
 import { AFTERGLOW, useAfterglowStatus } from '@/components/log/afterglow-toggle';
 import { feedCardImage } from '@/components/home/home-feed';

@@ -1,4 +1,4 @@
-import { LinearGradient as ExpoLinearGradient } from 'expo-linear-gradient';
+import { LinearGradient as ExpoLinearGradient } from '@/components/ui/linear-gradient';
 import { useRouter } from 'expo-router';
 import { useEffect, useId, useRef, useState } from 'react';
 import {

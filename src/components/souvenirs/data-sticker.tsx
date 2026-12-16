@@ -1,4 +1,4 @@
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '@/components/ui/linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AFTERGLOW } from '@/components/log/afterglow-toggle';

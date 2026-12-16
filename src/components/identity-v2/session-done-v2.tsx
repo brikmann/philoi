@@ -14,7 +14,7 @@
 // per screen, awaited, and the caption saved on BOTH exits.
 
 import { router } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '@/components/ui/linear-gradient';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -323,8 +323,17 @@ export function SessionDoneV2({
             sim run), React Native dropped the whole surface, and Done left a blank plum screen
             until a relaunch (3/3 on Android, never on iOS). Real views from the first frame
             mean nothing ever moves. */}
-        <Pressable onPress={() => void addToLog()} disabled={posting} collapsable={false} accessibilityRole="button" accessibilityLabel="Add to your Log">
-          <LinearGradient colors={V2_EMBER_GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.cta, posting && styles.dim]}>
+        {/* The busy dim lives on the (already real) Pressable, never on the gradient: opacity makes a
+            flattened view un-flattenable, so `posting && styles.dim` on the gradient re-parented
+            its children mid-commit and hit the same Android crash (re-test, same night). */}
+        <Pressable
+          onPress={() => void addToLog()}
+          disabled={posting}
+          collapsable={false}
+          style={posting ? styles.dim : undefined}
+          accessibilityRole="button"
+          accessibilityLabel="Add to your Log">
+          <LinearGradient collapsable={false} colors={V2_EMBER_GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.cta}>
             {posting ? <ActivityIndicator color={V2.onEmber} /> : <Text style={styles.ctaText}>Add to your Log</Text>}
           </LinearGradient>
         </Pressable>

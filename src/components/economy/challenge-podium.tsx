@@ -1,6 +1,6 @@
 import { type Ref } from 'react';
 import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '@/components/ui/linear-gradient';
 
 import { RoundAvatar } from '@/components/economy/king-statue';
 import { Crown } from '@/components/ui/crown';
