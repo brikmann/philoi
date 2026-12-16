@@ -165,7 +165,7 @@ export function ChatListV2() {
       {/* One DM entry point on this tab: New message. The global Messages plane would open a
           second list of the same DMs, so it is off here (device audit B). */}
       <AppTopBar
-        title="Chat"
+        title="Messages"
         showMessages={false}
         right={
           <Pressable

@@ -240,7 +240,7 @@ export default function TutorialScreen() {
               <View style={styles.sheet}>
                 <Text style={styles.sheetTitle}>Skip the tour?</Text>
                 <Text style={styles.sheetBody}>
-                  It&apos;s about two minutes and it covers the whole app — challenges, campfires, crates and
+                  It&apos;s about two minutes and it covers the whole app — lock-ins, campfires, your friends and
                   the settings worth turning on. You can always replay it from Settings.
                 </Text>
                 <PrimaryButton label="Keep going" onPress={() => setConfirmSkip(false)} />

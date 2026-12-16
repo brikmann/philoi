@@ -8,6 +8,7 @@ import { Screen } from '@/components/ui/screen';
 import { SpaceHeader, SpaceSection, SPACE_GUTTER } from '@/components/ui/space-kit';
 import { Toggle } from '@/components/ui/toggle';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth/auth-context';
 import {
@@ -107,7 +108,10 @@ export default function NotificationsSettingsScreen() {
             is what makes muting safe: you stop being interrupted without losing the record. */}
         <SpaceSection>Categories</SpaceSection>
         <View style={styles.group}>
-          {NOTIFICATION_CATEGORIES.map((cat) => {
+          {/* Season & rewards is dormant with the economy retired (0329 parked the season crons;
+              crates, badges and the pass no longer fire), so the row only advertised things that
+              can't arrive. Its stored pref is untouched. */}
+          {NOTIFICATION_CATEGORIES.filter((cat) => !(ECONOMY_V2_ENABLED && cat.key === 'cat_season_rank')).map((cat) => {
             const prefsRecord = prefs as unknown as Record<string, unknown>;
             const on = isCategoryEnabled(prefsRecord, cat.key);
             const open = expanded === cat.key;
@@ -209,7 +213,7 @@ export default function NotificationsSettingsScreen() {
             </Tile>
             <View style={styles.rowText}>
               <Text style={styles.rowLabel}>Remind me to lock in</Text>
-              <Text style={styles.rowDescription}>One nudge a day if you haven&apos;t fed the fire</Text>
+              <Text style={styles.rowDescription}>One nudge a day if you haven&apos;t locked in yet</Text>
             </View>
             <Toggle
               value={!masterOff && prefs.reminder_enabled}

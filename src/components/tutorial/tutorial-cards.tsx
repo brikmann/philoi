@@ -628,11 +628,13 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       steps: [<FlamePassPreview key="fp" you={you} />],
     },
   ];
-  // Ranks are retired under economy v2 (lifetime XP only): the rank-ladder card is not taught.
-  return ECONOMY_V2_ENABLED ? cards.filter((c) => !RANK_ONLY_CARDS.has(c.key)) : cards;
+  // Ranks are retired under economy v2 (lifetime XP only), and with it the whole economy (0329:
+  // no Shop, crates, inventory, Forge, season or Flame Pass). A replayed tour taught all of them
+  // as live features (2026-12-16 sim run), so they are not taught.
+  return ECONOMY_V2_ENABLED ? cards.filter((c) => !RETIRED_CARDS.has(c.key)) : cards;
 }
 
-const RANK_ONLY_CARDS = new Set(['ranks']);
+const RETIRED_CARDS = new Set(['ranks', 'shop', 'crates', 'inventory', 'forge', 'emberfall', 'pass']);
 
 /** Mock 226's board: three names, the middle one — yours — on fire. */
 function FlamePassPreview({ you }: { you: string }) {

@@ -53,7 +53,11 @@ function StatStrip({ totals }: { totals: Totals }) {
         <Text style={styles.statLabel}>LIFETIME</Text>
       </View>
       <View style={styles.stat}>
-        <Text style={[styles.statValue, styles.statStreak]}>🔥 {totals.streak}</Text>
+        {/* The app's flame glyph, not the 🔥 emoji: emoji are never UI icons here. */}
+        <View style={styles.streakRow}>
+          <NavGlyph name="flame" size={16} color={Colors.navEmber} />
+          <Text style={[styles.statValue, styles.statStreak]}>{totals.streak}</Text>
+        </View>
         <Text style={styles.statLabel}>STREAK</Text>
       </View>
       <View style={styles.stat}>
@@ -224,6 +228,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.spaceLine,
   },
+  streakRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   statValue: {
     fontFamily: Fonts.black,
     fontSize: 19,
