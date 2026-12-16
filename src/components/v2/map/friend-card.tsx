@@ -1,13 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
+import { openDmThread, sendDm } from '@/lib/api/dm';
 import { nudgeToLockIn } from '@/lib/api/friends';
-import { notifyFriendComing, pingWhereAt } from '@/lib/api/presence';
+import { notifyFriendComing } from '@/lib/api/presence';
 import { useAuth } from '@/lib/auth/auth-context';
 import { walkEstimate } from '@/lib/campus-geo';
 import { openDirections } from '@/lib/directions';
@@ -25,9 +26,11 @@ import { companionsLine, destination, firstName, lockinLine, type MapFriend } fr
 //   header    avatar (green ring while they live-share with you) · name · "● Live · near X" or
 //             "At X · checked in 12m ago". Tap the name/avatar → profile; long-press → mute alerts.
 //   activity  "Locked in · 1h 12m · KP322", else "With Sam and 2 others".
-//   buttons   [Join | Ping | Where u at?] · Directions · Message
+//   buttons   [Join | Ping] · Directions · Message
 //             Join: they're locked in at a spot → start my lock-in there + tell them I'm coming.
-//             Ping: nudge_to_lock_in. Where u at?: not checked in anywhere → ping_where_at.
+//             Ping: nudge_to_lock_in.
+//   quick ping  not checked in anywhere and not live → a one-line text box that sends a plain DM.
+//             Noah, 2026-12-16: no "Where u at?" button; a ping is just a quick text.
 //   walk      "About a 4 min walk · 320 m" from my own fresh fix (campus-geo.walkEstimate).
 //
 // Directions go to their LIVE point only while they share it with me; otherwise to the venue centroid.
@@ -101,6 +104,7 @@ export function FriendQuickCard({
   const [extraFor, setExtraFor] = useState<{ id: string; extra: Extra } | null>(null);
   const [actFor, setActFor] = useState<{ id: string; state: ActionState } | null>(null);
   const [muteAsk, setMuteAsk] = useState(false);
+  const [draftFor, setDraftFor] = useState<{ id: string; text: string } | null>(null);
   const friendId = friend?.userId ?? null;
 
   useEffect(() => {
@@ -119,6 +123,10 @@ export function FriendQuickCard({
   const setAct = (state: ActionState) => {
     if (friendId) setActFor({ id: friendId, state });
   };
+  const draft = draftFor && draftFor.id === friendId ? draftFor.text : '';
+  const setDraft = (text: string) => {
+    if (friendId) setDraftFor({ id: friendId, text });
+  };
 
   if (!friend) return null;
   const f = friend;
@@ -129,8 +137,8 @@ export function FriendQuickCard({
   // ── which primary action ──
   const lockCat = f.lockin?.category as LockInCategory | null | undefined;
   const canJoin = !!(f.lockin && f.place && lockCat && LOCKIN_CATEGORIES.includes(lockCat));
-  // A friend already sharing live with you is on your map; asking "Where u at?" is redundant.
-  const primary: 'join' | 'ping' | 'where' = canJoin ? 'join' : f.place || live ? 'ping' : 'where';
+  // Nowhere to join or nudge about → no primary button; the quick-ping text box stands in for it.
+  const primary: 'join' | 'ping' | null = canJoin ? 'join' : f.place || live ? 'ping' : null;
 
   async function onPrimary() {
     setAct('busy');
@@ -149,20 +157,33 @@ export function FriendQuickCard({
       if (primary === 'ping') {
         const r = await nudgeToLockIn(f.userId);
         setAct(r === 'rate_limited' ? 'limited' : 'sent');
-      } else {
-        const r = await pingWhereAt(f.userId);
-        setAct(r === 'rate_limited' ? 'limited' : 'sent');
       }
     } catch {
       setAct('error');
     }
   }
 
-  const sentLabel = primary === 'ping' ? 'Pinged' : 'Asked';
-  const idleLabel = primary === 'join' ? 'Join' : primary === 'ping' ? 'Ping' : 'Where u at?';
+  /** The quick ping: a plain DM, same thread as Message. Stays on the map; the box clears on send. */
+  async function sendQuickPing() {
+    const body = draft.trim();
+    if (!body || act === 'busy') return;
+    setAct('busy');
+    try {
+      const thread = await openDmThread(f.userId);
+      await sendDm(thread, body);
+      setDraft('');
+      setAct('sent');
+    } catch {
+      setAct('error');
+    }
+  }
+
+  const idleLabel = primary === 'join' ? 'Join' : 'Ping';
   const primaryLabel =
-    act === 'sent' ? sentLabel : act === 'limited' ? `${sentLabel} recently` : act === 'error' ? 'Retry' : idleLabel;
-  const primaryIcon = act === 'sent' ? 'check' : primary === 'where' ? 'pin' : 'bolt';
+    act === 'sent' ? 'Pinged' : act === 'limited' ? 'Pinged recently' : act === 'error' ? 'Retry' : idleLabel;
+  const primaryIcon = act === 'sent' ? 'check' : 'bolt';
+  const pingNote =
+    act === 'sent' ? `Sent to ${firstName(f.name)}` : act === 'error' ? "Couldn't send that. Try again." : null;
 
   const go = (path: '/dm/[friendId]' | '/friend-profile') => {
     onClose();
@@ -193,7 +214,7 @@ export function FriendQuickCard({
       {/* The backdrop is a sibling behind the card, not its parent: wrapped in a Pressable labelled
           "Close", the whole card read as one VoiceOver element and Ping / Directions / Message were
           unreachable (spec 24, map pass). */}
-      <View style={styles.scrim}>
+      <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
         <View style={styles.card}>
           <View style={styles.head}>
@@ -248,17 +269,50 @@ export function FriendQuickCard({
             </View>
           ) : null}
 
+          {primary === null ? (
+            <>
+              <View style={styles.pingRow}>
+                <TextInput
+                  value={draft}
+                  onChangeText={(t) => {
+                    setDraft(t);
+                    if (act === 'sent' || act === 'error') setAct('idle');
+                  }}
+                  placeholder={`Ping ${firstName(f.name)}…`}
+                  placeholderTextColor={V2.dim}
+                  style={styles.pingInput}
+                  maxLength={500}
+                  returnKeyType="send"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => void sendQuickPing()}
+                  accessibilityLabel={`Quick message to ${f.name}`}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Send"
+                  disabled={!draft.trim() || act === 'busy'}
+                  onPress={() => void sendQuickPing()}
+                  style={[styles.pingSend, !draft.trim() && styles.pingSendOff]}>
+                  <Icon name="send" size={16} color={V2.ctaInk} />
+                </Pressable>
+              </View>
+              {pingNote ? <Text style={[styles.pingNote, act === 'error' && styles.pingNoteErr]}>{pingNote}</Text> : null}
+            </>
+          ) : null}
+
           <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={act === 'busy' || act === 'sent'}
-              onPress={onPrimary}
-              style={[styles.action, styles.actionPrimary]}>
-              <Icon name={primaryIcon} size={16} color={V2.ctaInk} />
-              <Text style={styles.actionPrimaryText} numberOfLines={1}>
-                {primaryLabel}
-              </Text>
-            </Pressable>
+            {primary !== null ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={act === 'busy' || act === 'sent'}
+                onPress={onPrimary}
+                style={[styles.action, styles.actionPrimary]}>
+                <Icon name={primaryIcon} size={16} color={V2.ctaInk} />
+                <Text style={styles.actionPrimaryText} numberOfLines={1}>
+                  {primaryLabel}
+                </Text>
+              </Pressable>
+            ) : null}
             {dest && directionsLabel ? (
               <Pressable
                 accessibilityRole="button"
@@ -298,7 +352,7 @@ export function FriendQuickCard({
             </>
           ) : null}
         </View>
-      </View>
+      </KeyboardAvoidingView>
 
       <ConfirmDialog
         visible={muteAsk}
@@ -373,6 +427,29 @@ const styles = StyleSheet.create({
     backgroundColor: V2.card,
   },
   actionPrimary: { backgroundColor: V2.ember, borderColor: V2.ember },
+  pingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
+  pingInput: {
+    flex: 1,
+    color: V2.ink,
+    fontSize: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: V2.line,
+    backgroundColor: V2.card,
+  },
+  pingSend: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: V2.ember,
+  },
+  pingSendOff: { opacity: 0.45 },
+  pingNote: { color: V2.dim, fontSize: 12, fontWeight: '600', marginTop: 6 },
+  pingNoteErr: { color: V2.ember },
   actionText: { color: V2.ink, fontSize: 13, fontWeight: '700' },
   actionPrimaryText: { color: V2.ctaInk, fontSize: 13, fontWeight: '800', flexShrink: 1 },
   walk: { color: V2.dim, fontSize: 12, fontWeight: '600', textAlign: 'center', marginTop: 12, lineHeight: 17 },
