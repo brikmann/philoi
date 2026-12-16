@@ -217,7 +217,11 @@ export type NotificationTypeKey =
   // 0280 — a post made for a campfire / forest you're in. Fan-out to a whole room, so each gets
   // its own switch under Campfires.
   | 'type_campfire_post'
-  | 'type_forest_post';
+  | 'type_forest_post'
+  // 0334 — spec 23 §5/§6: friends who share their location with you arriving at a spot, and 3+ of
+  // them at the same night spot. Fan-out, so each has its own switch.
+  | 'type_friend_arrived'
+  | 'type_friends_out_tonight';
 
 export type NotificationTypeItem = {
   key: NotificationTypeKey;
@@ -247,6 +251,16 @@ export const CATEGORY_TYPE_KEYS: Record<NotificationCategoryKey, NotificationTyp
       key: 'type_lockin_message',
       label: 'A friend messages your lock-in',
       description: 'Only while you are both locked in',
+    },
+    {
+      key: 'type_friend_arrived',
+      label: 'Friend arrivals',
+      description: 'A friend sharing their location gets to a spot. At most 6 a day',
+    },
+    {
+      key: 'type_friends_out_tonight',
+      label: 'Friends out tonight',
+      description: '3 or more friends at the same night spot. Once a night',
     },
   ],
   cat_challenges: [],

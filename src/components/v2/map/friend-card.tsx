@@ -1,26 +1,43 @@
-import { Ionicons } from '@expo/vector-icons';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Linking, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Icon } from '@/components/ui/icon';
 import { nudgeToLockIn } from '@/lib/api/friends';
-import type { FriendOnMap } from '@/lib/api/presence';
+import { notifyFriendComing, pingWhereAt } from '@/lib/api/presence';
 import { useAuth } from '@/lib/auth/auth-context';
-import { venueDirectionsUrl } from '@/lib/campus-geo';
+import { walkEstimate } from '@/lib/campus-geo';
+import { openDirections } from '@/lib/directions';
+import { useLocationEngine } from '@/lib/location/engine';
+import { startLockIn } from '@/lib/lockin-start';
 import { supabase } from '@/lib/supabase';
+import type { FitnessActivity, LockInCategory } from '@/types/database';
 
 import { V2, V2_CATEGORY } from '../tokens';
+import { companionsLine, destination, firstName, lockinLine, type MapFriend } from './map-friends';
 
-// The friend quick card (06, FIX-E): avatar with flame badge + ring + live dot, where they are, the
-// context you share (streak, same program), Ping · Message · Profile, and a quiet Directions link to
-// their VENUE (the registry centroid friends_on_map returns, never anyone's GPS). Opened from a bubble,
-// a friends row, or a place sheet. A bubble holding several friends opens the card on the first and
-// lists the rest as "Nearby", each tappable to swap the card's subject. Ping is nudge_to_lock_in: a
-// one-shot nudge (bell row + push), never a thread.
+// THE FRIEND CARD (spec 23 §1–§2; mocks approved Dec 15). Opened from a bubble, the "Friends out now"
+// strip, a place sheet, or an arrival push.
+//
+//   header    avatar (green ring while they live-share with you) · name · "● Live · near X" or
+//             "At X · checked in 12m ago". Tap the name/avatar → profile; long-press → mute alerts.
+//   activity  "Locked in · 1h 12m · KP322", else "With Sam and 2 others".
+//   buttons   [Join | Ping | Where u at?] · Directions · Message
+//             Join: they're locked in at a spot → start my lock-in there + tell them I'm coming.
+//             Ping: nudge_to_lock_in. Where u at?: not checked in anywhere → ping_where_at.
+//   walk      "About a 4 min walk · 320 m" from my own fresh fix (campus-geo.walkEstimate).
+//
+// Directions go to their LIVE point only while they share it with me; otherwise to the venue centroid.
+// No rank UI here (Noah's rule): facts are streak, program, patron — all about them, none comparative.
+
+const LIVE = '#35d07f';
+const LOCKIN_CATEGORIES: readonly LockInCategory[] = ['study', 'deep_work', 'fitness'];
 
 type Extra = { streak: number | null; patron: string | null; program: string | null };
+type ActionState = 'idle' | 'busy' | 'sent' | 'limited' | 'error';
 
 function minutesAgo(iso: string): string {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -30,27 +47,27 @@ function minutesAgo(iso: string): string {
 // patrons / programs are not in the generated Database types; read them through an untyped handle.
 const db = supabase as unknown as SupabaseClient;
 
-async function fetchExtra(f: FriendOnMap): Promise<Extra> {
+async function fetchExtra(f: MapFriend): Promise<Extra> {
   const [streak, patron, program] = await Promise.all([
     supabase
       .from('profiles')
       .select('current_streak')
-      .eq('id', f.user_id)
+      .eq('id', f.userId)
       .maybeSingle()
       .then((r) => (r.data?.current_streak as number | undefined) ?? null, () => null),
-    f.patron_key
+    f.patronKey
       ? db
           .from('patrons')
           .select('name')
-          .eq('key', f.patron_key)
+          .eq('key', f.patronKey)
           .maybeSingle()
           .then((r) => (r.data?.name as string | undefined) ?? null, () => null)
       : Promise.resolve(null),
-    f.program_id
+    f.programId
       ? db
           .from('programs')
           .select('name')
-          .eq('id', f.program_id)
+          .eq('id', f.programId)
           .maybeSingle()
           .then((r) => (r.data?.name as string | undefined) ?? null, () => null)
       : Promise.resolve(null),
@@ -61,27 +78,36 @@ async function fetchExtra(f: FriendOnMap): Promise<Extra> {
 export function FriendQuickCard({
   friend,
   nearby,
+  nearPlaceName,
+  muted,
+  onToggleMute,
   onClose,
   onSelect,
 }: {
-  friend: FriendOnMap | null;
-  nearby: FriendOnMap[];
+  friend: MapFriend | null;
+  nearby: MapFriend[];
+  /** For a live friend who isn't checked in: the venue nearest their point. */
+  nearPlaceName: string | null;
+  muted: boolean;
+  onToggleMute: (friend: MapFriend, muted: boolean) => void;
   onClose: () => void;
-  onSelect: (f: FriendOnMap) => void;
+  onSelect: (f: MapFriend) => void;
 }) {
   const router = useRouter();
   const { profile } = useAuth();
+  const engine = useLocationEngine();
   // Keyed by user id so swapping the subject (Nearby) never paints the previous person's facts or
-  // ping state: anything stored for another id simply reads as "not loaded yet".
+  // button state: anything stored for another id simply reads as "not loaded yet".
   const [extraFor, setExtraFor] = useState<{ id: string; extra: Extra } | null>(null);
-  const [pingFor, setPingFor] = useState<{ id: string; state: 'busy' | 'sent' | 'limited' | 'error' } | null>(null);
-  const friendId = friend?.user_id ?? null;
+  const [actFor, setActFor] = useState<{ id: string; state: ActionState } | null>(null);
+  const [muteAsk, setMuteAsk] = useState(false);
+  const friendId = friend?.userId ?? null;
 
   useEffect(() => {
     if (!friend) return;
     let alive = true;
     fetchExtra(friend).then((e) => {
-      if (alive) setExtraFor({ id: friend.user_id, extra: e });
+      if (alive) setExtraFor({ id: friend.userId, extra: e });
     });
     return () => {
       alive = false;
@@ -89,76 +115,125 @@ export function FriendQuickCard({
   }, [friend]);
 
   const extra = extraFor && extraFor.id === friendId ? extraFor.extra : null;
-  const ping = pingFor && pingFor.id === friendId ? pingFor.state : 'idle';
-  const setPing = (state: 'busy' | 'sent' | 'limited' | 'error') => {
-    if (friendId) setPingFor({ id: friendId, state });
+  const act: ActionState = actFor && actFor.id === friendId ? actFor.state : 'idle';
+  const setAct = (state: ActionState) => {
+    if (friendId) setActFor({ id: friendId, state });
   };
 
   if (!friend) return null;
-  const tint = V2_CATEGORY[friend.category] ?? V2.legend;
-  const others = nearby.filter((n) => n.user_id !== friend.user_id);
+  const f = friend;
+  const live = f.live != null;
+  const tint = live ? LIVE : ((f.place && V2_CATEGORY[f.place.category as keyof typeof V2_CATEGORY]) ?? V2.legend);
+  const others = nearby.filter((n) => n.userId !== f.userId);
 
-  async function onPing() {
-    if (!friend) return;
-    setPing('busy');
+  // ── which primary action ──
+  const lockCat = f.lockin?.category as LockInCategory | null | undefined;
+  const canJoin = !!(f.lockin && f.place && lockCat && LOCKIN_CATEGORIES.includes(lockCat));
+  const primary: 'join' | 'ping' | 'where' = canJoin ? 'join' : f.place ? 'ping' : 'where';
+
+  async function onPrimary() {
+    setAct('busy');
     try {
-      const r = await nudgeToLockIn(friend.user_id);
-      setPing(r === 'rate_limited' ? 'limited' : 'sent');
+      if (primary === 'join' && f.place && lockCat) {
+        notifyFriendComing(f.userId, f.place.id).catch(() => {});
+        const a = f.lockin?.activity;
+        const activity: FitnessActivity | undefined = a === 'cardio' || a === 'strength' ? a : undefined;
+        onClose();
+        startLockIn(router, { category: lockCat, activity }, f.place.id);
+        return;
+      }
+      if (primary === 'ping') {
+        const r = await nudgeToLockIn(f.userId);
+        setAct(r === 'rate_limited' ? 'limited' : 'sent');
+      } else {
+        const r = await pingWhereAt(f.userId);
+        setAct(r === 'rate_limited' ? 'limited' : 'sent');
+      }
     } catch {
-      setPing('error');
+      setAct('error');
     }
   }
 
+  const sentLabel = primary === 'ping' ? 'Pinged' : 'Asked';
+  const idleLabel = primary === 'join' ? 'Join' : primary === 'ping' ? 'Ping' : 'Where u at?';
+  const primaryLabel =
+    act === 'sent' ? sentLabel : act === 'limited' ? `${sentLabel} recently` : act === 'error' ? 'Retry' : idleLabel;
+  const primaryIcon = act === 'sent' ? 'check' : primary === 'where' ? 'pin' : 'bolt';
+
   const go = (path: '/dm/[friendId]' | '/friend-profile') => {
     onClose();
-    if (path === '/dm/[friendId]') router.push({ pathname: '/dm/[friendId]', params: { friendId: friend.user_id } });
-    else router.push({ pathname: '/friend-profile', params: { userId: friend.user_id } });
+    if (path === '/dm/[friendId]') router.push({ pathname: '/dm/[friendId]', params: { friendId: f.userId } });
+    else router.push({ pathname: '/friend-profile', params: { userId: f.userId } });
   };
 
-  const sameProgram = Boolean(friend.program_id && profile?.program_id && friend.program_id === profile.program_id);
+  const sameProgram = Boolean(f.programId && profile?.program_id && f.programId === profile.program_id);
   const facts = [
-    extra?.streak ? `🔥 ${extra.streak}-day streak` : null,
-    extra?.program ? (sameProgram ? `Same program · ${extra.program}` : extra.program) : null,
-    extra?.patron,
-  ].filter(Boolean) as string[];
+    extra?.streak ? { key: 'streak', text: `${extra.streak}-day streak`, flame: true } : null,
+    extra?.program ? { key: 'program', text: sameProgram ? `Same program · ${extra.program}` : extra.program, flame: false } : null,
+    extra?.patron ? { key: 'patron', text: extra.patron, flame: false } : null,
+  ].filter(Boolean) as { key: string; text: string; flame: boolean }[];
 
-  const openDirections = () => {
-    Linking.openURL(venueDirectionsUrl(Platform.OS, friend.lat, friend.lng, friend.place_name)).catch(() => {});
-  };
+  const status = live
+    ? `Live · ${f.place ? f.place.name : nearPlaceName ? `near ${nearPlaceName}` : 'on the move'}`
+    : f.place && f.checkedInAt
+      ? `At ${f.place.name} · checked in ${minutesAgo(f.checkedInAt)}`
+      : '';
+  const activity = f.lockin ? lockinLine(f.lockin) : companionsLine(f.companions);
+
+  const dest = destination(f);
+  const directionsLabel = dest ? `Directions to ${dest.label}` : null;
+  const walk = dest && engine.precise ? walkEstimate(engine.fix, dest) : null;
 
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close">
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.head}>
-            <View style={[styles.ring, { borderColor: tint, shadowColor: tint }]}>
-              <MatchAvatar name={friend.display_name} avatarUrl={friend.avatar_url} size={58} live />
-              {extra?.streak ? (
-                <View style={styles.flameBadge} accessibilityLabel={`${extra.streak}-day streak`}>
-                  <Text style={styles.flameText}>🔥</Text>
+            <Pressable
+              onPress={() => go('/friend-profile')}
+              onLongPress={() => setMuteAsk(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`${f.name}'s profile`}
+              accessibilityHint="Long-press to mute arrival alerts">
+              <View style={[styles.ring, { borderColor: tint, shadowColor: tint }]}>
+                <MatchAvatar name={f.name} avatarUrl={f.avatarUrl} size={58} live={live} />
+              </View>
+            </Pressable>
+            <View style={{ flex: 1 }}>
+              <Pressable onPress={() => go('/friend-profile')} accessibilityRole="button">
+                <Text style={styles.name} numberOfLines={1}>
+                  {f.name}
+                </Text>
+                {f.handle ? <Text style={styles.handle}>@{f.handle}</Text> : null}
+              </Pressable>
+              {status ? (
+                <View style={styles.atRow}>
+                  <View style={[styles.dot, { backgroundColor: tint }]} />
+                  <Text style={[styles.at, live && styles.atLive]} numberOfLines={1}>
+                    {status}
+                  </Text>
                 </View>
               ) : null}
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.name} numberOfLines={1}>
-                {friend.display_name}
-              </Text>
-              {friend.handle ? <Text style={styles.handle}>@{friend.handle}</Text> : null}
-              <View style={styles.atRow}>
-                <View style={[styles.dot, { backgroundColor: tint }]} />
-                <Text style={styles.at} numberOfLines={1}>
-                  at {friend.place_name} · checked in {minutesAgo(friend.updated_at)}
+              {activity ? (
+                <Text style={styles.activity} numberOfLines={1}>
+                  {activity}
                 </Text>
-              </View>
+              ) : null}
             </View>
+            {muted ? (
+              <View style={styles.mutedTag} accessibilityLabel="Arrival alerts muted">
+                <Icon name="bell" size={13} color={V2.dim} />
+              </View>
+            ) : null}
           </View>
 
           {facts.length > 0 ? (
             <View style={styles.facts}>
-              {facts.map((f) => (
-                <View key={f} style={styles.fact}>
+              {facts.map((x) => (
+                <View key={x.key} style={styles.fact}>
+                  {x.flame ? <Icon name="flame" size={12} color={V2.ember} /> : null}
                   <Text style={styles.factText} numberOfLines={1}>
-                    {f}
+                    {x.text}
                   </Text>
                 </View>
               ))}
@@ -168,45 +243,47 @@ export function FriendQuickCard({
           <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
-              disabled={ping === 'busy' || ping === 'sent'}
-              onPress={onPing}
+              disabled={act === 'busy' || act === 'sent'}
+              onPress={onPrimary}
               style={[styles.action, styles.actionPrimary]}>
-              <Ionicons name={ping === 'sent' ? 'checkmark' : 'flash'} size={16} color={V2.ctaInk} />
-              <Text style={styles.actionPrimaryText}>
-                {ping === 'sent' ? 'Pinged' : ping === 'limited' ? 'Pinged recently' : ping === 'error' ? 'Retry' : 'Ping'}
+              <Icon name={primaryIcon} size={16} color={V2.ctaInk} />
+              <Text style={styles.actionPrimaryText} numberOfLines={1}>
+                {primaryLabel}
               </Text>
             </Pressable>
+            {dest && directionsLabel ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={directionsLabel}
+                onPress={() => void openDirections(dest)}
+                style={styles.action}>
+                <Icon name="compass" size={15} color={V2.ink} />
+                <Text style={styles.actionText}>Directions</Text>
+              </Pressable>
+            ) : null}
             <Pressable accessibilityRole="button" onPress={() => go('/dm/[friendId]')} style={styles.action}>
-              <Ionicons name="chatbubble" size={15} color={V2.ink} />
+              <Icon name="chat" size={15} color={V2.ink} />
               <Text style={styles.actionText}>Message</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => go('/friend-profile')} style={styles.action}>
-              <Ionicons name="person" size={15} color={V2.ink} />
-              <Text style={styles.actionText}>Profile</Text>
             </Pressable>
           </View>
 
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel={`Directions to ${friend.place_name}`}
-            onPress={openDirections}
-            style={styles.directions}
-            hitSlop={8}>
-            <Ionicons name="navigate-outline" size={13} color={V2.dim} />
-            <Text style={styles.directionsText}>Directions to {friend.place_name}</Text>
-          </Pressable>
+          {directionsLabel ? (
+            <Text style={styles.walk} numberOfLines={2}>
+              {walk ? `${walk}\n${directionsLabel}` : directionsLabel}
+            </Text>
+          ) : null}
 
           {others.length > 0 ? (
             <>
               <Text style={styles.nearbyLabel}>Nearby · {others.length}</Text>
               {others.slice(0, 6).map((n) => (
-                <Pressable key={n.user_id} onPress={() => onSelect(n)} style={styles.nearbyRow} accessibilityRole="button">
-                  <MatchAvatar name={n.display_name} avatarUrl={n.avatar_url} size={28} />
+                <Pressable key={n.userId} onPress={() => onSelect(n)} style={styles.nearbyRow} accessibilityRole="button">
+                  <MatchAvatar name={n.name} avatarUrl={n.avatarUrl} size={28} />
                   <Text style={styles.nearbyName} numberOfLines={1}>
-                    {n.display_name}
+                    {n.name}
                   </Text>
                   <Text style={styles.nearbyAt} numberOfLines={1}>
-                    {n.place_name}
+                    {n.live ? 'Live' : (n.place?.name ?? '')}
                   </Text>
                 </Pressable>
               ))}
@@ -214,6 +291,23 @@ export function FriendQuickCard({
           ) : null}
         </Pressable>
       </Pressable>
+
+      <ConfirmDialog
+        visible={muteAsk}
+        title={muted ? `Unmute ${firstName(f.name)}?` : `Mute ${firstName(f.name)}'s arrival alerts?`}
+        body={
+          muted
+            ? `You'll hear when ${firstName(f.name)} gets to a spot again.`
+            : `You won't get "${firstName(f.name)} just got to…" alerts. They aren't told, and you still see them on the map.`
+        }
+        confirmLabel={muted ? 'Unmute' : 'Mute'}
+        destructive={false}
+        onCancel={() => setMuteAsk(false)}
+        onConfirm={() => {
+          setMuteAsk(false);
+          onToggleMute(f, !muted);
+        }}
+      />
     </Modal>
   );
 }
@@ -237,29 +331,25 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 0 },
   },
-  flameBadge: {
-    position: 'absolute',
-    left: -4,
-    bottom: -4,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: V2.cardSolid,
-    borderWidth: 1.5,
-    borderColor: V2.ember,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  flameText: { fontSize: 12 },
-  directions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: 12 },
-  directionsText: { color: V2.dim, fontSize: 12, fontWeight: '600' },
+  mutedTag: { alignSelf: 'flex-start', padding: 4, opacity: 0.8 },
   name: { color: V2.ink, fontSize: 17, fontWeight: '800' },
   handle: { color: V2.dim, fontSize: 12.5, marginTop: 1 },
   atRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 5 },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  at: { color: V2.ink, fontSize: 12.5, fontWeight: '600', flexShrink: 1 },
+  at: { color: V2.ink, fontSize: 12.5, fontWeight: '700', flexShrink: 1 },
+  atLive: { color: LIVE },
+  activity: { color: V2.dim, fontSize: 12.5, fontWeight: '600', marginTop: 3 },
   facts: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
-  fact: { borderRadius: 999, borderWidth: 1, borderColor: V2.line, paddingHorizontal: 10, paddingVertical: 4 },
+  fact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: V2.line,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
   factText: { color: V2.dim, fontSize: 11.5, fontWeight: '700' },
   actions: { flexDirection: 'row', gap: 8, marginTop: 14 },
   action: {
@@ -276,7 +366,8 @@ const styles = StyleSheet.create({
   },
   actionPrimary: { backgroundColor: V2.ember, borderColor: V2.ember },
   actionText: { color: V2.ink, fontSize: 13, fontWeight: '700' },
-  actionPrimaryText: { color: V2.ctaInk, fontSize: 13, fontWeight: '800' },
+  actionPrimaryText: { color: V2.ctaInk, fontSize: 13, fontWeight: '800', flexShrink: 1 },
+  walk: { color: V2.dim, fontSize: 12, fontWeight: '600', textAlign: 'center', marginTop: 12, lineHeight: 17 },
   nearbyLabel: { color: V2.dim, fontSize: 10.5, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase', marginTop: 16, marginBottom: 6 },
   nearbyRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   nearbyName: { color: V2.ink, fontSize: 13, fontWeight: '600', flex: 1 },

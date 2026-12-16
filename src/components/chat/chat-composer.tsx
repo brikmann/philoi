@@ -43,7 +43,7 @@ import { fetchProfileIdentity } from '@/lib/api/identity';
 import { LiveLocationUnavailableError, shareLiveLocationWith, type SharingMinutes } from '@/lib/api/live-location';
 import { getErrorMessage } from '@/lib/errors';
 import { isNightlifeHours } from '@/lib/nightlife-hours';
-import type { LivePlace } from '@/lib/api/presence';
+import { pingWhereAt, type LivePlace } from '@/lib/api/presence';
 import type { AgoraItem } from '@/types/database';
 import type { Anthem } from '@/types/social';
 
@@ -376,6 +376,20 @@ export function ChatComposer({
     noticeTimer.current = setTimeout(() => setNotice(null), 2600);
   }
 
+  /** v2 DM · "Where u at?" (spec 23 §4): a card + push asking them to share for an hour. */
+  async function askWhereAt() {
+    const f = v2?.friend;
+    if (!f) return;
+    setSheetOpen(false);
+    try {
+      const r = await pingWhereAt(f.id);
+      flash(r === 'rate_limited' ? `You asked ${f.name} recently` : `Asked ${f.name} where they're at`);
+      if (r === 'sent') await Promise.resolve(onSent()).catch(() => {});
+    } catch {
+      flash("Couldn't ask right now");
+    }
+  }
+
   /** v2 · "Spot" — a real send of a venue-only text body (see shared-location.tsx). */
   async function sendLocation(place: LivePlace) {
     await sendBody(sharedLocationBody(place.name), 'Could not share that spot');
@@ -581,6 +595,11 @@ export function ChatComposer({
   const hasFile = staged.some((s) => s.kind === 'file');
   const hasVideo = staged.some((s) => s.kind === 'video') || preparing !== null;
 
+  const whereAt =
+    v2?.friend && roomId ? (
+      <TrayButton icon="pin" label="Where u at?" on={false} onPress={() => void askWhereAt()} />
+    ) : null;
+
   return (
     <View style={[styles.shelf, { paddingBottom: Spacing.two + bottomInset }]}>
       {rich && (staged.length > 0 || preparing !== null) ? (
@@ -755,8 +774,11 @@ export function ChatComposer({
                     void toggleAnthem();
                   }}
                 />
+                {whereAt}
               </>
-            ) : null
+            ) : (
+              whereAt
+            )
           }
         />
       ) : null}

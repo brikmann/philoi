@@ -202,6 +202,8 @@ export function CampusMap({
   onPlacePress,
   onFriendsPress,
   onLiveFriendPress,
+  focus,
+  onDragChange,
 }: {
   width: number;
   places: LivePlace[];
@@ -220,6 +222,10 @@ export function CampusMap({
   onPlacePress: (p: LivePlace) => void;
   onFriendsPress: (atVenue: FriendOnMap[]) => void;
   onLiveFriendPress: (f: FriendLiveLocation) => void;
+  /** Pan here once per new key (the "Friends out now" strip). */
+  focus?: { lat: number; lng: number; key: number } | null;
+  /** true while the user drags the map, false once it settles (the strip collapses meanwhile). */
+  onDragChange?: (dragging: boolean) => void;
 }) {
   const mapRef = useRef<MapView>(null);
   const [initial] = useState<Region | null>(() =>
@@ -267,6 +273,14 @@ export function CampusMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recenterKey]);
 
+  useEffect(() => {
+    if (!focus) return;
+    mapRef.current?.animateCamera({ center: { latitude: focus.lat, longitude: focus.lng } }, { duration: 450 });
+    // only on a new key
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.key]);
+  const dragging = useRef(false);
+
   const clusters = useMemo(
     () => clusterPlaces(places.map((p) => ({ ...p, id: p.place_id, count: p.live_count })), region, width),
     [places, region, width]
@@ -287,6 +301,10 @@ export function CampusMap({
 
   const onRegionChangeComplete = (r: MapRegion, details?: Details) => {
     setRegion(r);
+    if (dragging.current) {
+      dragging.current = false;
+      onDragChange?.(false);
+    }
     if (details?.isGesture && following) onFollowChange(false);
   };
 
@@ -301,6 +319,10 @@ export function CampusMap({
       onRegionChangeComplete={onRegionChangeComplete}
       onPanDrag={() => {
         if (following) onFollowChange(false);
+        if (!dragging.current) {
+          dragging.current = true;
+          onDragChange?.(true);
+        }
       }}
       showsUserLocation={false}
       showsMyLocationButton={false}

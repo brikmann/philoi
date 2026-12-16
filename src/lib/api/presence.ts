@@ -80,6 +80,17 @@ export type FriendOnMap = {
   avatar_url: string | null;
   program_id: string | null;
   patron_key: string | null;
+  // 0332. Absent on a server without it: read every one as optional.
+  /** Live-sharing with ME right now (then live_lat/live_lng are their point; never otherwise). */
+  is_live?: boolean;
+  live_lat?: number | null;
+  live_lng?: number | null;
+  /** Their running lock-in, or null. */
+  active_lockin?: { minutes: number; label: string | null; category: string | null; activity: string | null } | null;
+  /** Other friends of mine checked in at the same spot. */
+  co_present_count?: number;
+  /** The venue's one-word label ("AC"), or null. */
+  place_short?: string | null;
 };
 
 export type MyPresence = { place_id: string | null; visibility: PresenceVisibility; updated_at: string } | null;
@@ -170,4 +181,34 @@ export async function fetchPlaceRadii(): Promise<Map<string, number>> {
   const { data, error } = await db.from('campus_places').select('id, radius_m');
   if (error || !data) return new Map();
   return new Map((data as { id: string; radius_m: number }[]).map((r) => [r.id, r.radius_m]));
+}
+
+// ── spec 23: friends layer (0333 / 0334) ─────────────────────────────────────────────────────
+
+export type PingResult = 'sent' | 'rate_limited';
+
+/** "Where u at?": a DM card + push asking them to share for an hour. 1 per friend per 30 min. */
+export async function pingWhereAt(friendId: string): Promise<PingResult> {
+  const { data, error } = await db.rpc('ping_where_at', { p_recipient: friendId });
+  if (error) throw error;
+  return data === 'rate_limited' ? 'rate_limited' : 'sent';
+}
+
+/** Join: tell the friend "{you} is coming". 1 per friend per 10 min; best-effort. */
+export async function notifyFriendComing(friendId: string, placeId: string | null): Promise<void> {
+  const { error } = await db.rpc('notify_friend_coming', { p_friend: friendId, p_place: placeId });
+  if (error) throw error;
+}
+
+/** Per-friend mute for arrival / group alerts. */
+export async function setFriendAlertMuted(friendId: string, muted: boolean): Promise<void> {
+  const { error } = await db.rpc('set_friend_alert_muted', { p_friend: friendId, p_muted: muted });
+  if (error) throw error;
+}
+
+/** The friends whose arrival alerts I muted (own rows via RLS). Empty on a server without 0334. */
+export async function fetchFriendAlertMutes(): Promise<Set<string>> {
+  const { data, error } = await db.from('friend_alert_mutes').select('friend_id');
+  if (error) return new Set();
+  return new Set((data ?? []).map((r: { friend_id: string }) => r.friend_id));
 }

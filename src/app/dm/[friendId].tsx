@@ -44,6 +44,7 @@ import {
   type ChatAttachment,
 } from '@/lib/api/chat';
 import { deleteMyDm, sendDm, type DmThreadMessage } from '@/lib/api/dm';
+import { WhereAtCard } from '@/components/v2/chat/where-at-card';
 import { fetchProfileById } from '@/lib/api/profile';
 import { useAuth } from '@/lib/auth/auth-context';
 import { blockUser } from '@/lib/api/agora';
@@ -356,6 +357,25 @@ export default function DmThreadScreen() {
                   const attachments = (Array.isArray(item.attachments) ? item.attachments : []).filter(
                     (a) => !CHAT_REWARD_KINDS.has(a?.kind)
                   );
+                  // spec 23 §4: the "Where u at?" ask (ping_where_at). Its own card, no bubble.
+                  if (kind === 'where_at') {
+                    const own = item.sender_id === myUserId;
+                    return (
+                      <View style={[styles.msgRow, own && styles.msgRowOwn]}>
+                        <View style={own ? styles.attachmentsOwn : undefined}>
+                          <WhereAtCard
+                            own={own}
+                            senderId={item.sender_id}
+                            senderName={item.profiles?.display_name ?? name}
+                            friendName={name}
+                            createdAt={item.created_at}
+                            onLongPress={() => handleMore(item)}
+                          />
+                          <Text style={styles.time}>{formatRelativeTime(item.created_at)}</Text>
+                        </View>
+                      </View>
+                    );
+                  }
                   if (kind !== 'text' && !(kind === 'media' && attachments.length > 0)) return null;
                   const sharedPlace = UI_V2 && attachments.length === 0 ? parseSharedLocation(item.body) : null;
                   // The tray's card shares (live location, cheer, session, poll, vote, Afterglow)

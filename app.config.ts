@@ -96,7 +96,8 @@ const config: ExpoConfig = {
       // scheme not declared here, so without it "Share to Instagram Stories" always falls back to
       // the share sheet even with Instagram installed. `snapchat` is the same rule for Snap's
       // Creative Kit Lite hand-off (snapchat://creativekit/preview/1).
-      LSApplicationQueriesSchemes: ['instagram-stories', 'snapchat'],
+      // `comgooglemaps`: walking directions offer Google Maps when it's installed (spec 23 §2).
+      LSApplicationQueriesSchemes: ['instagram-stories', 'snapchat', 'comgooglemaps'],
       // The Map (spec 21 §B/§C). "When in use" for the Map and live sharing; "Always" for background
       // auto check-in (Phase 2, on since 2026-12-15: src/lib/location/background-checkin.ts), asked
       // only after the in-app explanation. The fix checks you in to a venue automatically, and is

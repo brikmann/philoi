@@ -4,8 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Linking,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -22,7 +20,7 @@ import { V2, V2_CATEGORY, V2_CATEGORY_LABEL } from '@/components/v2/tokens';
 import { Fonts } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { fetchFriendsOnMap, fetchPlaceLiveCounts, type FriendOnMap, type LivePlace } from '@/lib/api/presence';
-import { venueDirectionsUrl } from '@/lib/campus-geo';
+import { openDirections } from '@/lib/directions';
 
 // PLACES MODE (FEED_AND_NAV §2–3): a horizontal swipe deck of live-pulse cards, most-active first.
 //
@@ -129,7 +127,7 @@ function PulseCard({
   const lockInHere = () =>
     router.push({ pathname: '/lock-in', params: { place: place.place_id, placeName: place.name, placeCategory: place.category } });
   const seePosts = () => router.navigate({ pathname: '/map', params: { place: place.place_id } } as never);
-  const directions = () => void Linking.openURL(venueDirectionsUrl(Platform.OS, place.lat, place.lng, place.name)).catch(() => {});
+  const directions = () => void openDirections({ lat: place.lat, lng: place.lng, label: place.name });
 
   return (
     <View style={{ width, paddingHorizontal: 14 }}>

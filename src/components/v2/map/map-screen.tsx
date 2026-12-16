@@ -16,9 +16,11 @@ import {
   type FriendLiveLocation,
 } from '@/lib/api/live-location';
 import {
+  fetchFriendAlertMutes,
   fetchFriendsOnMap,
   fetchPlaceLiveCounts,
   PresenceUnavailableError,
+  setFriendAlertMuted,
   type FriendOnMap,
   type LivePlace,
 } from '@/lib/api/presence';
@@ -41,6 +43,8 @@ import { V2 } from '../tokens';
 import { CampusMap } from './campus-map';
 import { groupOf, MAP_FILTER_LABEL, MAP_FILTERS, showsGroup, toggleFilter, type MapFilter } from './cluster';
 import { FriendQuickCard } from './friend-card';
+import { buildMapFriends, nearestPlaceName, sortFriendsOut, type MapFriend } from './map-friends';
+import { FriendsOutStrip } from './friends-out-strip';
 import { MapHeader } from './map-header';
 import { MapGhostIcon, MapGhostOnIcon, MapRecenterActiveIcon, MapRecenterIcon } from './map-icons';
 import { MAP_CHROME } from './map-style';
@@ -69,6 +73,9 @@ const FAB_GAP = 10;
 const TOAST_MS = 2400;
 /** The background check-in explanation has opened by itself once on this device. */
 const BG_ASKED_KEY = 'philoi.map.bgCheckinAsked';
+/** Stable empties, so hiding friends doesn't rebuild the merged list every render. */
+const NO_LIVE: FriendLiveLocation[] = [];
+const NO_VENUE: FriendOnMap[] = [];
 /** Within this of the venues' centre, the map frames and follows my fix. */
 const ON_CAMPUS_FOLLOW_M = 3000;
 
@@ -104,18 +111,29 @@ export function MapScreenV2() {
   const [selected, setSelected] = useState<string | null>(null);
   const [sheetPlace, setSheetPlace] = useState<string | null>(null);
   const [bgAskOpen, setBgAskOpen] = useState(false);
-  const [card, setCard] = useState<{ friend: FriendOnMap; nearby: FriendOnMap[] } | null>(null);
+  const [card, setCard] = useState<{ friendId: string; nearbyIds: string[] } | null>(null);
+  const [mutes, setMutes] = useState<ReadonlySet<string>>(() => new Set());
+  const [muteAsk, setMuteAsk] = useState<MapFriend | null>(null);
+  const [focus, setFocus] = useState<{ lat: number; lng: number; key: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const safe = useSafeAreaInsets();
   const footerH = useFloatingFooterHeight();
 
   // /map?place=<placeId> (the Log's Places deck, "See posts"): open that venue's sheet. Adjusted during
   // render when a NEW param arrives (the tab stays mounted), so closing the sheet sticks.
-  const { place: placeParam } = useLocalSearchParams<{ place?: string }>();
+  const { place: placeParam, friend: friendParam } = useLocalSearchParams<{ place?: string; friend?: string }>();
   const [seenPlaceParam, setSeenPlaceParam] = useState<string | undefined>(undefined);
   if (placeParam !== seenPlaceParam) {
     setSeenPlaceParam(placeParam);
     if (placeParam) setSheetPlace(placeParam);
+  }
+  // /map?friend=<userId> (an arrival / "is coming" push): open that friend's card once they load.
+  const [pendingFriend, setPendingFriend] = useState<string | null>(null);
+  const [seenFriendParam, setSeenFriendParam] = useState<string | undefined>(undefined);
+  if (friendParam !== seenFriendParam) {
+    setSeenFriendParam(friendParam);
+    if (friendParam) setPendingFriend(friendParam);
   }
 
   const load = useCallback(async () => {
@@ -153,6 +171,7 @@ export function MapScreenV2() {
       void load();
       void loadLive();
       if (verified) void askLocationOnce();
+      if (verified) fetchFriendAlertMutes().then(setMutes, () => {});
       const t = setInterval(load, REFRESH_MS);
       const l = setInterval(loadLive, LIVE_REFRESH_MS);
       return () => {
@@ -192,8 +211,22 @@ export function MapScreenV2() {
   // ghost hides friends both ways (the server hides me; I don't watch them while hidden)
   const shownPlaces = useMemo(() => places.filter((p) => showsGroup(filters, groupOf(p.category))), [places, filters]);
   const showFriends = verified && !ghost && showsGroup(filters, 'friends');
-  const shownLive = showFriends ? liveFriends : [];
-  const shownVenueFriends = showFriends ? friends : [];
+  const shownLive = showFriends ? liveFriends : NO_LIVE;
+  const shownVenueFriends = showFriends ? friends : NO_VENUE;
+
+  // One merged list (venue check-ins + live shares), for the card and the "Friends out now" strip.
+  const mapFriends = useMemo(() => buildMapFriends(shownVenueFriends, shownLive), [shownVenueFriends, shownLive]);
+  const friendsOut = useMemo(() => sortFriendsOut(mapFriends), [mapFriends]);
+  const byId = useMemo(() => new Map(mapFriends.map((f) => [f.userId, f])), [mapFriends]);
+  const cardFriend = card ? (byId.get(card.friendId) ?? null) : null;
+  const cardNearby = card ? card.nearbyIds.map((id) => byId.get(id)).filter((f): f is MapFriend => f != null) : [];
+  const openCard = (ids: string[]) => {
+    if (ids.length > 0) setCard({ friendId: ids[0], nearbyIds: ids });
+  };
+  if (pendingFriend && byId.has(pendingFriend)) {
+    setPendingFriend(null);
+    setCard({ friendId: pendingFriend, nearbyIds: [pendingFriend] });
+  }
 
   const myPlaceId = verified && !ghost ? (engine.checkedIn?.id ?? null) : null;
   const myPlaceName = myPlaceId ? (places.find((p) => p.place_id === myPlaceId)?.name ?? engine.checkedIn?.name ?? null) : null;
@@ -264,9 +297,33 @@ export function MapScreenV2() {
   }
 
   function openFriend(f: FriendLiveLocation) {
-    const atVenue = friends.find((x) => x.user_id === f.user_id);
-    if (atVenue) setCard({ friend: atVenue, nearby: [atVenue] });
+    if (byId.has(f.user_id)) openCard([f.user_id]);
     else router.push({ pathname: '/friend-profile', params: { userId: f.user_id } });
+  }
+
+  // "Friends out now": pan to them (their live point, else their spot) and open their card.
+  function focusFriend(f: MapFriend) {
+    const at = f.live ?? f.place;
+    if (at) {
+      setFollowing(false);
+      setFocus((cur) => ({ lat: at.lat, lng: at.lng, key: (cur?.key ?? 0) + 1 }));
+    }
+    openCard([f.userId]);
+  }
+
+  async function toggleMute(f: MapFriend, mute: boolean) {
+    const prev = mutes;
+    const next = new Set(mutes);
+    if (mute) next.add(f.userId);
+    else next.delete(f.userId);
+    setMutes(next);
+    try {
+      await setFriendAlertMuted(f.userId, mute);
+      setToast(mute ? `Muted ${f.name.split(' ')[0]}'s arrivals` : `Unmuted ${f.name.split(' ')[0]}`);
+    } catch {
+      setMutes(prev);
+      setToast("Couldn't change that. Try again.");
+    }
   }
 
   const fabBottom = footerH + 14;
@@ -302,8 +359,10 @@ export function MapScreenV2() {
             setSelected(p.place_id);
             setSheetPlace(p.place_id);
           }}
-          onFriendsPress={(list) => setCard({ friend: list[0], nearby: list })}
+          onFriendsPress={(list) => openCard(list.map((f) => f.user_id))}
           onLiveFriendPress={openFriend}
+          focus={focus}
+          onDragChange={setDragging}
         />
       )}
 
@@ -366,7 +425,7 @@ export function MapScreenV2() {
         </>
       ) : null}
 
-      {/* bottom-left stack: sharing banner / location off / verify */}
+      {/* bottom-left stack: sharing banner / location off / verify / friends out now */}
       <View style={[styles.bannerStack, { bottom: bannerBottom }]} pointerEvents="box-none">
         {sharing ? (
           <View style={styles.banner}>
@@ -440,6 +499,9 @@ export function MapScreenV2() {
             ) : null}
           </View>
         ) : null}
+        {showFriends ? (
+          <FriendsOutStrip friends={friendsOut} collapsed={dragging} onPress={focusFriend} onLongPress={setMuteAsk} />
+        ) : null}
       </View>
 
       <PlaceSheet
@@ -453,7 +515,7 @@ export function MapScreenV2() {
         }}
         onFriendPress={(f, here) => {
           setSheetPlace(null);
-          setCard({ friend: f, nearby: here });
+          openCard([f.user_id, ...here.map((h) => h.user_id).filter((id) => id !== f.user_id)]);
         }}
       />
 
@@ -462,10 +524,31 @@ export function MapScreenV2() {
       <VenueInsightsAsk userId={userId} locationGranted={focused && engine.status === 'granted'} />
 
       <FriendQuickCard
-        friend={card?.friend ?? null}
-        nearby={card?.nearby ?? []}
+        friend={cardFriend}
+        nearby={cardNearby}
+        nearPlaceName={cardFriend?.live && !cardFriend.place ? nearestPlaceName(cardFriend.live.lat, cardFriend.live.lng, places) : null}
+        muted={cardFriend ? mutes.has(cardFriend.userId) : false}
+        onToggleMute={(f, m) => void toggleMute(f, m)}
         onClose={() => setCard(null)}
-        onSelect={(f) => setCard((c) => (c ? { ...c, friend: f } : c))}
+        onSelect={(f) => setCard((c) => (c ? { ...c, friendId: f.userId } : c))}
+      />
+
+      <ConfirmDialog
+        visible={muteAsk != null}
+        title={muteAsk ? (mutes.has(muteAsk.userId) ? `Unmute ${muteAsk.name.split(' ')[0]}?` : `Mute ${muteAsk.name.split(' ')[0]}'s arrival alerts?`) : ''}
+        body={
+          muteAsk && mutes.has(muteAsk.userId)
+            ? "You'll hear when they get to a spot again."
+            : "You won't get their \"just got to…\" alerts. They aren't told, and you still see them on the map."
+        }
+        confirmLabel={muteAsk && mutes.has(muteAsk.userId) ? 'Unmute' : 'Mute'}
+        destructive={false}
+        onCancel={() => setMuteAsk(null)}
+        onConfirm={() => {
+          const f = muteAsk;
+          setMuteAsk(null);
+          if (f) void toggleMute(f, !mutes.has(f.userId));
+        }}
       />
 
       {/* Play's "prominent disclosure": said in-app, before the OS asks for "all the time". */}
