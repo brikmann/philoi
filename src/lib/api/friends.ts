@@ -23,9 +23,16 @@ export type Friend = {
 };
 
 export async function fetchMyFriends(): Promise<Friend[]> {
-  const { data, error } = await supabase.rpc('get_my_friends');
+  // get_my_friends doesn't drop blocked pairs (spec 24 N3: the server fix needs a migration), so a
+  // friend you blocked stayed in Friends with a Message button that no longer works. Filter here
+  // until it lands. A failed block read keeps the list rather than emptying it.
+  const [{ data, error }, blocks] = await Promise.all([
+    supabase.rpc('get_my_friends'),
+    supabase.from('blocked_users').select('blocker_id, blocked_id'),
+  ]);
   if (error) throw error;
-  return data ?? [];
+  const hidden = new Set((blocks.data ?? []).flatMap((b) => [b.blocker_id, b.blocked_id]));
+  return (data ?? []).filter((f: Friend) => !hidden.has(f.friend_id));
 }
 
 // The row/sheet status line (design-mocks/21): "Locked in now · Gym" while active, else the streak
