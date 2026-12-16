@@ -216,7 +216,7 @@ export default function AgoraImportScreen() {
           <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" disabled={busy}>
             <Text style={styles.cancel}>Cancel</Text>
           </Pressable>
-          <Text style={styles.topTitle}>Your Agora</Text>
+          <Text style={styles.topTitle}>Your Log</Text>
           <View style={styles.topSpacer} />
         </View>
 
@@ -237,7 +237,7 @@ export default function AgoraImportScreen() {
 
             {isVideo ? (
               <View style={styles.question}>
-                <Text style={styles.questionTitle}>Posting this to the Agora 🔥</Text>
+                <Text style={styles.questionTitle}>Posting this to your Log</Text>
                 <Text style={styles.questionSub}>Does it include a fitness PR others can try to match?</Text>
                 <View style={styles.toggle}>
                   <Text style={styles.toggleLabel}>⚔ Make it a challenge</Text>

@@ -217,10 +217,10 @@ export default function AgoraPostScreen() {
 
       <ConfirmDialog
         visible={removeOpen}
-        title={item?.item_type === 'post' ? 'Delete this post?' : 'Take this out of the Agora?'}
+        title={item?.item_type === 'post' ? 'Delete this post?' : 'Take this out of the Log?'}
         body={
           item?.item_type === 'post'
-            ? 'It disappears from the Agora for everyone.'
+            ? 'It disappears from the Log for everyone.'
             : 'It stays on your Journal — it just stops showing in the square.'
         }
         confirmLabel={item?.item_type === 'post' ? 'Delete' : 'Remove'}

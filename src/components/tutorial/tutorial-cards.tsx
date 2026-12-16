@@ -342,7 +342,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
         <MiniScreen center key="g2">
           <ShareCard big="300 SQUAT" sub="1.9× bodyweight" art={<RelicTile relicKey="relic-hercules-might" />} user={at} />
           <MiniChip label="Your flex · 1.9× your bodyweight" color={RARITY_COLOR.legendary} />
-          <MiniMuted>A PR is a flex, not a payout → Agora · Campfire · Story</MiniMuted>
+          <MiniMuted>A PR is a flex, not a payout → Log · Campfire · Story</MiniMuted>
         </MiniScreen>,
       ],
     },
@@ -417,13 +417,13 @@ export function tutorialCards(displayName: string | null, handle: string | null)
     },
     {
       key: 'agora',
-      title: 'The Agora',
+      title: 'The Log',
       cindy: [
-        'The Agora is your campus feed — milestones, lock-ins and photos from everyone at school. React, hype each other up, catch the momentum. 🔥',
+        'The Log is where your people show up — lock-ins, photos and posts from your friends and campus. React and cheer each other on.',
       ],
       steps: [
         <MiniScreen key="ag">
-          <MiniHeader nav="agora" title="The Agora" />
+          <MiniHeader nav="agora" title="The Log" />
           <View style={styles.post}>
             <MiniRow glyph="A" title="Ava · 30-day streak" sub="a milestone · 2m" />
             <View style={styles.reacts}>
@@ -448,7 +448,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       title: 'Share your wins',
       cindy: [
         'Hit a milestone — a streak, a relic, a monster lock-in? Philoi builds you a share card for it. Tap Share.',
-        'Send it three ways: the Agora, your Campfire, or straight to your story so the whole world knows. 🌍',
+        'Send it three ways: your Log, your Campfire, or straight to your story.',
       ],
       steps: [
         <MiniScreen center key="s0">
@@ -457,7 +457,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
         </MiniScreen>,
         <MiniScreen key="s1">
           <MiniHeader icon="share" title="Share your win" />
-          <MiniRow icon="megaphone" title="Post to the Agora" sub="Your whole campus sees it" />
+          <MiniRow icon="megaphone" title="Post to your Log" sub="Your friends see it" />
           <MiniRow icon="campfire" title="Send to your Campfire" sub="Hype up your crew" />
           <MiniRow icon="camera" title="Share to your story" sub="IG / Snap — the whole world" />
           <MiniMuted color={Colors.amber} icon="flame" trailing>
@@ -804,7 +804,7 @@ const COSMETICS: CosmeticSpec[] = [
   {
     name: 'Card',
     kind: 'card',
-    blurb: 'The surface your name sits on — on your profile and on your Agora posts.',
+    blurb: 'The surface your name sits on — on your profile and on your Log posts.',
     cindy: 'And your card — the surface your name sits on. Every single thing is customizable — that is the flex. 🎨',
   },
 ];

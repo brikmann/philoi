@@ -66,7 +66,7 @@ export default function BlockedUsersScreen() {
       ) : people.length === 0 ? (
         <SpaceEmpty
           title="You haven’t blocked anyone."
-          body="Anyone you block from the Agora, a DM or a profile shows up here."
+          body="Anyone you block from the Log, a DM or a profile shows up here."
         />
       ) : (
         <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>

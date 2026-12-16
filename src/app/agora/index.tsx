@@ -548,10 +548,10 @@ export function AgoraFeed({
 
       <ConfirmDialog
         visible={removeFor !== null}
-        title={removeFor?.item_type === 'post' ? 'Delete this post?' : 'Take this out of the Agora?'}
+        title={removeFor?.item_type === 'post' ? 'Delete this post?' : 'Take this out of the Log?'}
         body={
           removeFor?.item_type === 'post'
-            ? 'It disappears from the Agora for everyone.'
+            ? 'It disappears from the Log for everyone.'
             : 'It stays on your Journal — it just stops showing in the square.'
         }
         confirmLabel={removeFor?.item_type === 'post' ? 'Delete' : 'Remove'}
