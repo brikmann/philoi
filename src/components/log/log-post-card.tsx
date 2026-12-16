@@ -220,7 +220,7 @@ export const StudyMoment = memo(function StudyMoment({ item, onComment }: CardPr
           {detail ? <Text style={styles.momentDetail}> · {detail}</Text> : null}
         </Text>
         <Text style={styles.momentSub} numberOfLines={1}>
-          Auto-logged {formatRelativeTime(item.created_at)}
+          Logged {formatRelativeTime(item.created_at)}
           {place ? ` · ${place}` : ''}
         </Text>
       </View>

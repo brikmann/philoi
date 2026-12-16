@@ -247,7 +247,7 @@ const config: ExpoConfig = {
         // prompt shown on the first tap-to-talk described filming a video. Both entries now carry
         // the same combined sentence, which makes the outcome independent of plugin order.
         microphonePermission:
-          'Philoi needs your microphone so you can talk to Cindy, and to record sound when you film a set clip.',
+          'Philoi uses your microphone for voice notes to friends, talking to Cindy, and sound when you film a clip.',
         speechRecognitionPermission: 'Allow Philoi to transcribe what you say to Cindy, on your device.',
         // Android routes recognition through a speech service; without naming Google's, the
         // recognizer silently finds nothing on devices where it is not the default.
@@ -286,7 +286,8 @@ const config: ExpoConfig = {
     [
       'expo-image-picker',
       {
-        photosPermission: 'Philoi needs photo access to post a check-in.',
+        photosPermission: 'Philoi uses your photos so you can post them to your Log, send them to friends, and save your clips.',
+        // Must match expo-media-library's photosPermission below: both write NSPhotoLibraryUsageDescription.
         // TL-1 §6: ONE camera string for every plugin that writes NSCameraUsageDescription (this one
         // and expo-camera below — the last plugin applied wins, so they must agree). It covers the
         // timelapse, check-in photos and gym set clips. App Privacy: Photos or Videos = user content,
@@ -299,7 +300,7 @@ const config: ExpoConfig = {
       'expo-media-library',
       {
         // TL-1: Save also writes lock-in timelapse clips to the camera roll.
-        photosPermission: 'Philoi needs photo access to save your campfire photos and lock-in clips to your library.',
+        photosPermission: 'Philoi uses your photos so you can post them to your Log, send them to friends, and save your clips.',
         savePhotosPermission: 'Philoi needs photo access to save your campfire photos and lock-in clips to your library.',
         isAccessMediaLocationEnabled: false,
       },
@@ -463,7 +464,7 @@ const config: ExpoConfig = {
           'Philoi uses your camera to film a timelapse of your lock-in, and for photos and set clips you choose to take. Nothing is uploaded unless you post it.',
         // Same combined string as the expo-speech-recognition entry above — see the note there.
         microphonePermission:
-          'Philoi needs your microphone so you can talk to Cindy, and to record sound when you film a set clip.',
+          'Philoi uses your microphone for voice notes to friends, talking to Cindy, and sound when you film a clip.',
       },
     ],
     'expo-video',

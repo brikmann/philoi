@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 
 import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
 import { NavGlyph, type NavGlyphName } from '@/components/ui/nav-glyph';
+import { UiGlyph } from '@/components/ui/ui-glyph';
 import { V2 } from '@/components/v2/tokens';
 import { Fonts } from '@/constants/theme';
 import { useNotifications } from '@/hooks/use-notifications';
@@ -31,6 +32,7 @@ export function ShellTopBar({
   right,
   showPost = true,
   showNotifications = true,
+  onBack,
   style,
 }: {
   /** Screen title in the centre. Omit for the philoi wordmark (Home). */
@@ -41,6 +43,8 @@ export function ShellTopBar({
   showPost?: boolean;
   /** The bell, top-right. On by default. */
   showNotifications?: boolean;
+  /** A pushed-to screen (the Board, off the bar) gets a back chevron in place of ＋. */
+  onBack?: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
   const router = useRouter();
@@ -61,7 +65,16 @@ export function ShellTopBar({
       </View>
 
       <View style={styles.side}>
-        {showPost ? (
+        {onBack ? (
+          <Pressable
+            onPress={onBack}
+            hitSlop={6}
+            style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Back">
+            <UiGlyph name="back" size={18} color={V2.ink} />
+          </Pressable>
+        ) : showPost ? (
           <ShellIconButton glyph="plus" label="New post" onPress={() => router.push(V2_COMPOSE_HREF as never)} />
         ) : null}
       </View>

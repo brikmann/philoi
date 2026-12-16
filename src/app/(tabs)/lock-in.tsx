@@ -246,7 +246,7 @@ function LockInHubV1() {
 
         {/* ── 6 · the only door to rank-vs-others, and it's opt-in (off by default) ── */}
         <SectionLabel>Standings</SectionLabel>
-        <HubStandingsRow on={competition.on} onPress={() => router.push('/board')} />
+        <HubStandingsRow on={competition.on} onPress={() => router.push({ pathname: '/board', params: { from: 'lock-in' } })} />
 
         <Pressable onPress={() => router.push('/lock-in-history')} style={styles.historyLink} accessibilityRole="button">
           <Text style={styles.historyLinkText}>Your lock-in history ›</Text>

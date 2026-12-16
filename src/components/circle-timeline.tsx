@@ -554,7 +554,7 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
         <View style={styles.sysRow}>
           {/* Streak heat — the brand flame, not the ember coal (ember = currency). */}
           <FlameLogo size={12} />
-          <Text style={styles.sysText}>{row.days}-day streak — don&apos;t let it die</Text>
+          <Text style={styles.sysText}>{row.days}-day streak</Text>
         </View>
       );
     }

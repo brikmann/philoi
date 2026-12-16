@@ -144,7 +144,18 @@ export function BoardV2() {
   const { profile } = useAuth();
   const dial = rankVisibilityOf(profile);
   const competition = useCompetition();
-  const { scope: linkedScope, board: linkedBoard } = useLocalSearchParams<{ scope?: string; board?: string }>();
+  const { scope: linkedScope, board: linkedBoard, from } = useLocalSearchParams<{
+    scope?: string;
+    board?: string;
+    from?: string;
+  }>();
+  // The Board is a hidden tab reached by push, and tab back goes to Home, not where you came from
+  // (sim QA 2026-12-16: no way back to Profile). Callers pass `from`; deep links fall back to back().
+  const goBack = () => {
+    if (from === 'profile') router.navigate('/(tabs)/profile');
+    else if (from === 'lock-in') router.navigate('/(tabs)/lock-in');
+    else router.back();
+  };
 
   const [board, setBoard] = useState<Board>('xp');
   // Seeded from the link so a deep-linked first paint doesn't fetch Campus and then jump.
@@ -401,7 +412,7 @@ export function BoardV2() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
-      <AppTopBar title="Board" />
+      <AppTopBar title="Board" onBack={goBack} />
 
       <View style={styles.boardToggle}>
         {boards

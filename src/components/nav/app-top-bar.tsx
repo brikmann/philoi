@@ -20,13 +20,15 @@ type AppTopBarProps = {
   right?: ReactNode;
   /** Off on the Chat tab: that list already holds every DM, and its own New-message button sits here. */
   showMessages?: boolean;
+  /** v4 shell only: a back chevron in place of ＋ (screens reached by push, e.g. the Board). */
+  onBack?: () => void;
 };
 
 // UI_V2 (v4 shell, spec 21 §E): every caller gets the Instagram-style ShellTopBar instead —
 // ＋ Post · title or wordmark · `right` · bell. No ☰ (its rows moved to Profile's "Settings and
 // more" menu) and no ✉ (Messages is a bottom-bar slot now, with the DM unread badge).
 export function AppTopBar(props: AppTopBarProps) {
-  if (UI_V2) return <ShellTopBar title={props.title} right={props.right} />;
+  if (UI_V2) return <ShellTopBar title={props.title} right={props.right} onBack={props.onBack} />;
   return <AppTopBarV1 {...props} />;
 }
 

@@ -156,7 +156,7 @@ export function ProfileV2Screen() {
           {/* ④¾ The Board (v4 shell): it left the bottom bar; it opens from here and from Lock in. */}
           <Pressable
             style={({ pressed }) => [styles.patternsRow, pressed && styles.patternsPressed]}
-            onPress={() => router.push('/board')}
+            onPress={() => router.push({ pathname: '/board', params: { from: 'profile' } })}
             accessibilityRole="button"
             accessibilityLabel="Board">
             <Icon name="chart" size={18} color={V2.legend} />

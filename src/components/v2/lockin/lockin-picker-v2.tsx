@@ -103,7 +103,7 @@ export function LockInPickerV2() {
       {/* The Board left the bottom bar (v4 shell, spec 21 §E): it opens from here and from Profile. */}
       <ShellTopBar
         title="Lock in"
-        right={<ShellIconButton glyph="board" label="Board" onPress={() => router.push('/board')} />}
+        right={<ShellIconButton glyph="board" label="Board" onPress={() => router.push({ pathname: '/board', params: { from: 'lock-in' } })} />}
       />
       <ScrollView
         contentContainerStyle={[styles.body, { paddingBottom: 32 + footerClearance }]}
