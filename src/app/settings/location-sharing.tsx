@@ -137,6 +137,15 @@ export default function LocationSharingScreen() {
           ))}
 
           <DetailSection>Time limit</DetailSection>
+          {/* A one-off share (Where u at? → Share for 1 hr) has its own end time, separate from the
+              default below. Without this line the screen read "Until I turn it off" while a share
+              that ends in an hour was running (2026-12-16 sim run). */}
+          {state.sharing_now && state.expires_at ? (
+            <Text style={styles.endsAt}>
+              Sharing now · ends at{' '}
+              {new Date(state.expires_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+            </Text>
+          ) : null}
           <View style={styles.pills}>
             {SHARING_MINUTES.map((m) => {
               const on = state.minutes === m;
@@ -224,6 +233,7 @@ function Choice({
 }
 
 const styles = StyleSheet.create({
+  endsAt: { color: '#35d07f', fontSize: 13, fontWeight: '700', marginBottom: 8 },
   choice: {
     flexDirection: 'row',
     alignItems: 'center',

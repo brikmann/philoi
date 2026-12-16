@@ -19,6 +19,9 @@ type FriendPingSheetProps = {
    *  sheet SHOWS it — a nudge that was rate-limited or reached no device must not read the same as
    *  one that buzzed a phone (0172/0207). */
   lastPing: PingResult | null;
+  /** Opens their profile. The friends list had no way to a friend's profile at all: a tap opened
+   *  this sheet, whose only action was the nudge (2026-12-16 sim run). */
+  onViewProfile?: () => void;
 };
 
 /**
@@ -47,6 +50,7 @@ export function FriendPingSheet({
   goalLabel,
   onPrimary,
   lastPing,
+  onViewProfile,
 }: FriendPingSheetProps) {
   // Locked-in status uses the live goal; otherwise the streak / last-locked-in line (no rank).
   const status = friend ? friendStatusLine(friend, lockedIn ? (goalLabel ?? 'a session') : null) : '';
@@ -86,6 +90,19 @@ export function FriendPingSheet({
             </View>
             <UiGlyph name="forward" size={14} color={Colors.spaceFaint} />
           </Pressable>
+
+          {onViewProfile ? (
+            <Pressable style={styles.act} onPress={onViewProfile} accessibilityRole="button">
+              <View style={styles.actIcon}>
+                <NavGlyph name="person" size={19} color={Colors.ink} />
+              </View>
+              <View style={styles.actText}>
+                <Text style={styles.actTitle}>View profile</Text>
+                <Text style={styles.actSub}>Their week, their places, what they&apos;re into</Text>
+              </View>
+              <UiGlyph name="forward" size={14} color={Colors.spaceFaint} />
+            </Pressable>
+          ) : null}
         </View>
       </View>
     </Modal>

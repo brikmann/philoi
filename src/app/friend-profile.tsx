@@ -160,7 +160,21 @@ export function FriendProfileView({ userId }: { userId: string }) {
     router.push({ pathname: '/dm/[friendId]', params: { friendId: userId } });
   }
 
-  async function handleBlock() {
+  // Sim QA (spec 24): Block fired on one tap from the kebab. It is not undoable from this
+  // screen, so it asks first — two buttons, inside Android's three-button cap.
+  function handleBlock() {
+    if (!myProfile) return;
+    Alert.alert(
+      'Block this person?',
+      "They won't be able to message you, and you won't see their posts or check-ins.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Block', style: 'destructive', onPress: () => void confirmBlock() },
+      ],
+    );
+  }
+
+  async function confirmBlock() {
     if (!myProfile) return;
     try {
       await blockUser(myProfile.id, userId);

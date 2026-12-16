@@ -203,6 +203,11 @@ function PeopleScreenContent() {
         goalLabel={sheetFriend ? (goalByUser.get(sheetFriend.friend_id) ?? null) : null}
         onPrimary={handleSheetPrimary}
         lastPing={lastPing}
+        onViewProfile={() => {
+          const f = sheetFriend;
+          setSheetFriend(null);
+          if (f) router.push({ pathname: '/friend-profile', params: { userId: f.friend_id } });
+        }}
       />
 
       <LockinGoalPicker

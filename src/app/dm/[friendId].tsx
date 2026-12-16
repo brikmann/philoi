@@ -8,6 +8,8 @@ import {
   StyleSheet,
   Text,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -109,9 +111,28 @@ export default function DmThreadScreen() {
   const insets = useSafeAreaInsets();
   // Messages come back oldest-first, so the newest is at the END of the list.
   const listRef = useRef<FlatList<DmThreadMessage>>(null);
+  // Follow the newest message while the reader is at the bottom, and never yank them down while
+  // they're reading back. The first jumps are instant: opened from a bell row (a Where u at? card,
+  // a photo) the thread stayed at the TOP, because one animated scrollToEnd ran before the rows
+  // and images below it had laid out (2026-12-16 sim run). Every growth re-pins until settled.
+  const atBottomRef = useRef(true);
+  const settledRef = useRef(false);
   const scrollToEnd = useCallback(() => {
-    listRef.current?.scrollToEnd({ animated: true });
+    if (!atBottomRef.current) return;
+    listRef.current?.scrollToEnd({ animated: settledRef.current });
   }, []);
+  const onListScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    atBottomRef.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 120;
+  }, []);
+  const hasMessages = thread.messages.length > 0;
+  useEffect(() => {
+    if (!hasMessages) return;
+    const t = setTimeout(() => {
+      settledRef.current = true;
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [hasMessages]);
   const [friend, setFriend] = useState<Profile | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   // 0284 on the server: the composer grows the Agora's attach row and a long-press opens the
@@ -339,6 +360,9 @@ export default function DmThreadScreen() {
                 style={styles.flatlist}
                 contentContainerStyle={styles.list}
                 onContentSizeChange={scrollToEnd}
+                onScroll={onListScroll}
+                scrollEventThrottle={100}
+                initialNumToRender={Math.max(12, Math.min(thread.messages.length, 60))}
                 keyboardShouldPersistTaps="handled"
                 ListEmptyComponent={
                   !thread.loading ? (

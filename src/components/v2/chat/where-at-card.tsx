@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/icon';
 import { V2 } from '@/components/v2/tokens';
 import { shareLiveLocationWith } from '@/lib/api/live-location';
-import { refreshLocationSharing } from '@/lib/location/engine';
+import { getLocationEngineSnapshot, refreshLocationSharing, requestLocation } from '@/lib/location/engine';
 
 // The "Where u at?" DM card (spec 23 §4; dm_messages.kind 'where_at', written by ping_where_at).
 //
@@ -18,7 +18,7 @@ import { refreshLocationSharing } from '@/lib/location/engine';
 const LIVE = '#35d07f';
 const STALE_MS = 12 * 60 * 60_000;
 
-type State = 'idle' | 'busy' | 'shared' | 'declined' | 'error';
+type State = 'idle' | 'busy' | 'shared' | 'declined' | 'error' | 'noloc';
 
 export function WhereAtCard({
   own,
@@ -44,6 +44,16 @@ export function WhereAtCard({
   async function share() {
     setState('busy');
     try {
+      // A share with location off is a promise nobody can keep: the card said "Sharing with Ava
+      // for 1 hr" on a phone that had never granted location (2026-12-16 sim run). Ask first, and
+      // only start the share once the OS says yes.
+      if (getLocationEngineSnapshot().status !== 'granted') {
+        await requestLocation();
+        if (getLocationEngineSnapshot().status !== 'granted') {
+          setState('noloc');
+          return;
+        }
+      }
       await shareLiveLocationWith(senderId, 60);
       await refreshLocationSharing();
       setState('shared');
@@ -77,6 +87,16 @@ export function WhereAtCard({
         </View>
       ) : state === 'declined' ? (
         <Text style={styles.sub}>Not now</Text>
+      ) : state === 'noloc' ? (
+        <>
+          <Text style={styles.sub}>Turn on location for Philoi to share it. Nothing was shared.</Text>
+          <View style={styles.buttons}>
+            {/* The OS already said no to the in-app ask, so a second ask is usually a no-op. */}
+            <Pressable onPress={() => void Linking.openSettings()} style={[styles.btn, styles.btnPrimary]} accessibilityRole="button">
+              <Text style={styles.btnPrimaryText}>Open settings</Text>
+            </Pressable>
+          </View>
+        </>
       ) : stale ? (
         <Text style={styles.sub}>This ask has expired.</Text>
       ) : (
