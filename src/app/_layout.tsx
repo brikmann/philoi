@@ -704,6 +704,7 @@ function RootNavigator() {
         <Stack.Screen name="grind-alike/[userId]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="add-friend" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="friend-profile" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="directions" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* philoi.app/<handle> — a profile by handle (web URLs). Static routes match first. */}
         <Stack.Screen name="[handle]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* WS3 · the 1:1 thread (MESSAGING_DM_SPEC.md, migration 0206). Keyed on the FRIEND, not on
@@ -719,7 +720,6 @@ function RootNavigator() {
         {/* §4/§7 — the two profile showcase surfaces. Both draw their own back row and both take a
             ?userId, because both render for someone else as readily as for you. */}
         <Stack.Screen name="trophy-hall" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="collection" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         {/* §8 — the composer is a modal (it's a compose flow you back out of, not a destination);
             the milestone itself is a pushed permalink, since a cheer notification navigates to it. */}
         <Stack.Screen name="milestone/new" options={{ presentation: 'modal', headerShown: false, contentStyle: modalContentStyle }} />

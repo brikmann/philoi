@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { IdentityLine } from '@/components/house/identity-line';
 import { OwnProfileIntegrationBlocks } from '@/components/integrations/profile-integration-blocks';
 import { useNavDrawer } from '@/components/nav/app-drawer';
+import { ProfileBio } from '@/components/profile/profile-bio';
 import { ProfileClubs } from '@/components/profile/profile-clubs';
 import { Icon } from '@/components/ui/icon';
 import { ShellIconButton, ShellTopBar } from '@/components/v2/shell/shell-top-bar';
@@ -105,6 +106,8 @@ export function ProfileV2Screen() {
                 </Text>
                 {profile.handle ? <Text style={styles.handle}>@{profile.handle}</Text> : null}
                 <IdentityLine userId={profile.id} university={profile.university} style={styles.patron} numberOfLines={2} />
+                {/* Spec 24 #11 (mock G): the bio sits under the handle, the same place visitors see it. */}
+                <ProfileBio bio={profile.bio} style={styles.bio} />
               </View>
             </View>
 
@@ -125,9 +128,6 @@ export function ProfileV2Screen() {
               </Pressable>
             </View>
           </View>
-
-          {/* ③ bio */}
-          {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
 
           {/* ④ stats row */}
           <View style={styles.stats}>
@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
     borderColor: V2.line,
   },
   ghostText: { color: V2.ink, fontFamily: Fonts.bodyBold, fontSize: 13 },
-  bio: { color: V2.ink, fontFamily: Fonts.body, fontSize: 14, lineHeight: 20 },
+  bio: { color: V2.ink, marginTop: 4 },
   stats: {
     flexDirection: 'row',
     backgroundColor: V2.card,

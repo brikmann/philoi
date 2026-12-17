@@ -186,7 +186,7 @@ export default function TrophyHallScreen() {
             </View>
           ) : null}
 
-          {collection && userId ? <TitlesGroup userId={userId} collection={collection} isOwner={isOwner} /> : null}
+          {collection && userId ? <TitlesGroup collection={collection} isOwner={isOwner} /> : null}
 
           {showLadders ? (
             <View style={styles.group}>
@@ -299,7 +299,7 @@ export default function TrophyHallScreen() {
  * for the app), so it stays here as a quieter second row with the equipped one marked. It is the
  * one non-earned thing in the hall, and the row's label says so.
  */
-function TitlesGroup({ userId, collection, isOwner }: { userId: string; collection: PublicCollection; isOwner: boolean }) {
+function TitlesGroup({ collection, isOwner }: { collection: PublicCollection; isOwner: boolean }) {
   const router = useRouter();
   const equipped = collection.loadout.title ?? null;
   const owned = collection.items.flatMap((c) => {
@@ -362,10 +362,6 @@ function TitlesGroup({ userId, collection, isOwner }: { userId: string; collecti
           <Text style={styles.hideLink}>Change your title in the loadout ›</Text>
         </Pressable>
       ) : null}
-      {/* The profile's old Collection entry, moved here: the closet is part of the flex, not the page. */}
-      <Pressable onPress={() => router.push({ pathname: '/collection', params: { userId } })} hitSlop={8} accessibilityRole="button">
-        <Text style={styles.hideLink}>Full collection ›</Text>
-      </Pressable>
     </View>
   );
 }

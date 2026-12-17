@@ -12,6 +12,7 @@ import { ProfileHero } from '@/components/economy/profile-hero';
 import { ClaimHouseCard } from '@/components/house/claim-house-card';
 import { IdentityAbout, WorkingToward } from '@/components/identity/identity-card';
 import { useProfileIdentity } from '@/components/identity/use-profile-identity';
+import { ProfileBio } from '@/components/profile/profile-bio';
 import { ProfileClubs } from '@/components/profile/profile-clubs';
 import { ProfileStatsRow } from '@/components/profile/profile-flex';
 import { ShowcaseWall, useShowcaseData } from '@/components/profile/showcase-wall';
@@ -177,6 +178,8 @@ function ProfileScreen() {
               </View>
             </Pressable>
           )}
+          {/* Spec 24 #11 — under the handle and campus, here and on friend-profile. */}
+          <ProfileBio bio={profile.bio} />
         </ProfileHero>
 
         {/* Own profile only: ONE way into every editor (identity, loadout, program). */}

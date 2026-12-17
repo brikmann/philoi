@@ -1,14 +1,18 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { FlarePerimeter } from '@/components/economy/flare-perimeter';
 import { ProfileHero } from '@/components/economy/profile-hero';
-import { FriendProfileIntegrationBlocks } from '@/components/integrations/profile-integration-blocks';
+import { resolveCosmetics } from '@/components/identity-v2/equipped';
+import { FlameBadge } from '@/components/identity-v2/renderers';
+import { FriendListeningBlock, FriendProfileIntegrationBlocks } from '@/components/integrations/profile-integration-blocks';
 import { IdentityAbout, WorkingToward } from '@/components/identity/identity-card';
 import { useProfileIdentity } from '@/components/identity/use-profile-identity';
 import { LiveStatusBadge } from '@/components/live-status-badge';
+import { ProfileBio } from '@/components/profile/profile-bio';
 import { ProfileStatsRow } from '@/components/profile/profile-flex';
 import { ShowcaseWall, useShowcaseData } from '@/components/profile/showcase-wall';
 import { useTrophyHall } from '@/hooks/use-trophy-hall';
@@ -19,14 +23,18 @@ import { SpaceHeader, SpaceIconButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { useMotionActive } from '@/hooks/use-motion-active';
 import { usePresenceOf } from '@/hooks/use-presence';
 import { usePublicLoadout } from '@/hooks/use-public-loadouts';
+import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth/auth-context';
 import { respondFriendRequest, sendFriendRequest } from '@/lib/api/friend-requests';
 import { removeFriend } from '@/lib/api/friends';
 import { fetchRelationshipWith } from '@/lib/api/leaderboard-social';
+import { fetchFriendAlertMutes, setFriendAlertMuted } from '@/lib/api/presence';
 import { fetchProfileById } from '@/lib/api/profile';
+import { campfireUrl } from '@/lib/api/rooms';
 import { blockUser } from '@/lib/api/agora';
 import { getErrorMessage } from '@/lib/errors';
 import type { Profile, ProfileRelationship } from '@/types/database';
@@ -110,12 +118,30 @@ export function FriendProfileView({ userId }: { userId: string }) {
   const [relationship, setRelationship] = useState<ProfileRelationship>('none');
   const [relationshipBusy, setRelationshipBusy] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // Spec 23's per-friend arrival mute, surfaced in this ⋯ sheet too (mock H). null = not read yet.
+  const [alertsMuted, setAlertsMuted] = useState<boolean | null>(null);
+  // Their flare around the screen edge (mock G) only while this screen is the one on top.
+  const motionActive = useMotionActive();
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
     if (!userId || userId === myProfile?.id) return;
     fetchProfileById(userId).then(setProfile).catch(() => {});
     fetchRelationshipWith(userId).then(setRelationship).catch(() => {});
   }, [userId, myProfile?.id]);
+
+  useEffect(() => {
+    if (!userId || relationship !== 'friends') return;
+    let current = true;
+    fetchFriendAlertMutes()
+      .then((muted) => {
+        if (current) setAlertsMuted(muted.has(userId));
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [userId, relationship]);
 
   useEffect(() => {
     if (profile) track('friend_profile_viewed', { user_id: profile.id });
@@ -175,19 +201,8 @@ export function FriendProfileView({ userId }: { userId: string }) {
     );
   }
 
-  // spec 24 N3: there was no way to unfriend. Quiet on purpose: they aren't told.
-  function handleRemoveFriend() {
-    const name = profile?.display_name?.split(' ')[0] ?? 'them';
-    Alert.alert(
-      `Remove ${name} as a friend?`,
-      "They won't be told. You'll stop seeing each other on the map, and live location sharing between you ends.",
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => void confirmRemoveFriend() },
-      ],
-    );
-  }
-
+  // spec 24 #13 (mock H): the confirm lives in ReportBlockSheet; this is what Remove runs. Quiet on
+  // purpose — they aren't told. remove_friend ends live shares and (0341) clears arrival mutes.
   async function confirmRemoveFriend() {
     try {
       await removeFriend(userId);
@@ -196,7 +211,28 @@ export function FriendProfileView({ userId }: { userId: string }) {
       return;
     }
     setRelationship('none');
+    setAlertsMuted(null);
   }
+
+  async function toggleArrivalAlerts() {
+    const next = !alertsMuted;
+    setAlertsMuted(next);
+    try {
+      await setFriendAlertMuted(userId, next);
+    } catch (e) {
+      setAlertsMuted(!next);
+      Alert.alert("Couldn't change that", getErrorMessage(e, 'Try again.'));
+    }
+  }
+
+  const shareUrl = campfireUrl(profile.handle);
+  function handleShare() {
+    if (!shareUrl) return;
+    void Share.share({ message: `${profile?.display_name ?? 'Someone'} on Philoi: https://${shareUrl}` }).catch(() => {});
+  }
+
+  const firstName = profile.display_name?.split(' ')[0] || 'them';
+  const flare = loadout.flare?.flare;
 
   async function confirmBlock() {
     if (!myProfile) return;
@@ -237,7 +273,11 @@ export function FriendProfileView({ userId }: { userId: string }) {
           handle={profile.handle}
           avatarUrl={profile.avatar_url}
           loadout={loadout}
-          avatarSize={66}>
+          avatarSize={66}
+          // Spec 24 #12 (mock G): THEIR frame round the avatar and THEIR flame beside the name. Both
+          // come off their public loadout only, so the viewer's own gear can never land here.
+          showHalo
+          nameBadge={loadout.flame ? <FlameBadge ramp={resolveCosmetics(loadout).flameColor} size={20} disc={false} /> : null}>
           {/* QA3 · no rank strip on a profile — tier, division and board position stay off every
               profile, competition switch or not. Standings is where a placement lives. */}
           {profile.university || relationship === 'friends' ? (
@@ -254,8 +294,14 @@ export function FriendProfileView({ userId }: { userId: string }) {
               ) : null}
             </View>
           ) : null}
+          {/* Spec 24 #11 (mock G): their bio under the handle line. */}
+          <ProfileBio bio={profile.bio} />
           <LiveStatusBadge presence={presence} variant="pill" lastActive />
         </ProfileHero>
+
+        {/* Spec 24 #6b (mock C): "Listening now", under the bio. Friends only, and only while they
+            share it — the server returns no song otherwise, so the block simply isn't there. */}
+        {relationship === 'friends' && <FriendListeningBlock userId={userId} style={styles.listening} />}
 
         <View style={styles.acts}>
           {relationship === 'incoming' ? (
@@ -300,19 +346,37 @@ export function FriendProfileView({ userId }: { userId: string }) {
             Trophy Hall door — retired-economy cosmetics stay off profiles. */}
         <WorkingToward identity={identity} />
         <IdentityAbout identity={identity} />
-        {/* CORE-1 §E.24 (mock 33): Listening to · This week · Going, under THEIR switches. Friends
-            only — get_profile_week returns nothing to anyone else, and never their Strava (§B). */}
+        {/* CORE-1 §E.24 (mock 33): This week · Going, under THEIR switches (Listening now sits
+            under the bio above). Friends only — get_profile_week returns nothing to anyone else,
+            and never their Strava (§B). */}
         {relationship === 'friends' && <FriendProfileIntegrationBlocks userId={userId} style={styles.integrations} />}
         <ProfileStatsRow hall={theirHall} prCount={null} />
         <ShowcaseWall userId={userId} isOwn={false} identity={identity} prs={[]} longest={showcase.longest} />
       </ScrollView>
+
+      {/* Spec 24 #12 (mock G): their flare glows round the screen edge, at rest (tier 1) — never
+          a lock-in surge, which only the owner's own screen can know. Off while another screen is
+          on top, the app is backgrounded, or Reduce Motion is on (the perimeter always breathes). */}
+      {flare && motionActive && !reduceMotion ? (
+        <View style={StyleSheet.absoluteFill} pointerEvents="none" collapsable={false}>
+          <FlarePerimeter colour={flare.colour} effect={flare.effect} tier={1} />
+        </View>
+      ) : null}
 
       <ReportBlockSheet
         visible={moreOpen}
         onClose={() => setMoreOpen(false)}
         onReport={() => router.push({ pathname: '/report', params: { userId } })}
         onBlock={handleBlock}
-        onRemoveFriend={relationship === 'friends' ? handleRemoveFriend : undefined}
+        onShare={shareUrl ? handleShare : undefined}
+        arrivalAlerts={
+          relationship === 'friends' && alertsMuted !== null ? { muted: alertsMuted, onToggle: () => void toggleArrivalAlerts() } : undefined
+        }
+        removeFriend={
+          relationship === 'friends'
+            ? { firstName, avatarUrl: profile.avatar_url, onConfirm: () => void confirmRemoveFriend() }
+            : undefined
+        }
       />
     </SafeAreaView>
   );
@@ -332,6 +396,7 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.six,
   },
   integrations: { marginVertical: Spacing.three },
+  listening: { marginTop: Spacing.three },
   // Friend tag + university, one line under the title inside the card.
   metaRow: {
     flexDirection: 'row',

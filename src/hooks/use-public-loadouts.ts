@@ -41,6 +41,20 @@ const genListeners = new Set<() => void>();
 // the new one is in hand, which is what makes the refresh invisible when nothing changed.
 const stale = new Set<string>();
 
+// ── 5-MINUTE TTL (spec 24 #12) ──
+//
+// When each id was last read. An entry older than this is re-read the next time any surface mounts
+// or changes its id set — the same "keep the old snapshot on screen until the new one lands" path a
+// stale mark takes, so an expiry never blanks anyone's gear. Focus invalidation (below) still forces
+// a re-read sooner on the long-lived surfaces.
+export const PUBLIC_LOADOUT_TTL_MS = 5 * 60 * 1000;
+const fetchedAt = new Map<string, number>();
+
+function needsRead(id: string, now: number): boolean {
+  if (!cache.has(id) || stale.has(id)) return true;
+  return now - (fetchedAt.get(id) ?? 0) > PUBLIC_LOADOUT_TTL_MS;
+}
+
 function subscribeGeneration(listener: () => void): () => void {
   genListeners.add(listener);
   return () => genListeners.delete(listener);
@@ -125,7 +139,8 @@ export function usePublicLoadouts(userIds: (string | null | undefined)[]): Recor
 
   useEffect(() => {
     const ids = key ? key.split(',') : [];
-    const wanted = ids.filter((id) => !cache.has(id) || stale.has(id));
+    const now = Date.now();
+    const wanted = ids.filter((id) => needsRead(id, now));
     // Terminates: the fetch below seeds every id it asked for and clears its stale mark before it
     // bumps, so the re-run those deps cause finds nothing wanted and returns here.
     if (wanted.length === 0) return;
@@ -142,9 +157,11 @@ export function usePublicLoadouts(userIds: (string | null | undefined)[]): Recor
       // nothing equipped, which otherwise stay "missing" forever and refetch on every scroll. On a
       // re-read this is also what retires a slot the person has since UNEQUIPPED; merging onto the
       // old entry would leave the removed halo on their row until the app restarted.
+      const readAt = Date.now();
       for (const id of wanted) {
         cache.set(id, {});
         stale.delete(id);
+        fetchedAt.set(id, readAt);
       }
       for (const row of data ?? []) {
         const item = getItem(row.cosmetic_key);

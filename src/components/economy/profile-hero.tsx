@@ -62,6 +62,7 @@ export function ProfileHero({
   motion = 'full',
   title,
   nameSuffix,
+  nameBadge,
   showHalo = false,
   trailing,
   footer,
@@ -86,6 +87,9 @@ export function ProfileHero({
   title?: ReactNode;
   /** Plain text after the name — never on fire (BurningName's `suffix`). */
   nameSuffix?: ReactNode;
+  /** A small graphic right after the name (a View, so not inside the name's Text) — spec 24 #12:
+   *  someone else's equipped flame beside their name (mock G). */
+  nameBadge?: ReactNode;
   /** Draw the equipped Halo around the avatar. Off by default — profiles show the plain avatar; only
    *  the legacy loadout previews (where you equip one) turn it on. */
   showHalo?: boolean;
@@ -127,6 +131,7 @@ export function ProfileHero({
                   <BurningName userId={userId} style={styles.name} suffix={nameSuffix} hero fit>
                     {name}
                   </BurningName>
+                  {nameBadge ? <View style={styles.nameBadge}>{nameBadge}</View> : null}
                 </View>
                 {handle ? (
                   <Text style={styles.handle} numberOfLines={1}>
@@ -228,6 +233,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     minWidth: 0,
+  },
+  nameBadge: {
+    marginLeft: 6,
+    flexShrink: 0,
   },
   name: {
     fontFamily: Fonts.bodyBold,

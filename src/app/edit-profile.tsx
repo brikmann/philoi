@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Screen } from '@/components/ui/screen';
 import { SpaceButton, SpaceCard, SpaceHeader, SPACE_GUTTER } from '@/components/ui/space-kit';
@@ -13,12 +13,16 @@ import { updateProfile, uploadAvatar } from '@/lib/api/profile';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
 
+/** Spec 24 #11. The DB allows 160 (profiles_bio_length); the product cap is 150. */
+const BIO_MAX = 150;
+
 export default function EditProfileScreen() {
   const router = useRouter();
   const { session, profile, refreshProfile } = useAuth();
   const [displayName, setDisplayName] = useState(profile?.display_name ?? '');
   const [handle, setHandle] = useState(profile?.handle ?? '');
   const [university, setUniversity] = useState(profile?.university ?? '');
+  const [bio, setBio] = useState(profile?.bio ?? '');
   const [avatarUri, setAvatarUri] = useState<string | null>(profile?.avatar_url ?? null);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -57,7 +61,7 @@ export default function EditProfileScreen() {
     setSaving(true);
     setError(null);
     try {
-      await updateProfile(session.user.id, { handle, university, displayName });
+      await updateProfile(session.user.id, { handle, university, displayName, bio });
       await refreshProfile();
       router.back();
     } catch (e) {
@@ -72,7 +76,8 @@ export default function EditProfileScreen() {
     // none, and on iOS the only way out was saving (2026-12-16 sim run).
     <Screen padded={false} edges={['top']}>
       <SpaceHeader title="Edit profile" />
-      <View style={styles.container}>
+      {/* Scrolls now that the bio made the form taller than a small phone with the keyboard up. */}
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
 
       <Pressable
         onPress={handlePickAvatar}
@@ -122,12 +127,33 @@ export default function EditProfileScreen() {
             maxLength={80}
           />
         </View>
+        {/* Spec 24 #11: plain text everywhere it shows (links never become tappable), emoji allowed.
+            Counted in UTF-16 units like the input's maxLength, so the counter and the cap agree. */}
+        <View style={styles.field}>
+          <View style={styles.labelRow}>
+            <Text style={styles.label}>Bio</Text>
+            <Text style={[styles.counter, bio.length >= BIO_MAX && styles.counterFull]}>
+              {bio.length}/{BIO_MAX}
+            </Text>
+          </View>
+          <TextInput
+            placeholder="A line about you"
+            value={bio}
+            onChangeText={setBio}
+            maxLength={BIO_MAX}
+            multiline
+            textAlignVertical="top"
+            style={styles.bioInput}
+            accessibilityLabel="Bio"
+            accessibilityHint={`Up to ${BIO_MAX} characters`}
+          />
+        </View>
 
         {error && <Text style={styles.error}>{error}</Text>}
       </SpaceCard>
 
       <SpaceButton label="Save changes" onPress={handleSave} loading={saving} disabled={uploadingAvatar} />
-      </View>
+      </ScrollView>
     </Screen>
   );
 }
@@ -137,6 +163,7 @@ const styles = StyleSheet.create({
     gap: Spacing.four,
     paddingTop: Spacing.four,
     paddingHorizontal: SPACE_GUTTER,
+    paddingBottom: Spacing.six,
   },
   avatarPicker: {
     alignItems: 'center',
@@ -186,6 +213,23 @@ const styles = StyleSheet.create({
   },
   field: {
     gap: 6,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+  },
+  counter: {
+    fontFamily: Fonts.body,
+    fontSize: 11,
+    color: Colors.spaceFaint,
+    fontVariant: ['tabular-nums'],
+  },
+  counterFull: {
+    color: Colors.navEmber2,
+  },
+  bioInput: {
+    minHeight: 84,
   },
   // SpaceSection's uppercase label, inline over its field.
   label: {

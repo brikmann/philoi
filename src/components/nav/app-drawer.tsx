@@ -65,7 +65,6 @@ const YOU_ROWS: NavRow[] = [
     ? [{ key: 'events', label: 'Events', icon: 'profile', glyph: 'calendar', route: '/events', match: ['/events', '/event'] } satisfies NavRow]
     : []),
   { key: 'customize', label: 'Customize', icon: 'customize', route: '/loadout', match: ['/loadout', '/inventory', '/cosmetic-gallery'] },
-  { key: 'collection', label: 'Collection', icon: 'inventory', route: '/collection' },
   // Mock 3: the PLUS chip marks the row for everyone (it names the tier, it isn't a "you have it" badge).
   { key: 'plus', label: 'Philoi+', icon: 'philoi-plus', route: '/paywall', match: ['/paywall', '/purchase-success', '/plus-success'], badge: 'PLUS' },
 ];

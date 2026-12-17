@@ -22,8 +22,9 @@ import { getLockInMusicOn, setLockInMusicOn } from '@/lib/integration-prefs';
 //
 // Proof it works: a live "Listening now" card from spotify-now-playing, polled every 30 s ONLY while
 // this screen is focused (useMyNowPlaying). Then where it shows:
-//   "On my profile while I'm listening" — profiles.show_now_playing, OFF by default. The column is
-//     §F's (0323); until it lands the write fails and the switch says so.
+//   "Share what I'm listening to" (spec 24 #6b) — profiles.show_now_playing, OFF by default (0323;
+//     column default false). On: friends see the Spotify ring on your map avatar and "Listening now"
+//     on your profile, only while something is playing. Friends-only, block-aware, server-side.
 //   "In my lock-ins" — device-local, ON: record the song a lock-in started to (lock_in_music, 0324).
 // Spotify attribution (logo + "Play on Spotify") on the card, per Spotify Developer Policy II.4.
 export default function SpotifySettingsScreen() {
@@ -75,9 +76,9 @@ export default function SpotifySettingsScreen() {
     setOnProfile(v);
     try {
       await setShowNowPlaying(userId, v);
-    } catch {
+    } catch (e) {
       setOnProfile(!v);
-      Alert.alert('Not available yet', 'Showing your music on your profile arrives with the next update.');
+      Alert.alert('Couldn’t change that', getErrorMessage(e, 'Try again in a moment.'));
     }
   }
 
@@ -127,8 +128,8 @@ export default function SpotifySettingsScreen() {
             <DetailSection>Where it shows</DetailSection>
             <View style={detailStyles.card}>
               <DetailSwitchRow
-                title="On my profile while I'm listening"
-                sub={'Friends see “Listening to …” with a link to play it on Spotify, only while it’s playing.'}
+                title="Share what I'm listening to"
+                sub="Friends see the song on your map avatar and your profile, with a link to play it on Spotify. Only while it’s playing. Off by default."
                 value={onProfile}
                 onChange={(v) => void toggleProfile(v)}
               />

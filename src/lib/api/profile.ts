@@ -116,7 +116,7 @@ export async function fetchMyStreak(userId: string): Promise<{ current_streak: n
 
 export async function updateProfile(
   userId: string,
-  input: { handle: string; university: string; displayName?: string }
+  input: { handle: string; university: string; displayName?: string; bio?: string }
 ): Promise<void> {
   const normalizedHandle = normalizeHandle(input.handle);
   if (normalizedHandle.length < 3) {
@@ -132,6 +132,9 @@ export async function updateProfile(
       university: input.university.trim() || null,
       // Only when the caller edits it, and never blanked: a name is how friends find you.
       ...(input.displayName !== undefined && input.displayName.trim() ? { display_name: input.displayName.trim() } : {}),
+      // Spec 24 #11. Blank clears it (NULL, the same "no bio" value set_my_bio stores). The
+      // on_profile_ugc_filter trigger runs it through the same word filter as posts.
+      ...(input.bio !== undefined ? { bio: input.bio.trim() || null } : {}),
     })
     .eq('id', userId);
 

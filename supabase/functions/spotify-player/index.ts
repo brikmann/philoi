@@ -26,6 +26,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 import { corsHeaders } from '../_shared/cors.ts';
+import { shareOwnNowPlaying } from '../_shared/now-playing-cache.ts';
 import {
   forgetConnection,
   getNowPlaying,
@@ -130,6 +131,8 @@ function grantCoversControl(scopes: string | null | undefined): boolean {
 
 async function now(admin: SupabaseClient, userId: string): Promise<PlayerResponse> {
   const [nowPlaying, connection] = await Promise.all([getNowPlaying(admin, userId), loadConnection(admin, userId)]);
+  // spec 24 #6b: this read also feeds friends' "Listening now", so their views spend no extra read.
+  await shareOwnNowPlaying(admin, userId, nowPlaying);
   if (!connection) return result('now', nowPlaying.connected, nowPlaying, 'unavailable', nowPlaying.reason);
   return result('now', true, nowPlaying, grantCoversControl(connection.scopes) ? 'ok' : 'reconnect', nowPlaying.reason);
 }
