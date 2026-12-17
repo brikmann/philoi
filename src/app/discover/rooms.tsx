@@ -8,6 +8,7 @@ import { Icon } from '@/components/ui/icon';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { SpaceHeader } from '@/components/ui/space-kit';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import type { Branding } from '@/lib/api/branding';
 import { fetchDiscoverRooms, joinRoomFromCard, openRoom, type DiscoverRoom } from '@/lib/api/discover';
 import { fetchMyGroups } from '@/lib/api/groups';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -17,7 +18,7 @@ import { useAuth } from '@/lib/auth/auth-context';
 // gate) are ss1's; this is the discovery surface. A code-gated room shows a lock and its Join routes
 // to ss1's gate screen (384), which lists the owner and mods to message for the code.
 
-type Mine = { id: string; name: string; emoji: string; sub: string; online: number };
+type Mine = { id: string; name: string; branding: Branding; sub: string; online: number };
 
 export default function RoomsBrowse() {
   const router = useRouter();
@@ -41,7 +42,7 @@ export default function RoomsBrowse() {
           groups.map((g) => ({
             id: g.id,
             name: g.name,
-            emoji: g.emoji,
+            branding: g as typeof g & Branding,
             sub: [g.course_code, g.role === 'owner' ? 'you own it' : g.role === 'admin' ? 'moderator' : null].filter(Boolean).join(' · ') || 'Room',
             online: online.get(g.id) ?? 0,
           })),
@@ -105,7 +106,7 @@ export default function RoomsBrowse() {
         {mineShown.length > 0 ? <SectionHead title="Your rooms" /> : null}
         <View style={styles.cards}>
           {mineShown.map((m) => (
-            <CoverCard key={m.id} id={m.id} emoji={m.emoji} title={m.name} sub={m.sub} online={m.online} onPress={() => openRoom(router, m.id)} />
+            <CoverCard key={m.id} id={m.id} branding={m.branding} title={m.name} sub={m.sub} online={m.online} onPress={() => openRoom(router, m.id)} />
           ))}
         </View>
 
@@ -116,7 +117,7 @@ export default function RoomsBrowse() {
             <CoverCard
               key={r.id}
               id={r.id}
-              emoji={r.emoji}
+              branding={r}
               title={r.name}
               sub={[`${r.member_count} ${r.member_count === 1 ? 'member' : 'members'}`, r.course_code, r.join_policy === 'code' ? 'code to join' : null]
                 .filter(Boolean)

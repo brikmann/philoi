@@ -16,6 +16,7 @@ import {
   type DiscoverRoom,
   type PersonCard,
 } from '@/lib/api/discover';
+import type { Branding } from '@/lib/api/branding';
 import { fetchSuggestedForests, type SuggestedForest } from '@/lib/api/interests';
 import { useAuth } from '@/lib/auth/auth-context';
 import { clearInterestsPending } from '@/lib/interests-flow';
@@ -98,7 +99,7 @@ export default function YourPeople() {
             <CoverCard
               key={c.id}
               id={c.id}
-              emoji={c.emoji}
+              branding={c as typeof c & Branding}
               title={c.name}
               tagline={c.purpose}
               sub={c.because ? `matches ${c.because}` : `${c.member_count} members`}
@@ -111,7 +112,7 @@ export default function YourPeople() {
             <CoverCard
               key={r.id}
               id={r.id}
-              emoji={r.emoji}
+              branding={r}
               title={r.name}
               sub={profile?.university && r.school === profile.university ? 'your school' : `${r.member_count} members`}
               online={r.online_count}

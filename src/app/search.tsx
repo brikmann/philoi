@@ -211,7 +211,7 @@ export default function SearchScreen() {
                 <CoverCard
                   key={c.id}
                   id={c.id}
-                  emoji={c.emoji}
+                  branding={c}
                   title={c.name}
                   tagline={c.purpose}
                   sub={`Circle · ${c.member_count} ${c.member_count === 1 ? 'member' : 'members'}`}
@@ -230,7 +230,7 @@ export default function SearchScreen() {
                 <CoverCard
                   key={room.id}
                   id={room.id}
-                  emoji={room.emoji}
+                  branding={room}
                   title={room.name}
                   sub={`Room · ${room.member_count} ${room.member_count === 1 ? 'member' : 'members'}${room.course_code ? ` · ${room.course_code}` : ''}`}
                   online={room.online_count}

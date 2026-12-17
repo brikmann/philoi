@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CampfireBannerArt } from '@/components/campfire-banner-art';
 import { CampfireBannerPicker } from '@/components/campfire-banner-picker';
 import { CampfireEmojiPicker } from '@/components/campfire/campfire-emoji-picker';
+import { BrandingEditor, EMPTY_BRANDING } from '@/components/discover/branding-editor';
 import { PrivacySelector } from '@/components/privacy-selector';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { Screen } from '@/components/ui/screen';
@@ -15,6 +16,7 @@ import { UiGlyph } from '@/components/ui/ui-glyph';
 import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useGroup } from '@/hooks/use-group';
+import { setGroupBranding, type Branding, type BrandingValue } from '@/lib/api/branding';
 import { setCampfireBanner, updateCampfireHouseRules, updateCampfirePrivacy, updateGroup } from '@/lib/api/groups';
 import { DEFAULT_LOADOUT, getItem } from '@/lib/economy/catalog';
 import { getErrorMessage } from '@/lib/errors';
@@ -68,6 +70,10 @@ export default function EditGroupScreen() {
   const [emoji, setEmoji] = useState('🔥');
   const [bannerId, setBannerId] = useState<string | null>(null);
   const [bannerPickerOpen, setBannerPickerOpen] = useState(false);
+  // Spec 24 item 1 (0339): the room's Search card. groups(*) carries the columns; the generated
+  // Group type predates them.
+  const savedBranding = brandingOf(group);
+  const [branding, setBranding] = useState<BrandingValue>(EMPTY_BRANDING);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,6 +87,7 @@ export default function EditGroupScreen() {
     setHouseRule(group.house_rule ?? '');
     setEmoji(group.emoji || '🔥');
     setBannerId(group.banner_item_id);
+    setBranding(brandingOf(group));
   }, [group]);
 
   async function handleSave() {
@@ -103,6 +110,15 @@ export default function EditGroupScreen() {
       // they were legitimately editing the name.
       if (group && bannerId !== group.banner_item_id) {
         await setCampfireBanner(groupId, bannerId);
+      }
+      // Owner or admin (set_group_branding gates on is_campfire_admin), written only when it moved.
+      if (
+        group &&
+        (branding.cover_url !== savedBranding.cover_url ||
+          branding.logo_url !== savedBranding.logo_url ||
+          branding.brand_color !== savedBranding.brand_color)
+      ) {
+        await setGroupBranding(groupId, branding);
       }
       // Owner-only RPC — a member editing here would already have been stopped by the update above,
       // but the house rules carry their own check server-side either way.
@@ -163,6 +179,10 @@ export default function EditGroupScreen() {
             <Text style={styles.bannerLabel}>{bannerName(bannerId)}</Text>
             <UiGlyph name="forward" size={14} color={Colors.spaceFaint} />
           </Pressable>
+
+          {/* How the room looks in Search (spec 24 mock A). Saves with the form, like the banner. */}
+          <Text style={styles.lbl}>Cover, logo and colour</Text>
+          <BrandingEditor id={groupId} name={name || group?.name || 'Your room'} value={branding} onChange={setBranding} />
 
           <Text style={styles.lbl}>Who can join</Text>
           <PrivacySelector value={privacy} onChange={setPrivacy} />
@@ -232,6 +252,11 @@ export default function EditGroupScreen() {
       />
     </Screen>
   );
+}
+
+function brandingOf(group: object | null | undefined): BrandingValue {
+  const b = (group ?? {}) as Branding;
+  return { cover_url: b.cover_url ?? null, logo_url: b.logo_url ?? null, brand_color: b.brand_color ?? null };
 }
 
 /** The banner's display name, or the base hearth's when nothing has been chosen. */

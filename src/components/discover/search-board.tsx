@@ -33,6 +33,7 @@ import {
   type PersonCard,
   type TrendingTopic,
 } from '@/lib/api/discover';
+import type { Branding } from '@/lib/api/branding';
 import { fetchForests } from '@/lib/api/forests';
 import { fetchSuggestedForests } from '@/lib/api/interests';
 
@@ -46,7 +47,7 @@ import { fetchSuggestedForests } from '@/lib/api/interests';
  * discoverable rooms) plus 0299's topic counts — nothing here is ranked by engagement.
  */
 
-type Club = { id: string; name: string; emoji: string; tagline: string | null; why: string | null; online: number; mine: boolean };
+type Club = { id: string; name: string; branding: Branding; tagline: string | null; why: string | null; online: number; mine: boolean };
 
 export function SearchBoard({ onOpenFeed }: { onOpenFeed: () => void }) {
   const router = useRouter();
@@ -136,7 +137,7 @@ export function SearchBoard({ onOpenFeed }: { onOpenFeed: () => void }) {
                 key={r.id}
                 id={r.id}
                 width={220}
-                emoji={r.emoji}
+                branding={r}
                 title={r.name}
                 sub={`${r.member_count} in`}
                 online={r.online_count}
@@ -159,7 +160,7 @@ export function SearchBoard({ onOpenFeed }: { onOpenFeed: () => void }) {
                 key={c.id}
                 id={c.id}
                 width={220}
-                emoji={c.emoji}
+                branding={c.branding}
                 title={c.name}
                 sub={c.why}
                 tagline={c.tagline}
@@ -208,7 +209,7 @@ async function fetchClubs(): Promise<Club[]> {
   const out: Club[] = suggested.map((f) => ({
     id: f.id,
     name: f.name,
-    emoji: f.emoji,
+    branding: f as typeof f & Branding,
     tagline: f.purpose,
     why: f.because ? `matches ${f.because}` : f.member_count >= POPULAR_MEMBERS ? '★ Popular' : null,
     online: f.locked_in_now,
@@ -221,7 +222,7 @@ async function fetchClubs(): Promise<Club[]> {
     out.push({
       id: f.id,
       name: f.name,
-      emoji: f.emoji,
+      branding: f as typeof f & Branding,
       tagline: f.purpose,
       why: f.member_count >= POPULAR_MEMBERS ? `★ Popular · ${f.member_count} members` : `${f.member_count} members`,
       online: f.locked_in_now,

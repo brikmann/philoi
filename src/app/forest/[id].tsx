@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AgoraCard } from '@/components/agora/agora-card';
 import { AgoraCommentsSheet } from '@/components/agora/agora-comments-sheet';
 import { ClubWeekCard } from '@/components/club/club-week-card';
+import { ForestBrandingSheet } from '@/components/discover/branding-editor';
 import { ForestAvatar, ForestSheet, SheetRow } from '@/components/forests/forest-bits';
 import { ForestCampfireSheet } from '@/components/forests/forest-campfire-sheet';
 import { ForestReportSheet } from '@/components/forests/forest-report-sheet';
@@ -83,6 +84,7 @@ export default function ForestScreen() {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [brandingOpen, setBrandingOpen] = useState(false);
   const [campfireOpen, setCampfireOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [closeOpen, setCloseOpen] = useState(false);
@@ -564,6 +566,15 @@ export default function ForestScreen() {
             />
             {forest.is_owner ? (
               <SheetRow
+                label="Cover, logo and colour"
+                onPress={() => {
+                  setMenuOpen(false);
+                  setBrandingOpen(true);
+                }}
+              />
+            ) : null}
+            {forest.is_owner ? (
+              <SheetRow
                 label="Close this forest"
                 danger
                 onPress={() => {
@@ -581,6 +592,9 @@ export default function ForestScreen() {
             onClose={() => setReportOpen(false)}
             onReported={() => Alert.alert('Reported', 'Thanks — a person will look at this forest.')}
           />
+
+          {/* Spec 24 item 1: the Search card's cover, logo and colour. Owner only (0339). */}
+          <ForestBrandingSheet forestId={forest.id} name={forest.name} visible={brandingOpen} onClose={() => setBrandingOpen(false)} />
 
           <ForestCampfireSheet
             forestId={forest.id}

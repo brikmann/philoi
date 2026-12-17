@@ -1,6 +1,7 @@
 import type { PostgrestError } from '@supabase/supabase-js';
 import type { useRouter } from 'expo-router';
 
+import type { Branding } from '@/lib/api/branding';
 import { isMissingOnServer } from '@/lib/api/chat';
 import { joinForest } from '@/lib/api/forests';
 import { fetchSuggestedPeople } from '@/lib/api/friend-requests';
@@ -183,6 +184,10 @@ export type DiscoverRoom = {
   school: string | null;
   is_member: boolean;
   last_activity_at: string | null;
+  /** 0339 · the search card's cover, logo and colour. Absent on a server without them. */
+  cover_url?: string | null;
+  logo_url?: string | null;
+  brand_color?: string | null;
 };
 
 /** 0297's list (code rooms included, never their code); before 0297, the old discoverable list. */
@@ -206,6 +211,10 @@ export async function fetchDiscoverRooms(query?: string, limit = 30): Promise<Di
     school: g.school,
     is_member: false,
     last_activity_at: null,
+    // 0339 appends these to get_discoverable_groups; the generated row type predates them.
+    cover_url: (g as typeof g & Branding).cover_url ?? null,
+    logo_url: (g as typeof g & Branding).logo_url ?? null,
+    brand_color: (g as typeof g & Branding).brand_color ?? null,
   }));
 }
 

@@ -1,4 +1,4 @@
-import { LinearGradient } from '@/components/ui/linear-gradient';
+import { Image } from 'expo-image';
 import { useCallback, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -6,6 +6,7 @@ import { ActivityDot } from '@/components/activity/activity-dot';
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import { Icon } from '@/components/ui/icon';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import { brandColorFor, initialsFor, inkOn, stableIndex, type Branding } from '@/lib/api/branding';
 import type { JoinOutcome } from '@/lib/api/discover';
 import { sendFriendRequest } from '@/lib/api/friend-requests';
 import { getErrorMessage } from '@/lib/errors';
@@ -14,7 +15,7 @@ import { getErrorMessage } from '@/lib/errors';
 // (345), the active search (349) and the browse pages (354–357) read as one system.
 //   • SectionHead — "Trending rooms ›": the header IS the link to the full browse page.
 //   • PersonTile / PersonRow — circular avatar, name, why, inline + Add.
-//   • CoverCard — gradient banner + crest + about-tagline + live pill (mocks 355/356), not a flat row.
+//   • CoverCard — cover photo on the brand colour + square logo + 2-line purpose (spec 24 mock A).
 //   • TopicTile — #topic with its post count.
 //   • JoinButton / AddButton — the inline action with busy / done states.
 
@@ -30,9 +31,7 @@ const BANNERS: readonly [string, string][] = [
 
 /** A stable banner for an id, so a room keeps its colour across screens. */
 export function bannerFor(id: string): readonly [string, string] {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return BANNERS[h % BANNERS.length];
+  return BANNERS[stableIndex(id, BANNERS.length)];
 }
 
 export function SectionHead({ title, onSeeAll, right }: { title: string; onSeeAll?: () => void; right?: ReactNode }) {
@@ -239,9 +238,44 @@ export function useJoin() {
   return { state, run, error };
 }
 
+// Mock A (spec 24 item 1): an 86px cover photo on the club's brand colour, and a 40px square logo
+// over the cover's bottom-left edge. No cover → the colour alone; no logo → initials on the colour.
+// Never an emoji. There is no blurhash column, so the colour IS the placeholder: the photo fades in
+// over it and a card never pops from blank.
+export const COVER_HEIGHT = 86;
+const LOGO_SIZE = 40;
+/** How far the logo hangs below the cover. */
+const LOGO_OVERHANG = 16;
+const ACTION_HEIGHT = 34;
+
+/** The cover + logo block on its own: Search cards and the owner's branding editor preview. */
+export function BrandCover({ id, name, branding }: { id: string; name: string; branding?: Branding | null }) {
+  const color = brandColorFor(id, branding?.brand_color);
+  const cover = branding?.cover_url || null;
+  const logo = branding?.logo_url || null;
+  return (
+    <View style={styles.brand} collapsable={false}>
+      <View style={[styles.brandCover, { backgroundColor: color }]}>
+        {cover ? (
+          <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} accessible={false} />
+        ) : null}
+      </View>
+      <View style={[styles.brandLogo, { backgroundColor: color }]}>
+        {logo ? (
+          <Image source={{ uri: logo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} accessible={false} />
+        ) : (
+          <Text style={[styles.brandInitials, { color: inkOn(color) }]} numberOfLines={1}>
+            {initialsFor(name)}
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
 export function CoverCard({
   id,
-  emoji,
+  branding,
   title,
   sub,
   tagline,
@@ -252,10 +286,11 @@ export function CoverCard({
   onPress,
 }: {
   id: string;
-  emoji: string;
+  /** cover_url / logo_url / brand_color (0339). Absent or null → the derived colour + initials. */
+  branding?: Branding | null;
   title: string;
   sub?: string | null;
-  /** The about-line on the banner ("3 runs/week · all paces"). */
+  /** The club's purpose line ("What you're reading, what to read next…"). Wraps to two lines. */
   tagline?: string | null;
   /** Live count; hidden at 0. */
   online?: number;
@@ -266,45 +301,50 @@ export function CoverCard({
   action?: ReactNode;
   onPress: () => void;
 }) {
-  const [a, b] = bannerFor(id);
+  const live = online && online > 0 ? online : 0;
   return (
     <View style={[styles.cover, width ? { width } : null]}>
       <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Open ${title}`}>
-        <LinearGradient colors={[a, b]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.banner, width ? styles.bannerSmall : null]}>
-          <View style={styles.crest}>
-            <Text style={styles.crestEmoji}>{emoji || '🔥'}</Text>
-          </View>
-          {online && online > 0 ? (
-            <View style={styles.online}>
-              <View style={styles.onlineDot} />
-              <Text style={styles.onlineText}>{online} online</Text>
-            </View>
-          ) : null}
-          {tagline ? (
-            <View style={styles.tagline}>
-              <Text style={styles.taglineText} numberOfLines={1}>
-                {tagline}
-              </Text>
-            </View>
-          ) : null}
-        </LinearGradient>
-      </Pressable>
-      <View style={styles.coverBody}>
-        <Pressable onPress={onPress} style={styles.flex}>
+        <BrandCover id={id} name={title} branding={branding} />
+        {/* No fixed height anywhere below: the purpose line always has room for its second line. */}
+        <View style={styles.coverBody}>
           <View style={styles.titleRow}>
             {locked ? <Icon name="lock" size={13} color={Colors.gold} /> : null}
             <Text style={styles.coverTitle} numberOfLines={1}>
               {title}
             </Text>
           </View>
-          {sub ? (
-            <Text style={styles.coverSub} numberOfLines={1}>
-              {sub}
+          {tagline ? (
+            <Text style={styles.coverTagline} numberOfLines={2}>
+              {tagline}
             </Text>
           ) : null}
-        </Pressable>
-        {action}
-      </View>
+          {sub || live ? (
+            <View style={styles.metaRow}>
+              {sub ? (
+                <Text style={styles.coverSub} numberOfLines={1}>
+                  {sub}
+                </Text>
+              ) : null}
+              {live ? (
+                <View style={styles.online}>
+                  <View style={styles.onlineDot} />
+                  <Text style={styles.onlineText} numberOfLines={1}>
+                    {live} locked in
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      </Pressable>
+      {/* Join sits on the cover's bottom-right edge, opposite the logo, so the text below gets the
+          card's full width — in a 220px swipe card too. */}
+      {action ? (
+        <View style={styles.coverAction} collapsable={false}>
+          {action}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -420,47 +460,38 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.spaceLine,
   },
-  banner: { height: 92, padding: Spacing.twelve, justifyContent: 'flex-end' },
-  bannerSmall: { height: 76 },
-  crest: {
+  brand: { height: COVER_HEIGHT + LOGO_OVERHANG },
+  brandCover: { height: COVER_HEIGHT, overflow: 'hidden' },
+  brandLogo: {
     position: 'absolute',
-    top: Spacing.twelve,
     left: Spacing.twelve,
-    width: 40,
-    height: 40,
+    top: COVER_HEIGHT + LOGO_OVERHANG - LOGO_SIZE,
+    width: LOGO_SIZE,
+    height: LOGO_SIZE,
     borderRadius: 12,
-    backgroundColor: 'rgba(14,10,28,0.85)',
+    borderWidth: 2,
+    borderColor: Colors.spacePanel,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  crestEmoji: { fontSize: 20 },
-  online: {
+  brandInitials: { fontFamily: Fonts.bodyBold, fontSize: 14, letterSpacing: 0.3 },
+  coverAction: {
     position: 'absolute',
-    top: Spacing.twelve,
+    top: COVER_HEIGHT - ACTION_HEIGHT / 2,
     right: Spacing.twelve,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
     borderRadius: Radius.pill,
-    backgroundColor: 'rgba(14,10,28,0.55)',
+    backgroundColor: Colors.spacePanel,
   },
-  onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#39D98A' },
-  onlineText: { fontFamily: Fonts.bodyBold, fontSize: 11, color: Colors.ink },
-  tagline: {
-    alignSelf: 'flex-start',
-    maxWidth: '100%',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.pill,
-    backgroundColor: 'rgba(14,10,28,0.7)',
-  },
-  taglineText: { fontFamily: Fonts.bodyBold, fontSize: 12, color: Colors.ink },
-  coverBody: { flexDirection: 'row', alignItems: 'center', gap: Spacing.twelve, padding: Spacing.twelve },
+  coverBody: { paddingTop: Spacing.two, paddingHorizontal: Spacing.twelve, paddingBottom: Spacing.twelve },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  coverTitle: { flexShrink: 1, fontFamily: Fonts.bodyBold, fontSize: 16, color: Colors.ink },
-  coverSub: { marginTop: 2, fontFamily: Fonts.body, fontSize: 13, color: Colors.spaceDim },
+  coverTitle: { flexShrink: 1, fontFamily: Fonts.bodyBold, fontSize: 15, color: Colors.ink },
+  coverTagline: { marginTop: 3, fontFamily: Fonts.body, fontSize: 13, lineHeight: 18, color: Colors.muted },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginTop: 6 },
+  coverSub: { flexShrink: 1, fontFamily: Fonts.body, fontSize: 12.5, color: Colors.spaceDim },
+  online: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
+  onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#39D98A' },
+  onlineText: { fontFamily: Fonts.bodySemiBold, fontSize: 12.5, color: '#39D98A' },
 
   topic: {
     width: 132,

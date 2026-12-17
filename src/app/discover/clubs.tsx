@@ -7,13 +7,14 @@ import { CoverCard, EmptyLine, ErrorLine, JoinButton, useJoin } from '@/componen
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { SpaceHeader } from '@/components/ui/space-kit';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import type { Branding } from '@/lib/api/branding';
 import { joinClub, openClub } from '@/lib/api/discover';
 import { fetchForests } from '@/lib/api/forests';
 import { fetchSuggestedForests, type SuggestedForest } from '@/lib/api/interests';
 import type { ForestSummary } from '@/types/social';
 
-// CLUBS (ShareSpot ss2, mock 356) — cover-art cards with an ABOUT TAGLINE ON THE BANNER so you know
-// what each club is ("3 runs/week · all paces" — the club's purpose line), interest-matched
+// CLUBS (ShareSpot ss2, mock 356; spec 24 mock A) — cards with the club's cover photo + logo (0339)
+// and its purpose line under the name, two lines, so you know what each club is, interest-matched
 // ("★ Popular · matches Running" — get_suggested_forests' own reason), live counts. Interest matches
 // lead in the matcher's order; then every other club, most popular first. Join inline.
 
@@ -22,7 +23,7 @@ const POPULAR_MEMBERS = 25;
 type Club = {
   id: string;
   name: string;
-  emoji: string;
+  branding: Branding;
   purpose: string | null;
   members: number;
   online: number;
@@ -31,14 +32,14 @@ type Club = {
 };
 
 function fromSuggested(f: SuggestedForest): Club {
-  return { id: f.id, name: f.name, emoji: f.emoji, purpose: f.purpose, members: f.member_count, online: f.locked_in_now, because: f.because, mine: false };
+  return { id: f.id, name: f.name, branding: f as typeof f & Branding, purpose: f.purpose, members: f.member_count, online: f.locked_in_now, because: f.because, mine: false };
 }
 
 function fromForest(f: ForestSummary): Club {
   return {
     id: f.id,
     name: f.name,
-    emoji: f.emoji,
+    branding: f,
     purpose: f.purpose,
     members: f.member_count,
     online: f.locked_in_now,
@@ -107,7 +108,7 @@ export default function ClubsBrowse() {
             <CoverCard
               key={c.id}
               id={c.id}
-              emoji={c.emoji}
+              branding={c.branding}
               title={c.name}
               tagline={c.purpose}
               sub={whyLine(c)}
