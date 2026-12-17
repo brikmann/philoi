@@ -8,7 +8,9 @@ import {
   adopt,
   CHECKIN_DWELL_MS,
   CHECKOUT_AFTER_MS,
+  CHECKOUT_PAST_EDGE_M,
   INITIAL_CHECKIN_STATE,
+  nextDue,
   pause,
   step,
   type CheckInAction,
@@ -67,7 +69,9 @@ const at = (id: string): CheckInState => ({ checkedIn: id, candidate: null, outs
 
 console.log('dwell (check in)');
 {
-  check('dwell is near-instant (<= 20 s)', CHECKIN_DWELL_MS > 0 && CHECKIN_DWELL_MS <= 20 * S, `${CHECKIN_DWELL_MS}`);
+  // spec 24 §3b (Noah, 2026-12-17: "remove 15s check in and 90s check out")
+  check('dwell is 2 min', CHECKIN_DWELL_MS === 2 * MIN, `${CHECKIN_DWELL_MS}`);
+  check('exit is 5 min out or 150 m past the edge', CHECKOUT_AFTER_MS === 5 * MIN && CHECKOUT_PAST_EDGE_M === 150, `${CHECKOUT_AFTER_MS} ${CHECKOUT_PAST_EDGE_M}`);
   const r = run([inside(0), inside(CHECKIN_DWELL_MS / 2), inside(CHECKIN_DWELL_MS - 1)]);
   check('no check-in before the dwell', r.actions.length === 0, JSON.stringify(r.actions));
   const one = run([inside(0)]);
@@ -92,6 +96,37 @@ console.log('dwell (check in)');
 
   const r9 = run([inside(0, 'lib', 20, -10), inside(5 * MIN, 'lib', 20, -10)], at('lib'));
   check('already checked in here: no duplicate check-in', r9.actions.length === 0);
+
+  // A walk-through: precise fixes inside every 10 s for 1:50, then out. The old 15 s rule counted it.
+  const through: Sample[] = [];
+  for (let t = 0; t <= 110 * S; t += 10 * S) through.push(inside(t));
+  const r10 = run([...through, outside(120 * S, null)]);
+  check('walking through in under 2 min never checks in', r10.actions.length === 0, JSON.stringify(r10.actions));
+  check('control: the same walk held to 2 min does', run([...through, inside(2 * MIN)]).actions.length === 1);
+
+  // Background cadence: one fix every 20 s (Android service) completes on the first fix past 2 min.
+  const bg: Sample[] = [];
+  for (let t = 0; t <= 140 * S; t += 20 * S) bg.push(inside(t));
+  const r11 = run(bg);
+  check('20 s background fixes check in at the first fix past the dwell', r11.actions.length === 1 && r11.state.checkedIn === 'lib');
+}
+
+console.log('clock wake (nextDue)');
+{
+  check('nothing pending: null', nextDue(INITIAL_CHECKIN_STATE) === null && nextDue(at('lib')) === null);
+  const dwelling = run([inside(1000)]).state;
+  check('dwell due at since + dwell', nextDue(dwelling) === 1000 + CHECKIN_DWELL_MS);
+  // A still phone sends one fix and then nothing (iOS reports by distance): re-judging that same fix
+  // at nextDue is what the engine's clock wake does. Before it, nothing; at it, check in.
+  const early = step(dwelling, inside(1000 + CHECKIN_DWELL_MS - 1));
+  check('re-judged before due: no check-in', early.action === null);
+  const woke = step(dwelling, inside(nextDue(dwelling) ?? 0));
+  check('re-judged at due: check in', woke.action?.type === 'check_in' && woke.state.checkedIn === 'lib');
+  check('after the check-in nothing is pending', nextDue(woke.state) === null);
+  const leaving = run([outside(5000, 40)], at('lib')).state;
+  check('exit due at outsideSince + exit', nextDue(leaving) === 5000 + CHECKOUT_AFTER_MS);
+  const out = step(leaving, outside(nextDue(leaving) ?? 0, 40));
+  check('re-judged at exit due: check out', out.action?.type === 'check_out' && out.state.checkedIn === null);
 }
 
 console.log('exit (check out)');
@@ -103,7 +138,9 @@ console.log('exit (check out)');
   const r3 = run([outside(0, 151)], at('lib'));
   check('> 150 m past the edge checks out at once', r3.actions.length === 1 && r3.actions[0].type === 'check_out');
   const r4 = run([outside(0, 150)], at('lib'));
-  check('exactly 150 m does not (must be past it)', r4.actions.length === 0);
+  check('exactly 150 m checks out (>= 150 m)', r4.actions.length === 1 && r4.actions[0].type === 'check_out');
+  const r4b = run([outside(0, 149)], at('lib'));
+  check('149 m does not (the 5-minute timer decides)', r4b.actions.length === 0);
   const r5 = run([outside(0, 40), inside(2 * MIN, 'lib', 20, -5), outside(3 * MIN, 40), outside(3 * MIN + CHECKOUT_AFTER_MS - 1, 40)], at('lib'));
   check('stepping back inside resets the exit clock', r5.actions.length === 0);
   const r6 = run([outside(0, 400, 300), outside(10 * MIN, 400, 300)], at('lib'));

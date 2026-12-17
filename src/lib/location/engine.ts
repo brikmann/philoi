@@ -22,7 +22,7 @@ import {
   stopBackgroundCheckIn,
   type BackgroundPermission,
 } from './background-checkin';
-import { adopt, INITIAL_CHECKIN_STATE, pause, step, type CheckInState } from './checkin-machine';
+import { adopt, INITIAL_CHECKIN_STATE, nextDue, pause, step, type CheckInState } from './checkin-machine';
 import { sampleFor, type PlaceFence } from './geofence';
 import { fetchPlaceFences } from './place-fences';
 
@@ -138,6 +138,8 @@ let preciseAsked = false;
 let bgChain: Promise<void> = Promise.resolve();
 let bgTouchedAt = 0;
 let persistedState = '';
+/** Backgrounded: one wake for when the dwell or exit clock is due (see scheduleClockCheck). */
+let clockTimer: ReturnType<typeof setTimeout> | null = null;
 
 function fenceName(id: string | null): { id: string; name: string } | null {
   if (!id) return null;
@@ -327,6 +329,32 @@ async function evaluate(now: number) {
   }
 }
 
+/**
+ * Backgrounded with the service on, there is no foreground tick, and a phone sitting still may send
+ * nothing for minutes (iOS reports by distance). The 2-minute dwell and 5-minute exit must not wait
+ * for the user to move or open the app: wake once when the next clock is due and re-judge the last
+ * fix, as the foreground tick does every TICK_MS. Ghost never gets here (evaluate returns first).
+ */
+function scheduleClockCheck() {
+  if (clockTimer) clearTimeout(clockTimer);
+  clockTimer = null;
+  if (tickTimer || snap.ghost) return;
+  const due = nextDue(machine);
+  // Already due and the last fix didn't complete it (imprecise, a write in flight): the next real fix
+  // decides. Never a retry loop.
+  if (due == null || due < Date.now()) return;
+  clockTimer = setTimeout(() => {
+    clockTimer = null;
+    if (tickTimer || snap.ghost) return;
+    void evaluate(Date.now()).then(scheduleClockCheck);
+  }, due - Date.now() + 500);
+}
+
+function cancelClockCheck() {
+  if (clockTimer) clearTimeout(clockTimer);
+  clockTimer = null;
+}
+
 function onFix(loc: LocationObject) {
   set({
     fix: { lat: loc.coords.latitude, lng: loc.coords.longitude, accuracy: loc.coords.accuracy ?? null, at: Date.now() },
@@ -388,6 +416,7 @@ function startWatch() {
       // No watcher: drop the tick too, so the next reconcile() (resume, permission change) retries.
       if (token === watchToken) stopWatch();
     });
+  cancelClockCheck(); // the tick takes over
   tickTimer = setInterval(() => void evaluate(Date.now()), TICK_MS);
 }
 
@@ -400,6 +429,8 @@ function stopWatch(keepClocks = false) {
   tickTimer = null;
   if (!keepClocks) machine = pause(machine);
   persistState();
+  if (keepClocks) scheduleClockCheck();
+  else cancelClockCheck();
 }
 
 function reconcile() {
@@ -501,6 +532,7 @@ export async function ingestBackgroundFixes(fixes: readonly BackgroundFix[]): Pr
     await touchPlacePresence().catch(() => {});
   }
   persistState();
+  scheduleClockCheck();
 }
 
 /**
@@ -527,6 +559,7 @@ export async function enableBackgroundCheckIn(): Promise<boolean> {
 
 /** Sign-out: stop the service and forget the saved state (the auth context calls this). */
 export async function resetBackgroundCheckIn(): Promise<void> {
+  cancelClockCheck();
   clearPersisted();
   await stopBackgroundCheckIn();
   set({ background: { ...snap.background, running: false } });

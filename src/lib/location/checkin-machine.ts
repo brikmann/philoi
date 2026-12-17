@@ -1,23 +1,27 @@
-// The auto check-in state machine (spec 21 §B). PURE: a reducer over location samples with an
-// explicit clock, so scripts/check-checkin.mts can drive it with a fake one.
+// The auto check-in state machine (spec 21 §B, spec 24 §3b). PURE: a reducer over location samples
+// with an explicit clock, so scripts/check-checkin.mts and scripts/sim-presence.test.ts can drive it
+// with a fake one.
 //
-//   IN:  inside a venue for >= 15 s (two fixes in a row), each counted one at accuracy <= 50 m → check in
-//   OUT: checked in, and either outside it for >= 90 s, or > 150 m past its edge → check out
+//   IN:  inside a venue for >= 2 min, counted from the first fix there at accuracy <= 50 m, and
+//        completed by a fix there at <= 50 m → check in
+//   OUT: checked in, and either outside it for >= 5 min, or a fix >= 150 m past its edge → check out
 //
-// Near-instant on purpose (Noah, 2026-12-15: "make check-ins with the GPS nearly instant"). The
-// dwell is no longer a "did they stay" test, only "two fixes agree", so one stray fix can't check
-// anyone in. The cost: cutting through a building can check you in briefly, and 90 s later out.
+// A real "did they stay" test (Noah, 2026-12-17: "remove 15s check in and 90s check out"). Walking
+// through a building, or past it, never counts; a coffee stop of 2+ minutes does. The clocks are
+// timestamps in the state, so they run on whatever fixes arrive: the foreground watcher's (every 10 s)
+// or the background service's (every 20 s, or only on movement on iOS; engine.ts re-judges the last
+// fix when nextDue() says a clock is up). Ghost pauses this machine (the engine stops feeding it).
 //
 // There is no manual Leave (Noah's call): walking out is the only check-out, and Ghost mode is the
-// instant way to disappear. Ghost pauses this machine (the engine stops feeding it).
+// instant way to disappear.
 
-/** Dwell before an automatic check-in: two fixes ~15 s apart (foreground watch is every 10 s). */
-export const CHECKIN_DWELL_MS = 15_000;
+/** Dwell before an automatic check-in: about 2 minutes continuously inside. */
+export const CHECKIN_DWELL_MS = 120_000;
 /** A sample counts toward a check-in only at this accuracy (68% radius, metres) or better. */
 export const CHECKIN_MAX_ACCURACY_M = 50;
 /** Outside the checked-in venue for this long → check out. */
-export const CHECKOUT_AFTER_MS = 90_000;
-/** This far past the checked-in venue's edge → check out at once. */
+export const CHECKOUT_AFTER_MS = 300_000;
+/** A fix this far (or further) past the checked-in venue's edge → check out at once. */
 export const CHECKOUT_PAST_EDGE_M = 150;
 /** Exit evidence needs at least this accuracy: a 400 m cell-tower fix must not check anyone out. */
 export const CHECKOUT_MAX_ACCURACY_M = 100;
@@ -58,7 +62,7 @@ export function step(state: CheckInState, s: Sample): { state: CheckInState; act
       outsideSince = null;
     } else {
       outsideSince = outsideSince ?? s.t;
-      const farOut = s.pastCheckedInEdgeM != null && s.pastCheckedInEdgeM > CHECKOUT_PAST_EDGE_M;
+      const farOut = s.pastCheckedInEdgeM != null && s.pastCheckedInEdgeM >= CHECKOUT_PAST_EDGE_M;
       if (farOut || s.t - outsideSince >= CHECKOUT_AFTER_MS) {
         const left = checkedIn;
         // A precise fix already inside another venue keeps dwelling there (its clock is untouched).
@@ -95,6 +99,17 @@ export function step(state: CheckInState, s: Sample): { state: CheckInState; act
   // (the clock still runs, and the next precise sample inside completes it).
 
   return { state: { checkedIn, candidate, outsideSince }, action: null };
+}
+
+/**
+ * When a running clock completes (ms epoch): the dwell, or the exit timer. null = nothing pending.
+ * A phone sitting still may send no new fix, so the engine re-judges its last fix at this time.
+ */
+export function nextDue(state: CheckInState): number | null {
+  const due: number[] = [];
+  if (state.candidate) due.push(state.candidate.since + CHECKIN_DWELL_MS);
+  if (state.checkedIn && state.outsideSince != null) due.push(state.outsideSince + CHECKOUT_AFTER_MS);
+  return due.length > 0 ? Math.min(...due) : null;
 }
 
 /** The app went to the background: we stop observing, so no dwell or exit clock may span the gap. */

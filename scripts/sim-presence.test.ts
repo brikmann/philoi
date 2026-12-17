@@ -14,11 +14,16 @@
  * --defs <file>, a pg_get_functiondef dump of prod) with one rewrite: now() → sim_now(), a clock the
  * test moves. auth.uid() reads request.jwt.claim.sub, as on Supabase.
  *
- *   A  walks in from 300 m, stays 10 min            → +1 only after the dwell, at ≤ 50 m accuracy
- *   B  walks past the edge without stopping          → never counted
- *   C  enters, then GPS jitters ±40 m on the edge    → +1 once, no flapping
- *   D  enters with ghost mode on                     → never counted (even if a stale write lands)
- *   E  enters, stays 5 min, bikes 200 m away         → +1, then −1 by the exit rule
+ * The rule (checkin-machine.ts, spec 24 §3b): in after ~2 min continuously inside at ≤ 50 m accuracy;
+ * out after ≥ 5 min outside, or at the first fix ≥ 150 m past the venue's edge.
+ *
+ *   A  walks in from 300 m, pockets the phone, stays 10 min, then waits outside 80 m away
+ *        → +1 only after ~2 min inside at ≤ 50 m (on the background service's 20 s fixes),
+ *          −1 by the 5-minute timer (80 m is short of the 150 m rule)
+ *   B  walks straight through without stopping (~1.5 min inside) → never counted
+ *   C  enters, then GPS jitters ±40 m on the edge for 5 min     → +1 once, no flapping
+ *   D  enters with ghost mode on                                → never counted (even if a stale write lands)
+ *   E  enters, stays 5 min, bikes 200 m away                    → +1, then −1 at the first fix ≥ 150 m past
  *
  * Run:  node --no-warnings scripts/sim-presence.test.ts [--defs prod_defs.sql] [--csv out.csv] [--mutants]
  * Needs @electric-sql/pglite: from node_modules, or set PGLITE_DIR to a folder whose node_modules has it.
@@ -57,8 +62,9 @@ const MUTANT = process.env.SIM_MUTANT ?? '';
 const CAMPUS = 'wilfrid laurier university';
 const T0 = Date.parse('2026-12-17T14:00:00Z');
 const STEP_S = 10; // the foreground watcher: timeInterval 10 s
+const BG_STEP_S = 20; // the background service: background-checkin.ts BG_INTERVAL_MS
 const LOG_S = 30;
-const END_S = 20 * 60;
+const END_S = 25 * 60;
 const SPEC_ACCURACY_M = 50; // spec 21 §B: a fix counts toward a check-in only at ≤ 50 m
 const BASELINE = 10; // ≥ 8, so the count is painted (place_live_counts hides < 8)
 
@@ -217,9 +223,13 @@ const SQL_MUTANTS: Record<string, { fn: string; from: string | RegExp; to: strin
 };
 // Client mutants: one constant or rule in the real modules, broken.
 const CLIENT_MUTANTS: Record<string, { file: string; from: string; to: string }> = {
-  'no-dwell': { file: 'checkin-machine.ts', from: 'CHECKIN_DWELL_MS = 15_000', to: 'CHECKIN_DWELL_MS = 0' },
+  'no-dwell': { file: 'checkin-machine.ts', from: 'CHECKIN_DWELL_MS = 120_000', to: 'CHECKIN_DWELL_MS = 0' },
+  // the rule spec 24 removed (90d14b5): 15 s in, 90 s out
+  'old-15s-dwell': { file: 'checkin-machine.ts', from: 'CHECKIN_DWELL_MS = 120_000', to: 'CHECKIN_DWELL_MS = 15_000' },
   'no-accuracy-gate': { file: 'checkin-machine.ts', from: 'CHECKIN_MAX_ACCURACY_M = 50', to: 'CHECKIN_MAX_ACCURACY_M = 1000' },
-  'fast-exit': { file: 'checkin-machine.ts', from: 'CHECKOUT_AFTER_MS = 90_000', to: 'CHECKOUT_AFTER_MS = 20_000' },
+  'fast-exit': { file: 'checkin-machine.ts', from: 'CHECKOUT_AFTER_MS = 300_000', to: 'CHECKOUT_AFTER_MS = 20_000' },
+  'old-90s-exit': { file: 'checkin-machine.ts', from: 'CHECKOUT_AFTER_MS = 300_000', to: 'CHECKOUT_AFTER_MS = 90_000' },
+  'slow-exit': { file: 'checkin-machine.ts', from: 'CHECKOUT_AFTER_MS = 300_000', to: 'CHECKOUT_AFTER_MS = 600_000' },
   'no-far-exit': { file: 'checkin-machine.ts', from: 'CHECKOUT_PAST_EDGE_M = 150', to: 'CHECKOUT_PAST_EDGE_M = 1e9' },
 };
 
@@ -406,32 +416,39 @@ async function main() {
   // ── paths (t in seconds) ──
   const far = (m: number): Pt => ({ x: 0, y: -EDGE - m });
   const indoor = (r: number) => 65 + r * 25; // settling indoor GPS: 65–90 m, too coarse to count
-  // A: from 300 m south, walks in; the first minute indoors is coarse, then 30 m; stays 10 min.
+  // A: from 300 m south, walks in and pockets the phone (the background service's 20 s fixes from the
+  // door on); the first 2+ minutes indoors are coarse, then 30 m; stays 10 min; then waits 80 m out.
   const aStart = far(300);
   const aEdgeT = 60 + walk(aStart, inside(0));
   const aCentreT = aEdgeT + walk(inside(0), { x: 0, y: 0 });
-  const aPreciseT = aCentreT + 40;
+  const aPreciseT = aCentreT + 120;
   const aLeaveT = aEdgeT + 600;
+  const aWait = far(80);
   const pathA = pathOf(aStart, [
     { until: 60, to: aStart, acc: 12 },
     { until: aEdgeT, to: inside(0), acc: 12 },
     { until: aCentreT, to: { x: 0, y: 0 }, acc: indoor },
     { until: aPreciseT, to: { x: 0, y: 0 }, acc: indoor },
     { until: aLeaveT, to: { x: 0, y: 0 }, acc: 30 },
-    { until: aLeaveT + walk({ x: 0, y: 0 }, far(300)), to: far(300), acc: 12 },
-    { until: END_S + 1, to: far(300), acc: 12 },
+    { until: aLeaveT + walk({ x: 0, y: 0 }, aWait), to: aWait, acc: 12 },
+    { until: END_S + 1, to: aWait, acc: 12 },
   ], 11);
-  // B: walks east → west along a line that grazes 2 m inside the zone's south edge, never stopping.
-  const bY = -EDGE + 2;
-  const pathB = pathOf({ x: 200, y: bY }, [
-    { until: 90, to: { x: 200, y: bY }, acc: 10 },
-    { until: 90 + walk({ x: 200, y: bY }, { x: -200, y: bY }), to: { x: -200, y: bY }, acc: 10 },
-    { until: END_S + 1, to: { x: -200, y: bY }, acc: 10 },
+  /** A's phone is in a pocket from the door on: fixes come from the background service only. */
+  const aBackground = (t: number) => t >= aEdgeT;
+  // B: walks straight through the Library's zone, south → north at a stroll (1 m/s), never stopping:
+  // ~1.5 min inside, every fix precise. The old 15 s dwell checked this in; 2 min must not.
+  const bFrom: Pt = { x: 0, y: -EDGE - 150 };
+  const bTo: Pt = { x: 0, y: 150 };
+  const pathB = pathOf(bFrom, [
+    { until: 90, to: bFrom, acc: 10 },
+    { until: 90 + walk(bFrom, bTo, 1.0), to: bTo, acc: 10 },
+    { until: END_S + 1, to: bTo, acc: 10 },
   ], 22);
-  // C: walks in to 10 m inside and settles; then stands ON the edge while the fixes jitter ±40 m for 5 min.
+  // C: walks in to 10 m inside and settles past the dwell; then stands ON the edge while the fixes
+  // jitter ±40 m for 5 min.
   const cStart = far(100);
   const cInT = 120 + walk(cStart, inside(10));
-  const cJitterFrom = cInT + 60;
+  const cJitterFrom = cInT + 150;
   const cJitterTo = cJitterFrom + 300;
   const pathC = pathOf(cStart, [
     { until: 120, to: cStart, acc: 12 },
@@ -522,7 +539,10 @@ async function main() {
 
   for (let t = 0; t <= END_S; t += STEP_S) {
     await clock(t);
-    for (const who of ACTORS) await evaluate(who, t);
+    for (const who of ACTORS) {
+      if (who === 'A' && aBackground(t) && t % BG_STEP_S !== 0) continue; // no fix this 10 s
+      await evaluate(who, t);
+    }
     if (t === dStaleWriteT) {
       // A stale background write racing ghost mode: the server must still not count D.
       await checkInAt(ID.D, LIB.id);
@@ -558,7 +578,7 @@ async function main() {
   fs.writeFileSync(csvPath, csv.join('\n') + '\n');
   if (!MUTANT) {
     console.log(`sim-presence — SQL from ${source}`);
-    console.log(`zone edge ${EDGE.toFixed(1)} m south of the Library's centre; dwell ${cm.CHECKIN_DWELL_MS / 1000}s at ≤${cm.CHECKIN_MAX_ACCURACY_M} m, exit ${cm.CHECKOUT_AFTER_MS / 1000}s out or >${cm.CHECKOUT_PAST_EDGE_M} m past\n`);
+    console.log(`zone edge ${EDGE.toFixed(1)} m south of the Library's centre; dwell ${cm.CHECKIN_DWELL_MS / 1000}s at ≤${cm.CHECKIN_MAX_ACCURACY_M} m, exit ${cm.CHECKOUT_AFTER_MS / 1000}s out or ≥${cm.CHECKOUT_PAST_EDGE_M} m past\n`);
     console.log(csv.join('\n'));
     console.log(`\n(CSV: ${csvPath})`);
     console.log('\nactions:');
@@ -578,27 +598,53 @@ async function main() {
   check('peak is 3 (A + C + E)', peak === 3 && !!peakRow && peakRow.inside.A && peakRow.inside.C && peakRow.inside.E, `peak Δ${peak}`);
   check('back to baseline after everyone leaves', deltas[deltas.length - 1] === 0);
 
-  // A: not before two agreeing PRECISE fixes, the coarse indoor minute didn't count
+  // The rule spec 24 §3b names, pinned here so a drifted constant fails even where a path would pass.
+  check(
+    'the rule: ~2 min in at ≤ 50 m; out after 5 min or 150 m past',
+    cm.CHECKIN_DWELL_MS === 120_000 && cm.CHECKIN_MAX_ACCURACY_M === SPEC_ACCURACY_M && cm.CHECKOUT_AFTER_MS === 300_000 && cm.CHECKOUT_PAST_EDGE_M === 150,
+    `${cm.CHECKIN_DWELL_MS} ${cm.CHECKIN_MAX_ACCURACY_M} ${cm.CHECKOUT_AFTER_MS} ${cm.CHECKOUT_PAST_EDGE_M}`
+  );
+  const DWELL_S = 120; // spec values, not the module's, so a mutated constant can't move the goalposts
+  const EXIT_S = 300;
+
+  // A: not before ~2 min of PRECISE fixes inside; the coarse indoor minutes didn't count
   const aIn = of('A', 'check_in');
   const aFirstPrecise = insideFixes.A.find((f) => f.precise)?.t ?? -1;
   const aCoarseSpan = insideFixes.A.filter((f) => !f.precise).map((f) => f.t);
-  check('A: the coarse (65–90 m) indoor fixes span longer than the dwell (precondition)', aCoarseSpan.length > 1 && aCoarseSpan[aCoarseSpan.length - 1] - aCoarseSpan[0] >= cm.CHECKIN_DWELL_MS / 1000);
+  check('A: the coarse (65–90 m) indoor fixes span ≥ 2 min (precondition)', aCoarseSpan.length > 1 && aCoarseSpan[aCoarseSpan.length - 1] - aCoarseSpan[0] >= DWELL_S);
   check(
-    'A: +1 once, only after the dwell at ≤ 50 m accuracy',
-    aIn.length === 1 && aIn[0].t >= aFirstPrecise + cm.CHECKIN_DWELL_MS / 1000 && aIn[0].t <= aFirstPrecise + cm.CHECKIN_DWELL_MS / 1000 + STEP_S,
+    'A: +1 once, ~2 min after the first ≤ 50 m fix inside (on 20 s background fixes)',
+    aIn.length === 1 && aIn[0].t >= aFirstPrecise + DWELL_S && aIn[0].t <= aFirstPrecise + DWELL_S + BG_STEP_S,
     `check-ins at ${aIn.map((a) => a.t).join(',')}s, first precise fix inside at ${aFirstPrecise}s`
   );
-  check('A: −1 after leaving', of('A', 'check_out').length === 1 && of('A', 'check_out')[0].t > aLeaveT);
+  // A: −1 by the 5-minute timer — counted from its first fix outside, and it never gets 150 m out
+  const aOut = of('A', 'check_out');
+  let aFirstOutT = -1;
+  for (let t = aLeaveT; t <= END_S; t++) {
+    if (aBackground(t) && t % BG_STEP_S !== 0) continue;
+    if (pastZone({ x: 0, y: (pathA(t).lat - LIB.lat) * M_LAT }) > 0) {
+      aFirstOutT = t;
+      break;
+    }
+  }
+  check('A: waits short of the 150 m rule (precondition)', pastZone(aWait) > 0 && pastZone(aWait) < 150, `${pastZone(aWait).toFixed(1)} m`);
+  check(
+    'A: −1 once, 5 min after its first fix outside',
+    aOut.length === 1 && aOut[0].t >= aFirstOutT + EXIT_S && aOut[0].t <= aFirstOutT + EXIT_S + BG_STEP_S,
+    `check-out at ${aOut.map((a) => a.t).join(',')}s, first fix outside at ${aFirstOutT}s`
+  );
 
-  // B: precondition — the path really does cross into the zone, for less than the dwell
-  const bIn = insideFixes.B.filter((f) => f.precise);
-  check('B: grazes the zone (1–2 precise fixes inside, precondition)', bIn.length >= 1 && bIn.length <= 2, `${bIn.length} fixes inside`);
+  // B: precondition — the path really does cross the zone, every fix precise, for over a minute but under 2
+  const bIn = insideFixes.B.filter((f) => f.precise).map((f) => f.t);
+  const bSpan = bIn.length ? bIn[bIn.length - 1] - bIn[0] : 0;
+  check('B: walks through for 1–2 min of precise fixes inside (precondition)', bSpan >= 60 && bSpan < DWELL_S, `${bIn.length} fixes inside over ${bSpan}s`);
   check('B: never counted', of('B', 'check_in').length === 0 && rows.every((r) => !r.inside.B));
 
   // C: one check-in, no check-out while it jitters on the edge
   const cOut = of('C', 'check_out');
   const cJitterOutside = insideFixes.C.length; // reported only
   check('C: +1 exactly once', of('C', 'check_in').length === 1, `${of('C', 'check_in').length} check-ins`);
+  check('C: checked in before the jitter starts (precondition)', (of('C', 'check_in')[0]?.t ?? Infinity) < cJitterFrom, `check-in at ${of('C', 'check_in')[0]?.t}s, jitter from ${cJitterFrom}s`);
   check('C: no flapping on the edge (no −1 until it walks away)', cOut.length === 1 && cOut[0].t > cJitterTo, `check-outs at ${cOut.map((a) => a.t).join(',')}s; jitter ${cJitterFrom}–${cJitterTo}s`);
   const jitterFixes = rows.filter((r) => r.t >= cJitterFrom && r.t < cJitterTo).length;
   const jitterOut = (() => {
@@ -614,12 +660,12 @@ async function main() {
   check('D: the client sends nothing while ghosted', actions.every((a) => a.who !== 'D'));
   check('D: the friend never sees D', !friendSawD);
 
-  // E: +1, then −1 by the far rule (150 m past the zone) — well before the 90 s timer
+  // E: +1, then −1 by the far rule (≥ 150 m past the zone) — well before the 5-minute timer
   const eIn = of('E', 'check_in');
   const eOut = of('E', 'check_out');
   let eFarT = -1;
   for (let t = Math.ceil(eLeaveT / STEP_S) * STEP_S; t <= END_S; t += STEP_S) {
-    if (pastZone({ x: 0, y: (pathE(t).lat - LIB.lat) * M_LAT }) > cm.CHECKOUT_PAST_EDGE_M) {
+    if (pastZone({ x: 0, y: (pathE(t).lat - LIB.lat) * M_LAT }) >= 150) {
       eFarT = t;
       break;
     }
@@ -627,8 +673,8 @@ async function main() {
   check('E: +1 once', eIn.length === 1);
   check(
     'E: −1 on the first fix past the exit distance, before the out-timer',
-    eOut.length === 1 && eOut[0].t === eFarT && eOut[0].t - eLeaveT < cm.CHECKOUT_AFTER_MS / 1000,
-    `check-out at ${eOut.map((a) => a.t).join(',')}s, left ${eLeaveT}s, >150 m at ${eFarT}s`
+    eOut.length === 1 && eOut[0].t === eFarT && eOut[0].t - eLeaveT < EXIT_S,
+    `check-out at ${eOut.map((a) => a.t).join(',')}s, left ${eLeaveT}s, ≥150 m at ${eFarT}s`
   );
 
   // privacy
@@ -661,10 +707,13 @@ function runMutants(): void {
       env: { ...process.env, SIM_MUTANT: name },
       encoding: 'utf8',
     });
+    // The constant pin ('the rule: …') fails for every client mutant by construction: a mutant only
+    // counts as caught when a behavioural assertion fails too.
     const caught = (r.stderr ?? '')
       .split('\n')
       .filter((l) => l.includes('FAIL'))
-      .map((l) => l.replace(/^\s*FAIL\s*/, '').replace(/ — .*$/, ''));
+      .map((l) => l.replace(/^\s*FAIL\s*/, '').replace(/ — .*$/, ''))
+      .filter((l) => !l.startsWith('the rule:'));
     if (r.status === 1 && caught.length > 0) console.log(`  caught   ${name.padEnd(17)} → ${caught.join(' | ')}`);
     else {
       survived++;

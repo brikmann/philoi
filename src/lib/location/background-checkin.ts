@@ -20,7 +20,11 @@ import { Platform } from 'react-native';
 
 export const BACKGROUND_CHECKIN_TASK = 'philoi-background-checkin';
 
-/** How often the background service asks for a fix (Android). ~20–40 s from walking in to checked in. */
+/**
+ * How often the background service asks for a fix (Android). The 2-minute dwell completes on the first
+ * fix after it, so ~2:00–2:20 from walking in to checked in; iOS reports by distance instead, and the
+ * engine wakes itself when a clock is due (engine.ts scheduleClockCheck).
+ */
 const BG_INTERVAL_MS = 20_000;
 
 type PermissionResponse = { status: 'granted' | 'denied' | 'undetermined'; canAskAgain: boolean };
