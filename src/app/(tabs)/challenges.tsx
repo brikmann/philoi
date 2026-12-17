@@ -4,14 +4,10 @@ import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ChallengeCard } from '@/components/challenge-card';
-import { GoalStreakRewardScreen } from '@/components/economy/goal-streak-reward-screen';
-import { useRevealFloor } from '@/components/economy/reward-reveal';
-import { GoalStreakShareCard } from '@/components/economy/goal-streak-share-card';
 import { TargetEmberHero } from '@/components/empty-states/target-ember-hero';
 import { ChallengesV2Screen } from '@/components/identity-v2/challenges-v2';
 import { RewardBurst, type RewardBurstHandle } from '@/components/reward-burst';
 import { SocialChallengeCard } from '@/components/social-challenge-card';
-import { ScreenBackground } from '@/components/ui/screen-background';
 import { SpaceButton, SpaceEmpty, SpaceHeader, SpaceSection, SPACE_GUTTER } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { UI_V2 } from '@/constants/feature-flags';
@@ -20,10 +16,7 @@ import { useAuth } from '@/lib/auth/auth-context';
 import { useMyChallenges } from '@/hooks/use-my-challenges';
 import { useSourceConnections } from '@/hooks/use-source-connections';
 import { useSocialChallenges } from '@/hooks/use-social-challenges';
-import { type GoalDayAward } from '@/lib/api/challenges';
-import { useNextGoalReveal } from '@/lib/goal-reveal-queue';
-import { shareCardImage } from '@/lib/share-card';
-import type { Challenge, DifficultyTier, SocialChallenge } from '@/types/database';
+import type { Challenge, SocialChallenge } from '@/types/database';
 
 /** Mock 102's `.tab` — a count badge only when there is something to count, so an empty side
  * reads as calm rather than as a zero someone has to interpret. */
@@ -103,14 +96,8 @@ export default function ChallengesRoute() {
 
 function ChallengesScreen() {
   const router = useRouter();
-  const { session, profile } = useAuth();
+  const { session } = useAuth();
   const { challenges, loading, error, refetch } = useMyChallenges();
-  // Payouts that landed without a tap — a device sync finishing a goal here or on the create screen.
-  // Still READ, never drawn here any more. GoalRevealWatcher (root layout) owns the queue now, so
-  // a goal the device finished celebrates wherever the user is standing rather than waiting for
-  // this tab. What the tab still needs from it is the knowledge that a payout is on screen SOMEWHERE
-  // — its own manual-log reveal must not open underneath the global one.
-  const queuedElsewhere = useNextGoalReveal() !== null;
   const { challenges: socialChallenges, loading: socialLoading, refetch: refetchSocial } = useSocialChallenges();
   // Per goal, per SOURCE (use-source-connections) — the card's "Auto" line used to read one device
   // flag for every goal, so a Strava or Whoop goal was judged by the phone's Health Connect grant.
@@ -157,15 +144,6 @@ function ChallengesScreen() {
   const pastSocial = socialChallenges.filter((c) => c.status === 'completed' || c.status === 'expired');
   const historyCount = pastSocial.length + completed.length;
   const [historyOpen, setHistoryOpen] = useState(false);
-  // Mock 103's payout screen, held until dismissed. One nullable object rather than two parallel
-  // states, so the screen can never render with an award but no label to describe it.
-  const [goalAward, setGoalAward] = useState<{
-    award: GoalDayAward;
-    goalLabel: string;
-    difficultyTier: DifficultyTier | null;
-  } | null>(null);
-  const goalCardRef = useRef<View>(null);
-  const [sharingGoal, setSharingGoal] = useState(false);
   // Which half of the tab is showing (mock 102 v2). Defaults to Friends: an incoming duel is the
   // most time-sensitive thing here — a personal goal is still there tomorrow, an invite expires.
   const [tab, setTab] = useState<'friends' | 'personal'>('friends');
@@ -177,60 +155,16 @@ function ChallengesScreen() {
     if (fireToken > 0) rewardBurstRef.current?.fire();
   }, [fireToken]);
 
-  // ONE OWNER PER PAYOUT (§A). A goal the DEVICE finished used to be drawn here too, off the same
-  // queue — that was this tab covering for the fact that nothing else could. Now the root layout's
-  // GoalRevealWatcher draws every queued payout from wherever the user is, and this tab draws only
-  // the one kind it is uniquely placed to: a goal the user finished by tapping a card in front of
-  // them, which arrives through `onLogged` and never touches the queue at all.
-  //
-  // Suppressed while the global reveal holds the floor, so a manual log that lands in the same beat
-  // as a queued one does not open a second screen under the first. The card's own callback is
-  // synchronous with the tap, so this is a narrow window — but it is exactly the window a user who
-  // taps Log while a sync is resolving lands in.
-  //
-  // 0200 — AND IT TAKES THE REVEAL FLOOR. A recurring goal's crate is now revealed too, by
-  // GoalCompletionWatcher, which holds the floor. This screen didn't, because until now nothing
-  // else could be showing for the same tap — so the crate would have opened its modal straight over
-  // the drip. On the floor as `daily_fire` (the drip's own row), it plays first and the crate waits.
-  const tabRevealHasFloor = useRevealFloor('daily_fire', goalAward !== null && !queuedElsewhere);
-  const activeAward = queuedElsewhere || !tabRevealHasFloor ? null : goalAward;
-  /** Close the reveal. Only the manual path reaches this now; the queue is retired by the watcher. */
-  function dismissAward() {
-    setGoalAward(null);
-  }
-
-  function handleLogged(
-    justCompleted: boolean,
-    award: GoalDayAward | null,
-    goalLabel: string,
-    difficultyTier: DifficultyTier | null
-  ) {
+  function handleLogged(justCompleted: boolean) {
     refetch();
     if (!justCompleted) return;
-
-    // The full reward SCREEN when the server actually paid; the plain burst otherwise.
-    // `already_awarded` means this local day was banked earlier — re-showing the payout would
-    // announce embers that did not move a second time.
-    if (award && !award.already_awarded) {
-      setGoalAward({ award, goalLabel, difficultyTier });
-      return;
-    }
     setCelebrating(true);
     setFireToken((t) => t + 1);
   }
 
-  async function handleShareGoalStreak() {
-    setSharingGoal(true);
-    try {
-      await shareCardImage(goalCardRef, 'Share to your story');
-    } finally {
-      setSharingGoal(false);
-    }
-  }
-
   // The delete moved INTO the card (0183 · §D), because deleting a goal is now a lifecycle decision
-  // — `delete_goal` refuses a settled row whose reward_payload is the receipt for embers that
-  // already moved, and offers Hide instead. The card is what knows which of the two applies. All
+  // — `delete_goal` refuses a settled row whose reward_payload is the receipt for a payout that
+  // already landed, and offers Hide instead. The card is what knows which of the two applies. All
   // that is left here is what the list has always actually needed: reload.
 
   function goWatch(challengeId: string, mode: 'h2h' | 'group') {
@@ -320,53 +254,6 @@ function ChallengesScreen() {
           unmounted by that flip. Held at a stable child position so it survives the swap. */}
       {celebrating && <RewardBurst ref={rewardBurstRef} cue="settle" />}
 
-      {/* Mock 103. Full-screen over the tab rather than a route, for the same reason the rank-up
-          forge is an overlay: it fires from wherever the user happened to log the goal, and pushing
-          a route would put it in the back stack for them to swipe back into afterwards. */}
-      {activeAward ? (
-        <View style={styles.rewardOverlay}>
-          {/* Brand purple radial behind the reveal (not the near-black forgeBg), so the rays sit on
-              the Philoi background the rest of the app uses. */}
-          <ScreenBackground>
-          {/* 🐛 A PLAIN VIEW, NOT A SECOND <Screen>. `Screen` wraps its children in a SafeAreaView,
-              and react-native-safe-area-context does not subtract what an ancestor already
-              consumed — so this path was applying the status-bar inset TWICE: once on the tab's own
-              <Screen>, whose container this overlay absolutely fills, and again here. The reveal's
-              top bar started a whole status bar lower than it does when the same screen is
-              presented by GoalRevealWatcher, which has one. The keyboard avoidance Screen also
-              brings is dead weight on a reveal with no inputs. */}
-          <View style={styles.rewardScreen}>
-            <GoalStreakRewardScreen
-              // Keyed by the goal, so a second payout queued behind the first gets a fresh mount —
-              // otherwise it reuses this instance and the burst's one-per-mount effect never fires
-              // again, which is the same gotcha RankUpWatcher's presentToken exists for.
-              key={`${activeAward.goalLabel}-${activeAward.award.streak}`}
-              award={activeAward.award}
-              goalLabel={activeAward.goalLabel}
-              onShare={handleShareGoalStreak}
-              sharing={sharingGoal}
-              onClose={dismissAward}
-            />
-            {/* Rendered offscreen so the story image exists the instant Share is tapped — same
-                pattern the rank-up watcher uses for its card. */}
-            <View style={styles.offscreenCard} pointerEvents="none">
-              <GoalStreakShareCard
-                ref={goalCardRef}
-                streakDays={activeAward.award.streak}
-                goalLabel={activeAward.goalLabel}
-                // Picks the hero: a scoped one-off feat brags about its DIFFICULTY, a recurring
-                // target brags about its streak. Null on every pre-scoping goal, which keeps the
-                // streak card exactly as it was.
-                difficultyTier={activeAward.difficultyTier}
-                // What the completion actually granted, named rather than counted.
-                boxKey={activeAward.award.box}
-                handle={profile?.handle ?? null}
-              />
-            </View>
-          </View>
-          </ScreenBackground>
-        </View>
-      ) : null}
       {showEmpty ? (
         <View style={styles.emptyScreen}>
           <TargetEmberHero />
@@ -532,24 +419,6 @@ const styles = StyleSheet.create({
     color: Colors.spaceDim,
     textAlign: 'center',
     marginTop: Spacing.four,
-  },
-  // Covers the tab while the payout is up. Matches the rank-up watcher: the moment fires from
-  // wherever the user was, so it takes the screen rather than becoming a route to swipe back into.
-  rewardScreen: {
-    flex: 1,
-  },
-  rewardOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 100,
-  },
-  offscreenCard: {
-    position: "absolute",
-    top: -10000,
-    left: 0,
   },
   header: {
     gap: Spacing.two,

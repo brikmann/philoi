@@ -11,8 +11,6 @@ import { agoraPhotoUrl, fetchAgoraFeed } from '@/lib/api/agora';
 import { formatClipLength } from '@/lib/api/agora-video';
 import { SHARING_MINUTES, sharingMinutesLabel, type SharingMinutes } from '@/lib/api/live-location';
 import { withPostMeta } from '@/lib/log-meta';
-import { getRewardPreferencesSync } from '@/lib/reward-settings';
-import { applyAudioInterruptionMode } from '@/lib/sound';
 import type { AgoraItem } from '@/types/database';
 
 // The DM attach tray's small follow-up sheets (21_FIX_map_nav_v4 §C.2 / §D): how long to share
@@ -223,7 +221,7 @@ function VoiceRecorder({
   sending: boolean;
   setSending: (v: boolean) => void;
 }) {
-  // Deferred, like sound.ts: expo-audio binds its native module at import time.
+  // Deferred: expo-audio binds its native module at import time.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const audio = require('expo-audio') as typeof import('expo-audio');
   // AAC in an .m4a (what chat-media's audio/mp4 and the freeze's `.m4a` expect), mono, 64 kbps:
@@ -241,9 +239,9 @@ function VoiceRecorder({
   useEffect(
     () => () => {
       if (cap.current) clearTimeout(cap.current);
-      void applyAudioInterruptionMode(getRewardPreferencesSync().duck_to_music);
+      void audio.setAudioModeAsync({ allowsRecording: false }).catch(() => {});
     },
-    []
+    [audio]
   );
 
   async function start() {
@@ -277,7 +275,7 @@ function VoiceRecorder({
     } catch {
       // Already stopped; recorder.uri still says what was kept.
     }
-    void applyAudioInterruptionMode(getRewardPreferencesSync().duck_to_music);
+    void audio.setAudioModeAsync({ allowsRecording: false }).catch(() => {});
     const uri = recorder.uri;
     setTake(uri && ms >= VOICE_MIN_MS ? { uri, ms } : null);
   }

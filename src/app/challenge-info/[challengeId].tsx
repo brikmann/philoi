@@ -3,20 +3,17 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BoxArt } from '@/components/economy/box-art';
 import { ChallengeRewardScreen } from '@/components/economy/challenge-reward-screen';
-import { EmberIcon } from '@/components/economy/ember-icon';
 import { IncomingChallengeSheet } from '@/components/incoming-challenge-sheet';
 import { LiftChallengeCard } from '@/components/lift-challenge-card';
 import { ChallengeWinShareCard } from '@/components/economy/challenge-win-share-card';
 import { prefetchAvatars } from '@/components/economy/king-statue';
-import { PrizePoolPanel } from '@/components/economy/prize-pool-panel';
 import { useRevealFloor } from '@/components/economy/reward-reveal';
 import { Avatar } from '@/components/ui/avatar';
 import { Crown } from '@/components/ui/crown';
 import { DisciplineIcon } from '@/components/ui/discipline-icon';
 import { CompeteGlyph } from '@/components/ui/glyphs-compete';
-import { Icon, IconText } from '@/components/ui/icon';
+import { Icon } from '@/components/ui/icon';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { ScreenBackground } from '@/components/ui/screen-background';
 import { SpaceButton, SpaceEmpty, SpaceHeader, SPACE_GUTTER } from '@/components/ui/space-kit';
@@ -41,10 +38,6 @@ import {
   metricNoun,
 } from '@/lib/challenge-metric';
 import { challengeRevealKind } from '@/lib/challenge-outcome';
-import { previewScopedReward } from '@/lib/api/challenges';
-import { asBoxKey } from '@/lib/challenge-tier';
-import { BOXES, boxAccent } from '@/lib/economy/boxes';
-import { RARITY_LABEL } from '@/lib/economy/rarity';
 import { fetchChallengeResults, fetchPooledProgress, type PooledProgress } from '@/lib/api/social-challenges';
 import { answerChallengeInvite } from '@/lib/api/challenge-lifecycle';
 import { rewardChips } from '@/lib/challenge-reward-summary';
@@ -53,16 +46,14 @@ import { CHALLENGE_TYPE_GLYPH, canonicalGoalUnit } from '@/lib/goal-types';
 import { shareCardImage } from '@/lib/share-card';
 import type {
   ChallengeResultRow,
-  GoalClaimLevel,
   GroupChallengeWatchRow,
-  ScopedRewardPreview,
   SocialChallenge,
   SocialChallengeRaceMetric,
 } from '@/types/database';
 
 // Challenge / Goal info — design-mocks/102 v2, the screen that makes the minimal card possible.
 //
-// THE POINT: the browse cards used to carry "Winner +200 XP", "+50 embers on complete" and the
+// THE POINT: the browse cards used to carry "Winner +200 XP" and the
 // tiebreak rules inline, which is what made a list of three challenges read as a wall. Moving all
 // of it one tap away lets the card be avatars + bar + lead + clock, and gives the rules somewhere
 // to be COMPLETE rather than abbreviated to whatever fits under a progress bar.
@@ -201,8 +192,8 @@ function Results({
             ) : null}
             {r.is_anonymous ? <Text style={styles.resultBand}>Raced privately</Text> : null}
             {/* §3 — WHAT THIS RACER WAS ACTUALLY PAID, beside their rank rather than only inside a
-                reveal that fires once. The XP already had a column on the right; the embers, the
-                box and the badge had nowhere on this screen at all, which is why a settled race
+                reveal that fires once. The XP already had a column on the right; the badge had
+                nowhere on this screen at all, which is why a settled race
                 could not answer "what did I get for that" the day after. Read from the payload
                 grant_reward stored (0154), never re-derived. XP is dropped from the chips here —
                 it has its own column two elements over, and printing it twice on one row reads as
@@ -291,81 +282,18 @@ function sortRacers(rows: GroupChallengeWatchRow[]): GroupChallengeWatchRow[] {
 }
 
 /**
- * THE PRIZE — the hero of a campfire race (mock 266).
- *
- * 🔒 EVERY FIGURE IS THE SERVER'S. The crate, its rarity and the embers come from
- * preview_challenge_reward (via previewScopedReward, asked with the server-derived verifiability);
- * the XP is the row's own payout_xp; the title is 0212's finisher label. There is no tier→crate or
- * tier→payout table here. When there is no scoped crate to show — an unscoped race, an embers-only
- * tier, or a preview that failed — it degrades to one compact line rather than drawing a crate the
- * race will not mint.
+ * THE PRIZE — the hero of a campfire race (mock 266). The XP is the row's own payout_xp; the title
+ * is 0212's finisher label.
  */
-function PrizeCard({
-  c,
-  scoped,
-  scopedPending,
-  settled,
-  placement,
-}: {
-  c: SocialChallenge;
-  scoped: ScopedRewardPreview | null;
-  /** A tier exists and its preview is still on the way — a skeleton, not a downgrade. */
-  scopedPending: boolean;
-  settled: boolean;
-  placement: boolean;
-}) {
-  const boxKey = asBoxKey(scoped?.box);
-  const box = boxKey ? BOXES[boxKey] : null;
+function PrizeCard({ c, settled, placement }: { c: SocialChallenge; settled: boolean; placement: boolean }) {
   const campfire = c.circle_name ?? 'campfire';
-  const note = placement
-    ? 'Bigger field pays more · reward scales with your band'
-    : 'All or nothing · each share scales with where you place';
-
-  if (scopedPending) {
-    return (
-      <View style={[styles.prize, styles.prizePending]}>
-        <ActivityIndicator color={Colors.navEmber} />
-      </View>
-    );
-  }
-
-  if (!scoped || !box || !boxKey) {
-    return (
-      <View style={styles.rewardLine}>
-        <EmberIcon size={22} />
-        <Text style={styles.rewardLineText}>
-          {settled ? 'Paid' : 'Pays'} up to <Text style={styles.prizeStrong}>+{c.payout_xp.toLocaleString('en-US')} XP</Text>
-          {scoped ? (
-            <>
-              {' '}+ <Text style={styles.prizeStrong}>{scoped.embers.toLocaleString('en-US')} embers</Text>
-            </>
-          ) : null}{' '}
-          at the top band, and every finisher earns a permanent {campfire} title. {placement ? 'Scales with your band.' : 'Only if everyone finishes.'}
-        </Text>
-      </View>
-    );
-  }
-
-  const accent = boxAccent(boxKey);
   return (
-    <View style={[styles.prize, { borderColor: `${accent}66` }]}>
-      <Text style={styles.prizeKicker}>{settled ? 'THE PRIZE' : 'UP FOR GRABS'}</Text>
-      <View style={styles.crate}>
-        <BoxArt boxKey={boxKey} size={104} />
-        <View style={[styles.crateTag, { backgroundColor: accent }]}>
-          <Text style={styles.crateTagText}>{RARITY_LABEL[box.rarity]}</Text>
-        </View>
-      </View>
-      <Text style={styles.crateName}>{box.name}</Text>
-      <Text style={styles.crateWhat}>
-        {settled ? 'The top band took this crate' : 'Finish at the top and this crate is yours'} —{' '}
-        <Text style={styles.prizeStrong}>+{c.payout_xp.toLocaleString('en-US')} XP</Text> and{' '}
-        <Text style={styles.prizeStrong}>{scoped.embers.toLocaleString('en-US')} embers</Text> at the top band, and a
-        permanent <Text style={styles.prizeStrong}>{campfire}</Text> title.
+    <View style={styles.rewardLine}>
+      <Icon name="medal" size={22} color={Colors.navEmber2} />
+      <Text style={styles.rewardLineText}>
+        {settled ? 'Paid' : 'Pays'} up to <Text style={styles.prizeStrong}>+{c.payout_xp.toLocaleString('en-US')} XP</Text>{' '}
+        at the top band, and every finisher earns a permanent {campfire} title. {placement ? 'Scales with your band.' : 'Only if everyone finishes.'}
       </Text>
-      <IconText icon="medal" style={styles.scaledText} containerStyle={styles.scaled} gap={5}>
-        {note}
-      </IconText>
     </View>
   );
 }
@@ -668,46 +596,6 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
   const cardRef = useRef<View>(null);
   const [sharing, setSharing] = useState(false);
 
-  /**
-   * WHAT CINDY SCOPED THIS RACE AT (0204) — the other half of the arc that already works.
-   *
-   * The chain has been complete end to end for a while: the coach proposes a tier, the verdict
-   * screen shows what the SERVER prices it at, create_group_challenge / create_placement_challenge
-   * take p_tier (0175), and settlement spends it (0174). The one thing missing was a read — so
-   * this screen could only print the flat `payout_xp` default and told every racer on a scoped
-   * board "Everyone takes up to +300 XP", which is the promise the whole scoping design exists to
-   * stop the app making.
-   *
-   * Asked of the server, never computed here — the same firewall the personal-goal branch below
-   * is written under. A local tier→payout table would be a second source of truth, and the first
-   * economy retune would have this screen promise one thing and the reveal deliver another.
-   *
-   * Null tier = created through the plain form, which is unscoped and pays the floor. Nothing is
-   * drawn for it: inventing a crate for a race that will not mint one is the same lie in the other
-   * direction.
-   */
-  const tier = c.difficulty_tier;
-  const claimLevel = c.verifiability ?? 'honor';
-  const [scoped, setScoped] = useState<ScopedRewardPreview | null>(null);
-  // A rejected preview used to leave the screen waiting forever. Now it settles to "no crate", and
-  // the prize card degrades to its compact reward line instead of a crate nobody priced.
-  const [scopedFailed, setScopedFailed] = useState(false);
-  useEffect(() => {
-    if (!tier) return;
-    let alive = true;
-    previewScopedReward(tier, claimLevel)
-      .then((r) => {
-        if (alive) setScoped(r);
-      })
-      .catch(() => {
-        if (alive) setScopedFailed(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [tier, claimLevel]);
-  const scopedPending = Boolean(tier) && !scoped && !scopedFailed;
-
   const isCreator = session?.user.id === c.created_by;
   // `shape` (0096), not `opponent_id != null`. A collective goal used to draw the duel arena
   // below — CAMPFIRE_REDESIGN_SPEC's 🔴 "a group goal renders as a 1v1 VS card" — and since a
@@ -817,53 +705,6 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
     }
   }
 
-  /**
-   * "Open your Hephaestus box" — the reveal's second CTA, live at last (ledger item 3 / B4).
-   *
-   * The box id comes from the payload grant_reward wrote at settlement (0125), so this opens the
-   * exact row this challenge minted rather than the newest box of that key — which would be the
-   * wrong one the moment two challenges settle in the same sweep.
-   *
-   * `dismiss()` FIRST. It stamps reward_seen_at and closes the modal; navigating out from under an
-   * open Modal leaves it mounted over the box-open screen, and skipping the stamp would re-fire the
-   * whole reveal the next time they come back for their standings.
-   */
-  function handleOpenBox(boxId: string, boxKey: string) {
-    dismiss();
-    track('challenge_reward_box_opened', { challenge_id: c.id, box_key: boxKey });
-    router.push({ pathname: '/shop/open', params: { boxIds: boxId, boxKey } });
-  }
-
-  /**
-   * The scoped crate, as ONE row shared by all three shapes.
-   *
-   * Beside the XP row rather than replacing it, because the two are different numbers and both are
-   * true: scope_challenge_at_create writes `difficulty_tier` and deliberately does NOT touch
-   * `payout_xp` (0175), so the pot really is what the XP row says. What the tier decides is the
-   * CRATE and the embers — which this screen had never mentioned at all. Replacing the XP line
-   * with this one would fix a half-truth by dropping a whole one.
-   *
-   * "at the top band" on anything that is not a duel: preview_challenge_reward prices the tier's
-   * best outcome, and on a placement board only the top band is paid it. A duel has one winner and
-   * needs no such caveat.
-   *
-   * 🔒 The honour discount is already IN this figure — previewScopedReward is asked with the
-   * server-derived `verifiability`, so a self-reported race prices as the lower band it will
-   * actually settle at rather than the one its tier would buy if the app could see the work.
-   */
-  const scopedBox = asBoxKey(scoped?.box);
-  const scopedRows: Row[] = tier
-    ? [
-        {
-          k: settled ? 'Was scoped at' : 'Scoped at',
-          v: scoped
-            ? `${tier.toUpperCase()} · ${scopedBox ? BOXES[scopedBox].name : 'Embers only'} + ${scoped.embers.toLocaleString('en-US')} embers${duel ? '' : ' at the top band'}`
-            : `${tier.toUpperCase()} · …`,
-          highlight: true,
-        },
-      ]
-    : [];
-
   // 0212 / mock 217 — every racer in a campfire race leaves with a permanent placement title
   // ("Goat 2nd Place Finisher"), win or not. Not on a duel: it has an opponent, not a campfire field.
   const finisherRows: Row[] = c.circle_id
@@ -878,7 +719,6 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
         // Past tense once it is decided. "Winner takes +200 XP" over a finished race reads as an
         // offer that is still open.
         { k: settled ? 'Winner took' : 'Winner takes', v: `+${c.payout_xp} XP`, highlight: true },
-        ...scopedRows,
         // The tiebreak is the spec's resolution rule, stated here because it is precisely the
         // sort of thing nobody thinks about until it decides their challenge.
         { k: "If it's a tie", v: 'First to reach it' },
@@ -890,7 +730,6 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
           { k: 'The race', v: metricLabel(c.race_metric, c.lockin_goal_type) },
           endsRow,
           { k: settled ? 'Everyone took' : 'Everyone takes', v: `up to +${c.payout_xp} XP by band`, highlight: true },
-          ...scopedRows,
           ...finisherRows,
           // The whole campfire is the field — nobody was invited and nobody had to answer, so the
           // collective row's "N yet to answer" would always read zero and imply a step that
@@ -920,9 +759,8 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
             ? { k: settled ? 'Contributors took' : 'Contributors take', v: `up to +${c.payout_xp} XP when it's hit`, highlight: true }
             : { k: settled ? 'Everyone took' : 'Everyone takes', v: `up to +${c.payout_xp} XP`, highlight: true },
           ...(c.pooled && c.reward_top_contributor
-            ? [{ k: 'Top contributor', v: `+ more embers · “${c.circle_name ?? 'Campfire'} Top Contributor” title` }]
+            ? [{ k: 'Top contributor', v: `“${c.circle_name ?? 'Campfire'} Top Contributor” title` }]
             : []),
-          ...scopedRows,
           ...finisherRows,
           // The racers, not the campfire — since 0096 this is an invited subset, and the count on
           // the card is the one settlement uses (0112).
@@ -993,7 +831,7 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
               </Text>
             </View>
 
-            <PrizeCard c={c} scoped={scoped} scopedPending={scopedPending} settled={settled} placement={placement} />
+            <PrizeCard c={c} settled={settled} placement={placement} />
 
             {c.shape === 'collective' ? <PooledProgressCard challengeId={c.id} live={c.status === 'active'} /> : null}
 
@@ -1014,20 +852,6 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
                 // 0241 · a settled pool is a contributor board: podium + km, not XP
                 placement={placement || !!c.pooled}
                 raceMetric={c.race_metric}
-              />
-            ) : null}
-
-            {/* Mock 217's pool — the finisher ladder, what the box can roll and its odds link. Kept
-                (it carries the drop-odds disclosure) but closed: the prize card above is the hero. */}
-            {c.circle_id ? (
-              <PrizePoolPanel
-                pooled={c.pooled ? { rewardTop: !!c.reward_top_contributor } : null}
-                boxKey={scopedBox}
-                embers={scoped?.embers ?? null}
-                campfire={c.circle_name ?? 'Campfire'}
-                settled={settled}
-                myPlace={settled ? reward?.placement ?? null : null}
-                initiallyOpen={false}
               />
             ) : null}
 
@@ -1110,18 +934,6 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
 
         {noteEl}
 
-        {/* Mock 217's prize pool. 0212's scope exactly — a campfire field that gets ranked, so
-            never a duel (an opponent, not a field) and never a personal goal (the other variant). */}
-        {c.circle_id && !duel ? (
-          <PrizePoolPanel
-            boxKey={scopedBox}
-            embers={scoped?.embers ?? null}
-            campfire={c.circle_name ?? 'Campfire'}
-            settled={settled}
-            myPlace={settled ? reward?.placement ?? null : null}
-          />
-        ) : null}
-
         {settled ? (
           <Results
             challengeId={c.id}
@@ -1193,7 +1005,6 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
                 onShare={handleShare}
                 sharing={sharing}
                 onClose={dismiss}
-                onOpenBox={result.box?.id ? () => handleOpenBox(result.box!.id!, result.box!.key) : undefined}
               />
             </SafeAreaView>
           </ScreenBackground>
@@ -1219,7 +1030,6 @@ function SocialInfoBody({ c, refetch }: { c: SocialChallenge; refetch: () => Pro
             winnerAvatarUrl={profile?.avatar_url ?? null}
             opponentName={result.opponentName ?? null}
             opponentAvatarUrl={opponentAvatarUrl}
-            boxKey={result.box?.key ?? null}
             challengeId={c.id}
             raceMetric={c.race_metric}
             myUserId={profile?.id ?? null}
@@ -1250,30 +1060,6 @@ function GoalInfo({ challengeId }: { challengeId: string }) {
   const { challenges, loading } = useMyChallenges();
   const g = challenges.find((x) => x.id === challengeId);
 
-  // 🔴 §D — "Goal info … the read-only 'what am I chasing / how am I doing' view — never a dead
-  // tap." The reward row below used to read a hardcoded "Embers on completion" on every goal,
-  // scoped or not, which is the same failure as showing nothing: it is not what this goal pays, it
-  // is a sentence about goals in general. This asks the server, exactly as the card and the verdict
-  // screen do.
-  //
-  // 🔒 Hooks before the early return. `g` is undefined on the first frame (the list is still
-  // fetching) and returning above a hook would change the hook order between renders — so the
-  // effect below reads through optional chaining and simply does nothing until there is a goal.
-  const tier = g?.difficulty_tier ?? null;
-  // 0221 — a grade is priced at 'grade' (its band, capped at Epic), not at the 'honor' its row holds.
-  const claimLevel: GoalClaimLevel = g?.grade_target != null ? 'grade' : (g?.verifiability ?? 'honor');
-  const [reward, setReward] = useState<ScopedRewardPreview | null>(null);
-  useEffect(() => {
-    if (!tier) return;
-    let alive = true;
-    previewScopedReward(tier, claimLevel).then((r) => {
-      if (alive) setReward(r);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [tier, claimLevel]);
-
   // Same first-frame miss as SocialInfo above — the list is empty until the fetch lands, and
   // "isn't available any more" is a lie about a goal that is sitting on the tab behind you.
   if (!g) return loading ? <ActivityIndicator color={Colors.navEmber} style={styles.resultsLoading} /> : <Missing what="goal" />;
@@ -1286,16 +1072,6 @@ function GoalInfo({ challengeId }: { challengeId: string }) {
   const unit = canonicalGoalUnit(g.type, g.unit, g.label);
   const oneTime = g.period === 'once';
   const isGrade = g.grade_target != null;
-  const boxKey = asBoxKey(reward?.box);
-
-  /** What the reward row says. Three states, and the difference between them is the point of §C:
-   *  what you WILL get, what you DID get, and the honest nothing of a miss. */
-  const rewardLine = !tier
-    ? 'Embers on completion'
-    : reward
-      ? `${tier.toUpperCase()} · ${boxKey ? BOXES[boxKey].name : 'Embers only'} + ${reward.embers.toLocaleString('en-US')} embers`
-      : '…';
-
   const rows: Row[] = [
     { k: 'Type', v: isGrade ? 'Personal goal · grade' : oneTime ? 'Personal goal · one-time' : 'Personal goal' },
     { k: 'Target', v: isGrade ? `${g.target.toLocaleString('en-US')}%` : `${g.target.toLocaleString('en-US')} ${unit}` },
@@ -1331,13 +1107,6 @@ function GoalInfo({ challengeId }: { challengeId: string }) {
     // a question the screen raises and does not answer.
     ...(g.due_at
       ? [{ k: 'Deadline', v: new Date(g.due_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) }]
-      : []),
-    // 🔴 The row this screen exists for. The server's figure, not a sentence about goals in general.
-    { k: g.completed_at ? 'Paid' : g.missed_at ? 'Was worth' : 'Reward', v: rewardLine, highlight: true },
-    // Honour is not a penalty and should not read as one, but it IS the reason the crate is capped
-    // — so it is stated where the crate is, rather than discovered at the reveal.
-    ...(g.verifiability === 'honor'
-      ? [{ k: 'Verified', v: isGrade ? 'Your word — caps at Epic, 2 crates a season' : 'Honour rate — app-tracked pays the full tier' }]
       : []),
     // A streak needs consecutive windows to be a streak, and a one-time goal has exactly one.
     ...(oneTime ? [] : [{ k: 'Goal streak', v: 'Milestones at 3 · 7 · 14 · 30 days' }]),
@@ -1376,23 +1145,19 @@ function GoalInfo({ challengeId }: { challengeId: string }) {
         {isGrade ? (
           <Text style={styles.noteText}>
             <Text style={styles.noteStrong}>You report this one.</Text> When the mark lands, tap
-            &ldquo;Report your grade&rdquo; on the card and tell us what you got. Pass and the crate
-            above is yours; miss it and nothing is paid and nothing is taken — you just find out.
-            Because nobody can check a transcript, grades top out at Epic, and only your first two
-            each season earn a crate — after that a pass pays embers.
+            &ldquo;Report your grade&rdquo; on the card and tell us what you got. Miss it and nothing
+            is taken — you just find out.
           </Text>
         ) : oneTime ? (
           <Text style={styles.noteText}>
             <Text style={styles.noteStrong}>One target, no reset.</Text> This counter keeps running
             until you hit {g.target.toLocaleString('en-US')} {unit} — midnight and Sunday do nothing
-            to it. Clearing it banks an ember drip once, and then it stays done.
+            to it. Clear it once and it stays done.
           </Text>
         ) : (
           <Text style={styles.noteText}>
-            Each day you clear this banks a small ember drip that scales with how ambitious the target
-            is. An unbroken run pays a bonus on top at{' '}
-            <Text style={styles.noteStrong}>3, 7, 14 and 30 days</Text> — the 30-day milestone also
-            drops a box.
+            Each day you clear this adds to your streak. Milestones land at{' '}
+            <Text style={styles.noteStrong}>3, 7, 14 and 30 days</Text>.
           </Text>
         )}
       </View>
@@ -1722,75 +1487,9 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.bodyBold,
     color: Colors.ink,
   },
-  prize: {
-    alignItems: 'center',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.spaceLine,
-    backgroundColor: Colors.spacePanel,
-    paddingVertical: 18,
-    paddingHorizontal: Spacing.three,
-    marginBottom: Spacing.three,
-  },
-  prizePending: {
-    height: 220,
-    justifyContent: 'center',
-  },
-  prizeKicker: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 10,
-    letterSpacing: 1.4,
-    color: Colors.spaceDim,
-  },
-  crate: {
-    marginTop: Spacing.two,
-    marginBottom: 6,
-  },
-  crateTag: {
-    position: 'absolute',
-    top: -4,
-    right: -14,
-    borderRadius: 7,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  crateTagText: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 9,
-    letterSpacing: 0.6,
-    color: Colors.forgeBg,
-  },
-  crateName: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 19,
-    color: Colors.ink,
-  },
-  crateWhat: {
-    fontFamily: Fonts.body,
-    fontSize: 11.5,
-    lineHeight: 16,
-    color: Colors.spaceDim,
-    textAlign: 'center',
-    marginTop: 3,
-  },
   prizeStrong: {
     fontFamily: Fonts.bodyBold,
     color: Colors.gold,
-  },
-  scaled: {
-    marginTop: 9,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: Colors.spaceLine,
-    backgroundColor: 'rgba(0,0,0,0.25)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  scaledText: {
-    flexShrink: 1,
-    fontFamily: Fonts.body,
-    fontSize: 10,
-    color: Colors.spaceDim,
   },
   rewardLine: {
     flexDirection: 'row',

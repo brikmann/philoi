@@ -1,31 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, {
-  Easing,
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { CampfireBannerArt } from '@/components/campfire-banner-art';
 import { EquippedAvatarHalo, EquippedCardBackdrop } from '@/components/economy/applied-art';
-import { BoxArt } from '@/components/economy/box-art';
 import { loadoutForItem } from '@/components/economy/cosmetic-render';
-import { CrateOpen } from '@/components/economy/crate-open';
 import { FlameParticleField, FlarePerimeter, particleMotionFor } from '@/components/economy/flare-perimeter';
-import { ForgeStrike } from '@/components/economy/forge-strike';
 import { ItemArt } from '@/components/economy/item-art';
 import { CosmeticAvatar } from '@/components/economy/public-identity';
 import { FLAME_ASPECT_RATIO, FlameSvg } from '@/components/flame-icon';
 import { RankBadge } from '@/components/rank-badge';
 import { SessionFlame } from '@/components/session-flame';
-import { Icon, IconText } from '@/components/ui/icon';
+import { Icon } from '@/components/ui/icon';
 import { Colors, Fonts } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
-import { BOXES, type BoxKey } from '@/lib/economy/boxes';
 import { getItem, titleLabel, type CatalogItem } from '@/lib/economy/catalog';
 import { rampFor } from '@/lib/economy/flame-ramp';
 import { RARITY_COLOR } from '@/lib/economy/rarity';
@@ -37,17 +23,15 @@ import type { RankTierName } from '@/types/database';
 //
 // mini-ui.tsx is still the FRAME every card draws in — the header, the rows, the inert buttons. What
 // lives here is the SUBJECT of each card, and it is the shipped renderer, not a picture of it: the
-// lock-in flame is SessionFlame, a ring is EquippedAvatarHalo, a crate cracks with CrateOpen, a fuse
-// is ForgeStrike. An emoji 🔥 in a tour that is selling cosmetics was selling the wrong thing.
+// lock-in flame is SessionFlame, a ring is EquippedAvatarHalo. An emoji 🔥 in a tour that is showing
+// cosmetics was showing the wrong thing.
 //
 // 🔒 STILL INERT, and that is the constraint every component here was chosen against. Each one is
 // presentational and is handed a STATIC catalog item — a loadout built with `loadoutForItem`, an
 // avatar with `userId={null}` and a loadout supplied so it never self-fetches. Nothing here reads
-// the network, starts a session, grants or writes. The one thing two of them do beyond drawing is
-// play the box-open sting (CrateOpen, ForgeStrike), which respects the reward-SFX setting.
+// the network, starts a session, grants or writes.
 //
-// Reduce Motion is honoured by the shipped components themselves; the two loops authored here (the
-// forge's fuse and the haul's tile pulse) gate on it explicitly.
+// Reduce Motion is honoured by the shipped components themselves.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
 /** Catalog lookup that tolerates a renamed id: the tour drops one tile rather than crashing. */
@@ -152,9 +136,9 @@ export function ProfileChip({
   );
 }
 
-// ─────────────────────────── the nine cosmetic types ───────────────────────────
+// ─────────────────────────── the seven cosmetic types ───────────────────────────
 
-export type CosmeticKind = 'flame' | 'flare' | 'ring' | 'particles' | 'banner' | 'title' | 'sfx' | 'audio' | 'card';
+export type CosmeticKind = 'flame' | 'flare' | 'ring' | 'particles' | 'banner' | 'title' | 'card';
 
 /** The real item each step previews. Real ids, so the rarity chip and the art cannot disagree. */
 export const COSMETIC_ITEM: Record<CosmeticKind, string> = {
@@ -164,8 +148,6 @@ export const COSMETIC_ITEM: Record<CosmeticKind, string> = {
   particles: 'particle-ember-swarm',
   banner: 'banner-emberfall-night',
   title: 'title-the-relentless',
-  sfx: 'sfx-heavy-anvil-slam',
-  audio: 'audio-lofi-lullaby',
   card: 'card-cracked-magma',
 };
 
@@ -242,17 +224,6 @@ export function CosmeticHero({ kind, name }: { kind: CosmeticKind; name: string 
       return (
         <View style={styles.hero}>
           <ProfileChip name={name} itemId={id} />
-        </View>
-      );
-
-    case 'sfx':
-    case 'audio':
-      return (
-        <View style={styles.hero}>
-          <ItemArt item={it} size={84} motion="on" />
-          <IconText icon={kind === 'sfx' ? 'play' : 'music'} style={styles.heroLabel}>
-            {kind === 'sfx' ? 'plays as you lock in, and as you finish' : 'plays while you lock in'}
-          </IconText>
         </View>
       );
 
@@ -355,99 +326,6 @@ function RankRow({ tier, effort, ascension, here }: { tier: RankTierName; effort
   );
 }
 
-// ─────────────────────────── the shop, the crate, the haul ───────────────────────────
-
-/** Three real crates for the shop shelf. */
-export function CrateShelf({ boxes }: { boxes: BoxKey[] }) {
-  return (
-    <View style={styles.shelf}>
-      {boxes.map((b) => (
-        <View key={b} style={[styles.shelfTile, { borderColor: RARITY_COLOR[BOXES[b].rarity] }]}>
-          <BoxArt boxKey={b} size={34} />
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/**
- * The real crate-open — rattle, lid lift, burst — played once on mount. `handsOff` because the
- * tour's next step owns the reveal (the face-down shards), so the rarity sting is not this crate's
- * to play. `onDone` is therefore never called; it exists to satisfy the contract.
- */
-export function TourCrateOpen() {
-  const reduceMotion = useReduceMotion();
-  const noop = useCallback(() => {}, []);
-  return (
-    <View style={styles.crateStage}>
-      <CrateOpen boxKey="furnace" itemRarity="epic" reduceMotion={reduceMotion} handsOff onDone={noop} size={104} />
-    </View>
-  );
-}
-
-/** A face-down shard: the flame mark, unlit. Rarity is the surprise, so nothing here is coloured. */
-export function FaceDownTile() {
-  return (
-    <View style={[styles.haulTile, styles.faceDown]}>
-      <View style={styles.faceDownMark}>
-        <FlameSvg width={14 * FLAME_ASPECT_RATIO} height={14} />
-      </View>
-    </View>
-  );
-}
-
-/**
- * 🔴 TEN PULLS — Open ×10 is ten, and the grid used to draw eight. Ordinary cosmetics at mixed
- * rarities: the tour does NOT promise a Mythic (and never the Crown of Olympus, which no crate drops).
- */
-export const HAUL_IDS = [
-  'halo-glowing-amber',
-  'flame-electric-cyan',
-  'particle-ember-swarm',
-  'title-pacesetter',
-  'flare-solar',
-  'banner-emberfall-night',
-  'card-carbon-fiber',
-  'halo-copper-ring',
-  'flame-cosmic-purple',
-  'title-the-relentless',
-];
-
-/** The haul, tappable: whatever you tap loads onto the profile chip under it, live. */
-export function HaulPreview({ name }: { name: string }) {
-  const haul = items(HAUL_IDS);
-  const [picked, setPicked] = useState(haul[0]?.id ?? null);
-  const pickedItem = picked ? item(picked) : undefined;
-  return (
-    <View style={styles.haul}>
-      <View style={styles.haulGrid}>
-        {haul.map((h) => (
-          <Pressable
-            key={h.id}
-            onPress={() => setPicked(h.id)}
-            accessibilityRole="button"
-            accessibilityLabel={`Try on ${h.name}`}
-            style={[
-              styles.haulTile,
-              { borderColor: RARITY_COLOR[h.rarity] },
-              picked === h.id && styles.haulTileOn,
-            ]}>
-            <ItemArt item={h} size={28} motion="off" />
-          </Pressable>
-        ))}
-      </View>
-      <Text style={styles.haulHint}>Tap any to load it on your profile</Text>
-      {pickedItem ? (
-        <ProfileChip name={name} itemId={pickedItem.id} caption={`now wearing · ${titleOrName(pickedItem)}`} />
-      ) : null}
-    </View>
-  );
-}
-
-function titleOrName(it: CatalogItem): string {
-  return it.type === 'TITLE' ? titleLabel(it).name : it.name;
-}
-
 /** A small grid of real owned items — the inventory card. */
 export function ItemGrid({ ids, size = 30 }: { ids: string[]; size?: number }) {
   return (
@@ -471,78 +349,6 @@ export function ItemHero({ id, size = 64 }: { id: string; size?: number }) {
 export function RelicTile({ relicKey }: { relicKey: string }) {
   const it = item(relicKey);
   return it ? <ItemArt item={it} size={32} motion="off" /> : null;
-}
-
-// ─────────────────────────── the forge ───────────────────────────
-
-/** Two Epic dupes in, one Legendary out — real items, one rarity apart. */
-export const FORGE_IN = 'flame-solar-flare';
-export const FORGE_OUT = 'flame-cosmic-purple';
-
-/**
- * Before → Forge → after (mock 239, 18/20). The two inputs lean in toward each other on a loop — the
- * fuse being promised — and hold still under Reduce Motion.
- */
-export function ForgeBefore({ forgeButton }: { forgeButton: React.ReactNode }) {
-  const reduceMotion = useReduceMotion();
-  const pull = useSharedValue(0);
-  useEffect(() => {
-    if (reduceMotion) return;
-    pull.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0, { duration: 900, easing: Easing.inOut(Easing.quad) })
-      ),
-      -1,
-      false
-    );
-    return () => cancelAnimation(pull);
-  }, [pull, reduceMotion]);
-  const left = useAnimatedStyle(() => ({ transform: [{ translateX: pull.value * 10 }] }));
-  const right = useAnimatedStyle(() => ({ transform: [{ translateX: pull.value * -10 }] }));
-
-  const input = item(FORGE_IN);
-  const output = item(FORGE_OUT);
-  if (!input || !output) return null;
-  return (
-    <View style={styles.forge}>
-      <Text style={styles.forgeCap}>YOU HAD</Text>
-      <View style={styles.forgePair}>
-        <Animated.View style={left}>
-          <ItemArt item={input} size={40} motion="off" />
-        </Animated.View>
-        <Animated.View style={right}>
-          <ItemArt item={input} size={40} motion="off" />
-        </Animated.View>
-      </View>
-      <Text style={styles.forgeLine}>
-        2× {input.name} · <Text style={{ color: RARITY_COLOR[input.rarity] }}>Epic</Text>
-      </Text>
-      {forgeButton}
-      <Text style={[styles.forgeCap, { color: RARITY_COLOR[output.rarity] }]}>YOU&apos;LL GET</Text>
-      <ItemArt item={output} size={44} motion="off" />
-      <Text style={[styles.forgeLine, { color: RARITY_COLOR[output.rarity] }]}>1× {output.name} · Legendary</Text>
-    </View>
-  );
-}
-
-/** The real strike: the two inputs fall onto the anvil, the hammer lands, then the result. */
-export function ForgeAfter() {
-  const reduceMotion = useReduceMotion();
-  const [done, setDone] = useState(false);
-  // Stable on purpose: ForgeStrike's timeline effect lists onDone as a dep, and a fresh callback per
-  // render would restart the strike.
-  const onDone = useCallback(() => setDone(true), []);
-  const input = item(FORGE_IN);
-  const output = item(FORGE_OUT);
-  if (!input || !output) return null;
-  if (!done) return <ForgeStrike inputs={[input, input]} reduceMotion={reduceMotion} onDone={onDone} />;
-  return (
-    <View style={styles.forgeDone}>
-      <ItemArt item={output} size={72} motion="on" />
-      <Text style={[styles.forgeLine, { color: RARITY_COLOR[output.rarity] }]}>Forged! {output.name} · Legendary</Text>
-    </View>
-  );
 }
 
 const styles = StyleSheet.create({
@@ -589,19 +395,6 @@ const styles = StyleSheet.create({
   rkEffort: { fontFamily: Fonts.body, fontSize: 7.5, color: Colors.textTertiary },
   rkEffortHere: { fontFamily: Fonts.bodyBold, color: Colors.amber },
 
-  shelf: { flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 4 },
-  shelfTile: {
-    width: 46,
-    height: 46,
-    borderRadius: 12,
-    borderWidth: 2,
-    backgroundColor: '#1e1630',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  crateStage: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-
-  haul: { gap: 6 },
   haulGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, justifyContent: 'center', marginTop: 4 },
   haulTile: {
     width: 36,
@@ -612,14 +405,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  haulTileOn: { borderColor: Colors.amber, shadowColor: Colors.amber, shadowOpacity: 0.8, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
-  faceDown: { borderColor: '#3a2c58' },
-  faceDownMark: { opacity: 0.3 },
-  haulHint: { fontFamily: Fonts.bodyBold, fontSize: 9, color: Colors.amber, textAlign: 'center' },
-
-  forge: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 5 },
-  forgeCap: { fontFamily: Fonts.bodyBold, fontSize: 8, letterSpacing: 1.4, color: Colors.textTertiary },
-  forgePair: { flexDirection: 'row', gap: 14 },
-  forgeLine: { fontFamily: Fonts.body, fontSize: 9.5, color: Colors.muted, textAlign: 'center' },
-  forgeDone: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
 });

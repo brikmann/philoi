@@ -6,9 +6,8 @@
 // answers, deciding which question is still open, and turning the finished answers into the params
 // challenge/verdict.tsx already takes.
 //
-// 🔒 NOTHING HERE PRICES ANYTHING. There is no tier, no XP and no ember figure in this file. The
-// tier comes from Cindy (the coach's SCOPING_RULES), and what it pays comes from the server on the
-// verdict screen (previewScopedReward). This file only decides WHICH create the verdict's "Lock it
+// 🔒 NOTHING HERE PRICES ANYTHING. There is no tier and no XP figure in this file. The tier comes
+// from Cindy (the coach's SCOPING_RULES). This file only decides WHICH create the verdict's "Lock it
 // in" runs, and with what terms — the same createChallenge / createH2HChallenge /
 // createGroupChallenge / createPlacementChallenge / hostCampfireChallenge every path already uses.
 //

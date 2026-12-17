@@ -148,9 +148,3 @@ export const CLUBS_ENABLED: boolean = UI_V2 && process.env.EXPO_PUBLIC_CLUBS ===
 // stays false for everyone (0317's default). Flip it only once Noah confirms the new privacy policy
 // is live. Nothing in the app sells or exports venue data either way (blocked on VENUE_INSIGHTS §1).
 export const VENUE_INSIGHTS_ENABLED = false;
-
-// Session audio (the ambient loops: lock-in picker, in-session sheet, Settings rows, playback).
-// Spec 24 §6a replaces it with the lock-in Spotify mini player. Off, not deleted: some audio
-// cosmetics were bought with embers (spec 24 report), so Noah decides convert vs refund first.
-// Flipping it true brings every surface back at once. Start/stop SFX stings are not under it.
-export const SESSION_AUDIO_ENABLED: boolean = process.env.EXPO_PUBLIC_SESSION_AUDIO === '1';

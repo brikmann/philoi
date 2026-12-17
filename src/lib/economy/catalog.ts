@@ -17,20 +17,12 @@ export const ITEM_TYPES = [
   'HALO',
   'TITLE',
   'BANNER',
-  'AUDIO',
-  'SFX',
   'RELIC',
   'MEDAL',
 ] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
 
-/**
- * One active per slot (21f). Relics + Medals have no slot — they're showcase-only.
- *
- * SFX has TWO slots (PUNCHLIST_13): the sting a lock-in starts on and the one it ends on. The same
- * item is allowed in both — "play the same thing twice" is a legitimate choice, and it's what the
- * single old `sfx` slot backfills into.
- */
+/** One active per slot (21f). Relics + Medals have no slot — they're showcase-only. */
 export type EquipSlot =
   | 'flame'
   | 'particle'
@@ -38,26 +30,9 @@ export type EquipSlot =
   | 'card'
   | 'halo'
   | 'title'
-  | 'banner'
-  | 'audio'
-  | 'sfx_start'
-  | 'sfx_stop';
+  | 'banner';
 
-/** The two slots an SFX cosmetic can occupy — the pair the equip UI offers as Start / End / Both. */
-export const SFX_SLOTS = ['sfx_start', 'sfx_stop'] as const;
-export type SfxSlot = (typeof SFX_SLOTS)[number];
-
-export function isSfxSlot(slot: EquipSlot | null | undefined): slot is SfxSlot {
-  return slot === 'sfx_start' || slot === 'sfx_stop';
-}
-
-/**
- * The slot an item type auto-assigns to. SFX is deliberately `null` (PUNCHLIST_13): with two
- * slots to choose between there is no single right answer, so an SFX item carries no slot of its
- * own and the user picks on equip. Every screen therefore has to treat `type === 'SFX'` as
- * equippable-without-a-slot rather than as showcase-only — `showcaseOnly` is the flag for that,
- * not a null slot.
- */
+/** The slot an item type auto-assigns to. Showcase-only types (relics, medals) have none. */
 export const SLOT_FOR_TYPE: Record<ItemType, EquipSlot | null> = {
   FLAME: 'flame',
   PARTICLE: 'particle',
@@ -66,8 +41,6 @@ export const SLOT_FOR_TYPE: Record<ItemType, EquipSlot | null> = {
   HALO: 'halo',
   TITLE: 'title',
   BANNER: 'banner',
-  AUDIO: 'audio',
-  SFX: null,
   RELIC: null,
   MEDAL: null,
 };
@@ -91,7 +64,7 @@ export type Acquisition = 'box' | 'earned' | 'forge-pass-S1' | 'default' | 'drop
 export const CAMPFIRE_FINISHER_TITLE = 'title-campfire-finisher';
 
 /** Which vector family draws this item — see components/economy/item-art.tsx. */
-export type ArtKind = 'flame' | 'particle' | 'flare' | 'card' | 'halo' | 'title' | 'banner' | 'audio' | 'sfx' | 'relic' | 'medal';
+export type ArtKind = 'flame' | 'particle' | 'flare' | 'card' | 'halo' | 'title' | 'banner' | 'relic' | 'medal';
 
 /**
  * A flare's signature perimeter effect (FLARES_SPEC.md). One of seven motion layers that
@@ -222,10 +195,7 @@ export type CatalogItem = {
 const SHOWCASE_TYPES: ReadonlySet<ItemType> = new Set<ItemType>(['RELIC', 'MEDAL']);
 
 function item(i: Omit<CatalogItem, 'slot' | 'showcaseOnly'>): CatalogItem {
-  // showcaseOnly is keyed off the TYPE, not off `slot === null`. Since PUNCHLIST_13 those two came
-  // apart: an SFX has no fixed slot (the user picks Start, End or both on equip) but is very much
-  // equippable, and deriving the flag from a null slot would have quietly turned all four stings
-  // into un-equippable display pieces.
+  // showcaseOnly is keyed off the TYPE, not off `slot === null`.
   //
   // Two archetypes are derived rather than restated: a flare's IS its perimeter effect, and a
   // relic's IS its id. Writing them out again per item would be a second copy to drift.
@@ -547,44 +517,6 @@ const BANNERS: CatalogItem[] = [
     art: { kind: 'banner', from: '#5a3a12', to: '#FFB800' } }),
 ];
 
-// ───────────────────────────── 3 · Audio & haptic packs ─────────────────────────────
-
-const AUDIO: CatalogItem[] = [
-  item({ id: 'audio-heavy-bonfire-crackle', name: 'Heavy Bonfire Crackle', type: 'AUDIO', rarity: 'uncommon', acquisition: 'box',
-    lore: 'Now you can REALLY gather ’round the campfire.', art: { kind: 'audio', from: '#3DA85C', to: '#FFD27A' } }),
-  item({ id: 'audio-edm-pulse', name: 'EDM Pulse', type: 'AUDIO', rarity: 'rare', acquisition: 'box',
-    lore: 'For the techno lovers.', art: { kind: 'audio', from: '#4FB0E5', to: '#ff9ad2' } }),
-  item({ id: 'audio-midnight-thunder', name: 'Midnight Thunder', type: 'AUDIO', rarity: 'rare', acquisition: 'box',
-    lore: "Storms that stay on the horizon so you don't have to look up.", art: { kind: 'audio', from: '#2A5AE0', to: '#BFD6FF' } }),
-  item({ id: 'audio-monastery-drone', name: 'Monastery Drone', type: 'AUDIO', rarity: 'epic', acquisition: 'box',
-    lore: 'A single held note from people who gave their lives to focus.', art: { kind: 'audio', from: '#a06cd5', to: '#e7ddf5' } }),
-  item({ id: 'audio-lofi-lullaby', name: 'Lofi Lullaby', type: 'AUDIO', rarity: 'epic', acquisition: 'box',
-    lore: '"I heard Lofee Girl locked in for nine hundred hours straight."', art: { kind: 'audio', from: '#a06cd5', to: '#FFD27A' } }),
-  item({ id: 'audio-deep-space-sub-bass', name: 'Deep Space Sub-Bass', type: 'AUDIO', rarity: 'legendary', acquisition: 'box',
-    lore: "The sound the void makes when it's thinking. Felt more than heard.", art: { kind: 'audio', from: '#14111C', to: '#F5C542' } }),
-];
-
-// Stop / Start Lock-In SFX (ITEM_CATALOG §3b, rescoped by PUNCHLIST_12). These are the sounds a
-// session BEGINS and ENDS on — not rank-up sounds. The rank-up moment has its own layered per-tier
-// arrangement (RANKUP_SPEC) that no cosmetic overrides.
-//
-// Victory Anthem was removed here: at 83 seconds it can't punctuate anything, and it was already
-// serving as Hero's Champions Anthem on the band crossing. Owning it twice under two names made
-// the anthem feel like a purchasable rather than the rarest audio moment in the app.
-const SFX: CatalogItem[] = [
-  item({ id: 'sfx-heavy-anvil-slam', name: 'Heavy Anvil Slam', type: 'SFX', rarity: 'rare', acquisition: 'box',
-    lore: 'One strike. It means the thing is finished and it is not coming apart.', art: { kind: 'sfx', from: '#4FB0E5', to: '#c2dcea' } }),
-  item({ id: 'sfx-sub-bass-drop', name: 'Sub-Bass Drop', type: 'SFX', rarity: 'rare', acquisition: 'box',
-    lore: 'The floor falls out from under the moment. On purpose.', art: { kind: 'sfx', from: '#4FB0E5', to: '#7BE0FF' } }),
-  item({ id: 'sfx-jet-engine-ignition', name: 'Jet Engine Ignition', type: 'SFX', rarity: 'epic', acquisition: 'box',
-    lore: 'Zero to gone.', art: { kind: 'sfx', from: '#a06cd5', to: '#FF9A3C' } }),
-  // `id` is the ledger's (0090's drop pool, every inventory row already written) — only the NAME
-  // and lore are user-facing, and both moved off Olympus with the rank tier for the same
-  // trademark reason. Renaming the id would orphan every copy anyone already owns.
-  item({ id: 'sfx-olympian-foghorn', name: 'Divine Foghorn', type: 'SFX', rarity: 'legendary', acquisition: 'box',
-    lore: 'Echoes of this carry from somewhere above the clouds. Something up there is watching you.', art: { kind: 'sfx', from: '#F5C542', to: '#FFF0B8' } }),
-];
-
 // ───────────────────────────── 4 · Collection badges & trophies ─────────────────────────────
 // Showcase-only (no equip slot) and EARN-ONLY — these are the prestige shelf, so §8.4 keeps them
 // out of the direct-buy row entirely. They remain sellable from the Inventory (21i).
@@ -725,9 +657,6 @@ export const EMBERFALL_SET: CatalogItem[] = [
   item({ id: 'halo-emberfall-mythic', name: 'Emberfall Crown Halo', type: 'HALO', rarity: 'legendary', acquisition: 'forge-pass-S1', archetype: 'crown', seasonStamped: true,
     lore: 'The first ember that chose to warm rather than consume — it burns above the heads of those who rose.',
     art: { kind: 'halo', from: '#B01A0E', to: '#FFE0B0' } }),
-  item({ id: 'sfx-emberfall-strike', name: 'Emberfall Strike', type: 'SFX', rarity: 'legendary', acquisition: 'forge-pass-S1', seasonStamped: true,
-    lore: 'The crack of an ember striking the seal, and holding.',
-    art: { kind: 'sfx', from: '#B01A0E', to: '#FFC24D' } }),
   item({ id: 'card-emberfall-mythic', name: 'Emberfall Sovereign Card', type: 'CARD', rarity: 'legendary', acquisition: 'forge-pass-S1', archetype: 'ash', seasonStamped: true,
     lore: 'The face you show the campus: one who commands the fall.',
     art: { kind: 'card', from: '#14090c', to: '#F5401C' } }),
@@ -990,30 +919,10 @@ const DEFAULTS: CatalogItem[] = [
   item({ id: 'banner-base-hearth', name: 'Hearthlight', type: 'BANNER', rarity: 'common', acquisition: 'default',
     lore: 'The banner you fly on your first day. Quiet, and entirely yours.',
     art: { kind: 'banner', from: '#2A1A12', to: '#C4701F' } }),
-  // The two lock-in stings. Their cue names are their ids (see equipped-audio.ts) and both point at
-  // one-shots the app already ships — spark.wav and settle.wav — so the starter set needs no new
-  // audio to be audible on day one.
-  item({ id: 'sfx-campfire-spark', name: 'Campfire Spark', type: 'SFX', rarity: 'common', acquisition: 'default',
-    lore: 'The catch of a struck match. Your session, beginning.',
-    art: { kind: 'sfx', from: '#C4701F', to: '#FFC46B' } }),
-  item({ id: 'sfx-ember-settle', name: 'Ember Settle', type: 'SFX', rarity: 'common', acquisition: 'default',
-    lore: 'Logs shifting as the fire banks down. Your session, finished.',
-    art: { kind: 'sfx', from: '#8A4E18', to: '#F2A33C' } }),
-  // Owned but NOT equipped by default — see DEFAULT_LOADOUT.
-  item({ id: 'audio-base-hearth-hum', name: 'Hearth Hum', type: 'AUDIO', rarity: 'common', acquisition: 'default',
-    lore: 'The low sound of a room with a fire in it.',
-    art: { kind: 'audio', from: '#B8651F', to: '#F2A33C' } }),
 ];
 
 /**
  * What the seeded account is actually WEARING (migration 0073 writes exactly this map).
- *
- * Two slots are deliberately absent, for opposite reasons.
- *
- * `audio` — owned but not worn. Every other default is silent, passive decoration, but an Audio
- * cosmetic is a looping ambient bed that starts on its own when a lock-in begins, so equipping one
- * by default would play a loop into a room the user never agreed to make noise in. They own
- * `audio-base-hearth-hum` and can equip it in one tap; the app just doesn't decide that for them.
  *
  * `flare` — not owned at all. There is no free perimeter aura by design (FLARES_SPEC.md); an empty
  * flare slot is what a flare is worth.
@@ -1025,8 +934,6 @@ export const DEFAULT_LOADOUT: Partial<Record<EquipSlot, string>> = {
   halo: 'halo-base-ring',
   title: 'title-base-kindling',
   banner: 'banner-base-hearth',
-  sfx_start: 'sfx-campfire-spark',
-  sfx_stop: 'sfx-ember-settle',
 };
 
 const DEFAULT_IDS: ReadonlySet<string> = new Set(DEFAULTS.map((i) => i.id));
@@ -1150,8 +1057,6 @@ export const CATALOG: CatalogItem[] = [
   ...TITLES_BEHAVIOUR,
   ...TITLES_EARNED,
   ...BANNERS,
-  ...AUDIO,
-  ...SFX,
   ...RELICS,
   ...DISCIPLINE_RELICS,
   ...MEDALS,
@@ -1255,8 +1160,6 @@ export const TYPE_FILTERS: { key: ItemType | 'ALL'; label: string }[] = [
   { key: 'HALO', label: 'Halos' },
   { key: 'TITLE', label: 'Titles' },
   { key: 'BANNER', label: 'Banners' },
-  { key: 'AUDIO', label: 'Audio' },
-  { key: 'SFX', label: 'SFX' },
   { key: 'RELIC', label: 'Relics' },
   { key: 'MEDAL', label: 'Medals' },
 ];
@@ -1269,9 +1172,4 @@ export const SLOT_LABEL: Record<EquipSlot, string> = {
   halo: 'halo',
   title: 'title',
   banner: 'campfire banner',
-  audio: 'focus audio',
-  // Renamed off "rank-up SFX" (PUNCHLIST_12): the rank-up moment keeps its own layered per-tier
-  // system and is never overridden by a cosmetic. These are the sounds a session begins and ends on.
-  sfx_start: 'start sting',
-  sfx_stop: 'end sting',
 };

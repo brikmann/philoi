@@ -14,9 +14,6 @@ import { PostHogProvider } from 'posthog-react-native';
 
 import { ChallengeSettlementWatcher } from '@/components/challenge-settlement-watcher';
 import { CoachMarkHost } from '@/components/coach-mark';
-import { GoalCompletionWatcher } from '@/components/goal-completion-watcher';
-import { GoalRevealWatcher } from '@/components/goal-reveal-watcher';
-import { RewardRevealHost } from '@/components/economy/reward-reveal';
 import { EntitlementReconciler } from '@/components/economy/entitlement-reconciler';
 import { LoadoutSync } from '@/components/economy/loadout-sync';
 import { FocusNudgeSync } from '@/components/focus-nudge-sync';
@@ -27,9 +24,7 @@ import { NavDrawerProvider } from '@/components/nav/app-drawer';
 import { GlobalFooter } from '@/components/nav/global-footer';
 import { ScreenBackground } from '@/components/ui/screen-background';
 import { OfflineBanner } from '@/components/offline-banner';
-import { RankUpWatcher } from '@/components/rank-up-watcher';
-import { CLUBS_ENABLED, ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
-import { RelicUnlockWatcher } from '@/components/relic-unlock-watcher';
+import { CLUBS_ENABLED } from '@/constants/feature-flags';
 import { CindyHeaderFlame } from '@/components/cindy/cindy-header-flame';
 import { SignedOutFrontDoor } from '@/components/web/front-door';
 import { WebShell } from '@/components/web/web-shell';
@@ -51,7 +46,6 @@ import { isTutorialDone, isTutorialReplayRequested, markTutorialDone } from '@/l
 import { posthog } from '@/lib/posthog';
 import { loadRewardPreferences } from '@/lib/reward-settings';
 import { Sentry } from '@/lib/sentry';
-import { preloadRewardSounds } from '@/lib/sound';
 import { checkForAppUpdate } from '@/lib/updates';
 
 SplashScreen.preventAutoHideAsync();
@@ -159,15 +153,10 @@ function RootNavigator() {
     isOnboardingDone().then(setOnboardingDone);
   }, []);
 
-  // Preload RewardBurst audio + settings once at startup so the first check-in has zero
-  // playback latency and doesn't wait on an AsyncStorage read.
-  //
-  // Sequenced, not fired side by side: the audio session's interruption mode is the "Duck to my
-  // music" preference, so the preload has to know the stored value before it configures the
-  // session. Racing them would set the mode from the default and only correct it the next time
-  // the user touched the switch.
+  // Warm the haptics / keep-awake prefs once at startup so the first lock-in doesn't wait on an
+  // AsyncStorage read.
   useEffect(() => {
-    loadRewardPreferences().then((prefs) => preloadRewardSounds(prefs.duck_to_music));
+    loadRewardPreferences();
   }, []);
 
   // OTA update check, once per cold start — see lib/updates.ts.
@@ -739,37 +728,15 @@ function RootNavigator() {
         {/* Cindy's verdict draws its own ‹ header (mock 263). Unregistered, it inherited the native
             liquid-glass pill titled "(cindy)". */}
         <Stack.Screen name="challenge/verdict" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        {/* Forge Shop + reward economy (Step 21). All header-less — each screen draws its own
-            top row with the ember balance pinned right, which a native header can't carry. The
-            box-open sequence is a modal because it's a fullscreen animation you shouldn't be able
-            to swipe away mid-roll. */}
-        <Stack.Screen name="shop/index" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="shop/box/[boxKey]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="shop/item/[itemId]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="shop/open" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle, gestureEnabled: false }} />
+        {/* inventory/index and forge-pass are redirects to /loadout now (old pushes still name them). */}
         <Stack.Screen name="inventory/index" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        <Stack.Screen name="inventory/[itemId]" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         {/* The loadout picker (mock 250) — draws its own top row like the rest of the Rewards surface. */}
         <Stack.Screen name="loadout" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="forge-pass" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        {/* The Forge (mocks 155/156). Headerless like the rest of the Rewards surface — it draws its
-            own top row, and the reveal it hands off to is full-bleed. Deliberately NOT a modal:
-            unlike shop/open, this screen is a place you browse before you commit, and the Inventory
-            shortcut deep-links into it with a preselection that should be backable-out-of. */}
-        <Stack.Screen name="forge" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
-        {/* The Flame Pass paywall (mock 200). INSIDE the auth gate now, which is the change:
-            it used to sit with the public routes because it was a dormant "membership coming
-            later" preview that sold nothing. It is a purchase surface now, and a purchase needs an
-            account — RevenueCat's appUserID is the Supabase user id, which is what binds an
-            entitlement to a person rather than to a handset. Nothing deep-links to it. */}
+        {/* The Philoi+ paywall. INSIDE the auth gate: a purchase needs an account — RevenueCat's
+            appUserID is the Supabase user id, which is what binds an entitlement to a person rather
+            than to a handset. */}
         <Stack.Screen name="paywall" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
-        {/* Post-purchase (#71). Not swipe-dismissable: it's the only confirmation the user gets
-            that a real charge produced something, and losing it to a stray gesture reads as a
-            purchase that vanished. */}
-        <Stack.Screen
-          name="purchase-success"
-          options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle, gestureEnabled: false }}
-        />
         <Stack.Screen
           name="plus-success"
           options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle, gestureEnabled: false }}
@@ -840,60 +807,12 @@ function RootLayout() {
             {/* Web only (WEB-2): philoi.app/ signed out is the front door, covering the /sign-in the guard
                 parks a signed-out visit on. Renders nothing on iOS / Android (front-door.tsx). */}
             <SignedOutFrontDoor />
-            {/* Renders nothing until a rank actually climbs. Mounted here, above the navigator, so
-                a rank earned from server-side XP (Strava/Whoop webhook, challenge payout) still
-                gets the forge no matter which screen the user is on — the done screen can only ever
-                celebrate a manual stop (punchlist 5.6).
-                Economy v2 (launch FIX-H): ranks are retired, so there is no forge to play. */}
-            {ECONOMY_V2_ENABLED ? null : <RankUpWatcher />}
-            {/* And for a DISCIPLINE RELIC (0176) — the payout Noah crossed and never saw. Relics
-                are granted by triggers on check_ins and lock_in_sessions, and the rows that fire
-                those triggers routinely arrive from somewhere the app is not: a Strava webhook, a
-                Health Connect backfill, a step sync landing after the phone went in a pocket. So
-                like the three below it, this is the only surface that can ever announce it.
-
-                AFTER RankUpWatcher and BEFORE the challenge one, which is where its reveal-floor
-                priority (70) puts it: a lock-in that crosses a relic threshold and a division at
-                once plays the relic, then the forge.
-                Economy v2 (launch integration): off with the other payout reveals. Relic grants
-                still fire from lock-in triggers (0310/0313 leave relics alone) and the reveal's
-                rung variant reads "RELIC RANKED UP" — a rank-up popup after a lock-in, which the
-                launch rules out. Relics stay counted on Profile v2; only the gacha reveal goes. */}
-            {ECONOMY_V2_ENABLED ? null : <RelicUnlockWatcher />}
-            {/* The same argument, for challenge payouts. Settlement is a pg_cron job, so a duel or
-                a placement race closes and pays while the app is shut — and until this was mounted
-                the only surface that could announce it was that one challenge's info screen, which
-                you had to think to go and open. Renders nothing when there is nothing owed.
-
-                DELIBERATELY AFTER RankUpWatcher. A challenge payout is itself an XP source, so both
-                can be pending on the same foreground; the rank forge is a full-screen overlay at
-                zIndex 100 and this is a Modal, and ordering them here is what keeps the two
-                celebrations from landing on the same frame. */}
+            {/* Challenge payouts. Settlement is a pg_cron job, so a duel or a placement race closes
+                while the app is shut — and until this was mounted the only surface that could
+                announce it was that one challenge's info screen, which you had to think to go and
+                open. Renders nothing when there is nothing owed. */}
             <ChallengeSettlementWatcher />
-            {/* The same argument again, for a PERSONAL goal — the one payout that had no watcher at
-                all. A Cindy-scoped feat pays its box and embers through
-                economy_on_challenge_completed the instant `completed_at` is set, and two of the
-                three paths that set it resolve with the app shut: a second vouch landing, and
-                pg_cron's settle_expired_vouches closing a 48h window. Neither of the two watchers
-                above can see it — one reads the daily drip, the other reads `social_challenges` —
-                so until 0167 captured the receipt the grant was simply silent.
-
-                AFTER ChallengeSettlementWatcher, per the spec's ordering note: it draws a different
-                source table entirely, so the only thing order decides here is the reveal floor. */}
-            <GoalCompletionWatcher />
-            {/* And the third payout that could land while the user is looking at something else: a
-                personal goal the PHONE finished. Unlike the two above it was never asynchronous —
-                the sync that completes a 10k-step goal is the app's own — it was just only ever run
-                by the Challenges tab, on focus, so the celebration arrived whenever that tab was
-                next opened rather than on the walk. This looks for it from anywhere and draws it
-                from anywhere. Takes the same floor, at the lowest priority of the three. */}
-            <GoalRevealWatcher />
-            {/* The shared reward reveal — one at a time, app-wide, ordered as a crescendo so the
-                rank-up lands last. Everything that pays out queues through showRewardReveal()
-                rather than presenting itself, which is what stops a session that is simultaneously
-                a rank-up, a daily fire and a settled challenge from stacking three modals. */}
-            <RewardRevealHost />
-            {/* Keeps the equipped-cosmetics store fed for the flame / profile / sound layers.
+            {/* Keeps the equipped-cosmetics store fed for the flame / profile layers.
                 Renders nothing; mounted here because the surfaces it feeds are spread across the
                 whole app. */}
             <LoadoutSync />

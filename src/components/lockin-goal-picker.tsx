@@ -3,20 +3,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { SessionAudioPicker } from '@/components/economy/session-audio-picker';
 import { GymRoutineBlock } from '@/components/gym-routine-block';
 import { TaxonomyTwoTap, taxonomyStepCopy, type TaxonomySecondChoice } from '@/components/taxonomy-two-tap';
 import { GOAL_TYPE_NAV_GLYPH } from '@/components/ui/glyphs-session';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { UiGlyph } from '@/components/ui/ui-glyph';
-import { SESSION_AUDIO_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useActiveCircleLockIns } from '@/hooks/use-active-circle-lockins';
 import { useMyGroups } from '@/hooks/use-my-groups';
 import { fetchLockinTimeGoals } from '@/lib/api/challenges';
 import { fetchMyGoals } from '@/lib/api/goals';
 import { useAuth } from '@/lib/auth/auth-context';
-import { setSessionAudioChoice } from '@/lib/economy/equipped-audio';
 import { confirmRemoveGoal } from '@/lib/goal-remove';
 import { GOAL_TYPE_META, LOCK_IN_CATEGORY_META, goalTypeForChoice } from '@/lib/goal-types';
 import type { Challenge, FitnessActivity, Goal, LockInCategory, WorkoutEnergy } from '@/types/database';
@@ -53,7 +50,7 @@ export function LockinGoalPicker({ visible, onClose, lockedCircleId, lockedCircl
   const [activity, setActivity] = useState<FitnessActivity | null>(null);
   const [courseId, setCourseId] = useState<string | null>(null);
   // The escape hatch for everything the two-tap mock has no room for: the campfire toggle, the
-  // gym routine + energy, session audio, and the detail field that credits time-counted goals.
+  // gym routine + energy, and the detail field that credits time-counted goals.
   // Closed by default, so the common path really is two taps; open, tap 2 selects instead of
   // starting and the pinned Start button comes back.
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -66,7 +63,6 @@ export function LockinGoalPicker({ visible, onClose, lockedCircleId, lockedCircl
   const [energy, setEnergy] = useState<WorkoutEnergy>('same');
   // This session's ambient environment (COSMETIC_UI_FIXES §6.2). `undefined` means "whatever is
   // equipped", which is what every session did before the picker existed.
-  const [audioChoice, setAudioChoice] = useState<string | undefined>(undefined);
   // Derived, never stored: one place decides what the flat type is, and it mirrors
   // start_lock_in_session's own derivation (the server re-derives and does not trust us).
   const goalType = category ? goalTypeForChoice(category, activity) : 'study';
@@ -177,9 +173,6 @@ export function LockinGoalPicker({ visible, onClose, lockedCircleId, lockedCircl
   function handleStart(choice: { category: LockInCategory; activity?: FitnessActivity | null; courseId?: string | null }) {
     const trimmedDetail = detail.trim();
     const type = goalTypeForChoice(choice.category, choice.activity ?? null);
-    // Written on EVERY start, including when nothing was picked, so a choice can never survive into
-    // a session the user did not make it for. LoadoutSync reads it the moment the session appears.
-    setSessionAudioChoice(audioChoice);
     closeSheet();
     setDetail('');
     router.push({
@@ -298,7 +291,7 @@ export function LockinGoalPicker({ visible, onClose, lockedCircleId, lockedCircl
               style={styles.optionsToggle}>
               <UiGlyph name={optionsOpen ? 'up' : 'filter'} size={14} color={Colors.spaceDim} />
               <Text style={styles.optionsToggleLabel}>
-                {optionsOpen ? 'Hide options' : 'Options — campfire, detail, audio'}
+                {optionsOpen ? 'Hide options' : 'Options — campfire, detail'}
               </Text>
             </Pressable>
           )}
@@ -409,12 +402,6 @@ export function LockinGoalPicker({ visible, onClose, lockedCircleId, lockedCircl
               onEnergyChange={setEnergy}
             />
           )}
-
-          {/* Which ambient this session runs, or none at all. Sits after the goal and before the
-              campfire choice because it is about how the next hour SOUNDS, not about what it is
-              for — and because "none" is the row people reach for on the way into a gym. */}
-          {/* Spec 24 §6a: session audio is replaced by the lock-in Spotify player; flag-hidden. */}
-          {SESSION_AUDIO_ENABLED && <SessionAudioPicker value={audioChoice} onChange={setAudioChoice} />}
 
           {!lockedCircleId && (
             <View style={styles.mode}>

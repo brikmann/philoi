@@ -114,8 +114,7 @@ export function CampfireBannerPicker({ visible, onClose, campfireName, groupId, 
             <ActivityIndicator color={Colors.navEmber} style={styles.loading} />
           ) : banners.length === 0 ? (
             <Text style={styles.empty}>
-              You don&apos;t own a banner yet. They come out of boxes and the Flame Pass — until then your fire flies
-              Hearthlight.
+              You don&apos;t own a banner yet. Until then your fire flies Hearthlight.
             </Text>
           ) : (
             <ScrollView contentContainerStyle={styles.grid} showsVerticalScrollIndicator={false}>

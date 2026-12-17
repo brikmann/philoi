@@ -313,10 +313,10 @@ export default function TeamMatchCreateScreen() {
         </ScrollView>
 
         {/* ── the reward ── */}
-        <SpaceSection>What it pays</SpaceSection>
+        <SpaceSection>Reward tier</SpaceSection>
         <Text style={styles.hint}>
-          Every player on the winning side gets the same crate; every player on the losing side gets
-          the one below. A draw pays both sides the winners&apos; tier.
+          The winning side earns one tier above the losing side. A draw gives both sides the
+          winners&apos; tier.
         </Text>
         <View style={styles.chipRow}>
           {TIER_LADDER.slice(0, 4).map((t) => (

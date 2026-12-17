@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Svg, { Circle, G, Path } from 'react-native-svg';
 
-import { EmberIcon } from '@/components/economy/ember-icon';
 import { Colors } from '@/constants/theme';
 
 import { CompeteGlyph, type CompeteGlyphName } from './glyphs-compete';
@@ -27,10 +26,8 @@ import { UiGlyph, type UiGlyphName } from './ui-glyph';
 // family that already draws it — nav-glyph, ui-glyph and the glyphs-* sets — all on mock 304's 48
 // grid, 2.6 round stroke, single currentColor. One name = one drawing, app-wide.
 //
-// Two deliberate exceptions to "single currentColor":
+// One deliberate exception to "single currentColor":
 //   - 'flame' is the FILLED hero flame from the nav set — the only filled glyph in the family.
-//   - 'ember' is the currency token (EmberIcon, mock 86). It is a full-colour coin on purpose: the
-//     ember amount must read as money in every row, so it ignores `color`.
 //
 // NOT for user-authored content. Emoji people type into captions, campfire names, reactions and
 // the cheer / "leave a nice one" presets are content and stay emoji.
@@ -203,19 +200,17 @@ type Source =
   | { f: 'session'; g: SessionGlyphName }
   | { f: 'settings'; g: SettingsGlyphName }
   | { f: 'social'; g: SocialGlyphName }
-  | { f: 'own'; g: OwnGlyphName }
-  | { f: 'ember' };
+  | { f: 'own'; g: OwnGlyphName };
 
 // Semantic name → the drawing that already means it. Keep names about MEANING ('run' is lungs,
 // 'study' is the book, 'cheer' is the flame), so a call site never has to know which family a
 // glyph happens to live in.
 const REGISTRY = {
-  // ── brand + currency ──
+  // ── brand ──
   flame: { f: 'nav', g: 'flame' },
   cheer: { f: 'nav', g: 'flame' },
   streak: { f: 'nav', g: 'flame' },
   campfire: { f: 'nav', g: 'flame' },
-  ember: { f: 'ember' },
 
   // ── nav + system ──
   home: { f: 'nav', g: 'home' },
@@ -335,7 +330,7 @@ export type IconName = keyof typeof REGISTRY;
 type IconProps = {
   name: IconName;
   size?: number;
-  /** Every glyph but 'ember' takes this as its one colour. Defaults to the primary ink. */
+  /** Every glyph takes this as its one colour. Defaults to the primary ink. */
   color?: string;
 };
 
@@ -356,8 +351,6 @@ export function Icon({ name, size = 20, color = Colors.ink }: IconProps) {
       return <SettingsGlyph name={src.g} size={size} color={color} />;
     case 'social':
       return <SocialGlyph name={src.g} size={size} color={color} />;
-    case 'ember':
-      return <EmberIcon size={size} />;
     case 'own':
       return (
         <Svg width={size} height={size} viewBox="0 0 48 48" color={color}>

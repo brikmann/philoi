@@ -15,8 +15,6 @@ const EFFECT_BY_TYPE: Record<ItemType, string> = {
   HALO: 'A ring of light around your avatar, on every board you’re on.',
   TITLE: 'Sits under your name on the leaderboards and your profile.',
   BANNER: 'Flies behind your name — the header art over the campfires you run.',
-  AUDIO: 'An ambient loop that plays under your lock-ins.',
-  SFX: 'A sound you equip on a lock-in — the sting it starts or ends on.',
   RELIC: 'A showcase piece for your vault. Shown, never worn.',
   MEDAL: 'A season-stamped medal for your vault, never re-issued.',
 };

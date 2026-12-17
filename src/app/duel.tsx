@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { EmberIcon } from '@/components/economy/ember-icon';
 import { EquippedFlameSvg } from '@/components/flame-icon';
 import { EmberCta } from '@/components/lockin-hub/ember-cta';
 import { PersonDisc } from '@/components/lockin-hub/person-disc';
@@ -11,15 +10,13 @@ import { SocialGlyph } from '@/components/ui/glyphs-social';
 import { SpaceHeader, SPACE_GUTTER } from '@/components/ui/space-kit';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useCindy } from '@/hooks/use-cindy';
-import { previewScopedReward } from '@/lib/api/challenges';
 import { CoachError, isScopedTier, sendToCindy, type CoachReply } from '@/lib/api/coach';
 import { fetchMyFriends, type Friend } from '@/lib/api/friends';
 import { createH2HChallenge, setChallengeScope, type LockinGoalType } from '@/lib/api/social-challenges';
 import { useAuth } from '@/lib/auth/auth-context';
-import { asBoxKey, TIER_COLOR } from '@/lib/challenge-tier';
-import { BOXES } from '@/lib/economy/boxes';
+import { TIER_COLOR } from '@/lib/challenge-tier';
 import { getErrorMessage } from '@/lib/errors';
-import type { DifficultyTier, ScopedRewardPreview, SocialChallengeRaceMetric } from '@/types/database';
+import type { DifficultyTier, SocialChallengeRaceMetric } from '@/types/database';
 
 // DUEL + CINDY REFEREE (ShareSpot ss4 §D, mock 361).
 //
@@ -31,9 +28,7 @@ import type { DifficultyTier, ScopedRewardPreview, SocialChallengeRaceMetric } f
 //      It's a duel against X" prompt challenge-qa.ts's scoringPrompt sends, transient (persist:false
 //      — nothing reaches her visible chat). Her `propose_social_challenge` proposal carries the
 //      structured terms: metric · shape · window · tier · rationale. Nothing is written by her.
-//   2. THE SERVER PRICES IT. preview_challenge_reward(tier, verifiability) returns the crate and the
-//      embers. This screen shows exactly that and computes nothing — there is no local payout table.
-//   3. THE SERVER GRANTS IT. Send = create_h2h_challenge, then set_challenge_scope (a duel is created
+//   2. THE SERVER GRANTS IT. Send = create_h2h_challenge, then set_challenge_scope (a duel is created
 //      'pending', which that RPC accepts — the same two calls challenge/verdict.tsx's duel branch
 //      makes). Settlement pays from the row. 🔒 Cindy grants nothing: she never sees a payout call.
 //
@@ -42,7 +37,7 @@ import type { DifficultyTier, ScopedRewardPreview, SocialChallengeRaceMetric } f
 // those three observed metrics — they pay the full tier and need no grade terms. A grade or honour
 // duel still has its full home in the New Challenge Q&A, and Cindy says so rather than half-making it.
 
-/** The race metrics a duel from this screen can be — every one auto-tracked (verdict.tsx OBSERVED_METRICS). */
+/** The race metrics a duel from this screen can be — every one auto-tracked (challenge_verifiability_for, 0175). */
 const DUEL_METRICS: readonly SocialChallengeRaceMetric[] = ['lockin_time', 'volume', 'distance'];
 
 type Terms = {
@@ -99,7 +94,6 @@ export default function DuelScreen() {
   const [opponentId, setOpponentId] = useState<string | null>(params.opponentId ?? null);
   const [ask, setAsk] = useState('');
   const [ref, setRef] = useState<Ref>({ phase: 'idle' });
-  const [preview, setPreview] = useState<ScopedRewardPreview | null>(null);
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
@@ -123,29 +117,15 @@ export default function DuelScreen() {
   const oppFirst = oppName.split(' ')[0];
   const scoped = ref.phase === 'scoped' ? ref.terms : null;
 
-  // Step 2: the server's price for her tier. Every duel here is an observed metric → 'auto'.
-  useEffect(() => {
-    if (!scoped) return;
-    let live = true;
-    previewScopedReward(scoped.tier, 'auto').then((r) => {
-      if (live) setPreview(r);
-    });
-    return () => {
-      live = false;
-    };
-  }, [scoped]);
-
   /** Changing who or what voids her call — the terms she set were for that pair and that sentence. */
   function invalidate() {
     if (ref.phase !== 'idle' && ref.phase !== 'scoping') setRef({ phase: 'idle' });
-    setPreview(null);
   }
 
   async function referee() {
     const text = ask.trim();
     if (!text || !opponent) return;
     setRef({ phase: 'scoping' });
-    setPreview(null);
     try {
       // Step 1, worded exactly as challenge-qa.ts's scoringPrompt words a duel, so she routes it to
       // the same propose_social_challenge tool with the same scoping rules.
@@ -177,7 +157,7 @@ export default function DuelScreen() {
     if (!scoped || !opponent || sending) return;
     setSending(true);
     try {
-      // Step 3 — the server writes the duel and its scope. The tier call is swallowed on failure for
+      // Step 2 — the server writes the duel and its scope. The tier call is swallowed on failure for
       // the reason verdict.tsx gives: an unscoped duel pays a smaller reward, never a wrong one, and
       // losing an invite the opponent already has over a tier that did not stick is the worse trade.
       const duel = await createH2HChallenge({
@@ -195,7 +175,6 @@ export default function DuelScreen() {
     }
   }
 
-  const boxKey = asBoxKey(preview?.box);
   const tierColor = scoped ? TIER_COLOR[scoped.tier] : Colors.legend;
   const myName = profile?.display_name?.trim() || 'You';
 
@@ -340,21 +319,12 @@ export default function DuelScreen() {
                   <Chip k="Verify" v="Auto-tracked" />
                 </View>
 
-                {/* Worth — the SERVER's crate and embers, never a number this screen made up. */}
+                {/* The tier Cindy judged — her call, coloured like every other tier in the app. */}
                 <View style={styles.worth}>
-                  <Text style={styles.worthKicker}>WORTH</Text>
-                  {preview ? (
-                    <View style={styles.worthRow}>
-                      <EmberIcon size={14} />
-                      <Text style={styles.worthText}>
-                        <Text style={styles.worthStrong}>{preview.embers.toLocaleString('en-US')} embers</Text>
-                        {boxKey ? ` · ${BOXES[boxKey].name}` : ''}
-                        <Text style={{ color: tierColor }}> · {scoped.tier.charAt(0).toUpperCase() + scoped.tier.slice(1)}</Text>
-                      </Text>
-                    </View>
-                  ) : (
-                    <ActivityIndicator color={Colors.navEmber} style={styles.worthSpinner} />
-                  )}
+                  <Text style={styles.worthKicker}>TIER</Text>
+                  <Text style={[styles.worthText, { color: tierColor }]}>
+                    {scoped.tier.charAt(0).toUpperCase() + scoped.tier.slice(1)}
+                  </Text>
                 </View>
               </>
             ) : null}
@@ -366,7 +336,7 @@ export default function DuelScreen() {
             label={`Send duel to ${oppFirst}`}
             onPress={send}
             loading={sending}
-            disabled={!preview || !opponent}
+            disabled={!opponent}
             style={styles.cta}
           />
         ) : null}
@@ -604,24 +574,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     color: Colors.spaceDim,
   },
-  worthRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 5,
-  },
   worthText: {
-    fontFamily: Fonts.bodySemiBold,
-    fontSize: 13,
-    color: Colors.ink,
-    flexShrink: 1,
-  },
-  worthStrong: {
     fontFamily: Fonts.black,
-    color: Colors.navEmber2,
-  },
-  worthSpinner: {
-    alignSelf: 'flex-start',
-    marginTop: 6,
+    fontSize: 13,
+    marginTop: 5,
   },
 });

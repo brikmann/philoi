@@ -1,6 +1,4 @@
 import { track } from '@/lib/analytics';
-import { requestInventoryRefresh } from '@/lib/economy/wallet-refresh';
-import { requestGoalRewardCheck } from '@/lib/goal-reward-check';
 import { canonicalGoalUnit } from '@/lib/goal-types';
 import { formatLocalDate } from '@/lib/local-day';
 import { supabase } from '@/lib/supabase';
@@ -9,16 +7,12 @@ import type {
   ChallengeCountMode,
   CreatedGoalReceipt,
   DifficultyTier,
-  GoalClaimLevel,
   GradeDiscipline,
   GradeReport,
-  GradeRewardPreview,
-  PriorityCourses,
   ScopedRewardPreview,
   ChallengeFeedEvent,
   ChallengePeriod,
   ChallengeType,
-  UnseenGoalReward,
   UpdatedGoal,
 } from '@/types/database';
 
@@ -198,33 +192,11 @@ export async function setGoalScope(goalId: string, tier: DifficultyTier): Promis
   return data as ScopedRewardPreview;
 }
 
-/**
- * What a tier is worth, without creating anything — the honest tease on the create screen.
- *
- * Read-only on the server (preview_challenge_reward grants nothing). The point of asking rather
- * than computing it here is the spec's firewall: Cindy proposes a tier and never states a number,
- * and a client that derived the ember figure itself would be a second source of truth that drifts
- * the first time economy_config is retuned.
- */
-export async function previewScopedReward(
-  tier: DifficultyTier,
-  // 'vouched' joins the pair from 0164 — goal_paid_band has understood all three levels since then,
-  // and the claim screens price the gap between honour and vouched by asking for both.
-  verifiability: GoalClaimLevel = 'honor'
-): Promise<ScopedRewardPreview | null> {
-  const { data, error } = await supabase.rpc('preview_challenge_reward', {
-    p_tier: tier,
-    p_verifiability: verifiability,
-  });
-  if (error) return null;
-  return data as ScopedRewardPreview;
-}
-
 export async function logChallengeProgress(
   challengeId: string,
   amount: number,
   note?: string
-): Promise<{ challenge: Challenge; justCompleted: boolean; award: GoalDayAward | null }> {
+): Promise<{ challenge: Challenge; justCompleted: boolean; settledDay: boolean }> {
   const { data, error } = await supabase.rpc('log_challenge_progress', {
     p_challenge_id: challengeId,
     p_amount: amount,
@@ -238,43 +210,21 @@ export async function logChallengeProgress(
   if (just_completed) {
     track('challenge_completed', { challenge_id: challengeId, type: challenge.type });
   }
-  return { challenge, justCompleted: just_completed, award: just_completed ? await awardGoalDay(challengeId) : null };
+  return { challenge, justCompleted: just_completed, settledDay: just_completed ? await awardGoalDay(challengeId) : false };
 }
 
-/** What economy_award_goal_day pays back — see migration 0085. */
-export type GoalDayAward = {
-  already_awarded: boolean;
-  embers: number;
-  milestone: number;
-  box: string | null;
-  streak: number;
-  difficulty: string;
-  /** True when the weekly ceiling clipped the payout, so the UI can say so rather than silently
-   * showing a smaller number than the goal advertises. */
-  capped: boolean;
-  /** The goal's cadence (0200) — the headline says DAILY / WEEKLY / GOAL off this. Optional because
-   * a server older than 0200 doesn't send it. */
-  period?: ChallengePeriod;
-  goal_id?: string;
-  /** ember_wallet.balance right after this drip was paid (0200). */
-  balance?: number;
-  /** This goal's grant_reward embers whose crate reveal hasn't played yet (0200). The drip reveal
-   * counts up to `balance - pending_reward_embers`; the crate reveal counts the rest. */
-  pending_reward_embers?: number;
-};
-
 /**
- * Bank the day's embers for a completed personal goal (§B).
+ * Settle the goal day for a completed personal goal (§B): economy_award_goal_day records the
+ * (goal, local day) row in goal_day_awards that the goal's streak is counted from. Returns whether
+ * the call went through.
  *
  * The ONLY thing sent is the goal and the device's local calendar date. Difficulty and streak are
- * derived server-side from the goal row and from goal_day_awards — 0083 originally took both as
- * parameters, which meant any signed-in caller could claim a 30-day streak and mint 400 embers
- * plus a box on day one. 0085 closed that.
+ * derived server-side from the goal row and from goal_day_awards — 0085.
  *
  * The local date has to come from the device: the server cannot know the caller's calendar day,
  * which is the whole reason §A3 exists. It is bounded server-side to no-further-than-tomorrow.
  *
- * Never throws into the log path. A goal that completed but failed to pay is a support ticket, not
+ * Never throws into the log path. A goal that completed but failed to settle is a support ticket, not
  * a reason to fail the progress write the user actually asked for — and the call is idempotent per
  * local day, so a later retry settles it.
  *
@@ -283,40 +233,25 @@ export type GoalDayAward = {
  * every completion that goes through THIS MODULE. Three of the five auto-sync routes do not —
  * `sync_challenge_from_lock_ins` calls the SQL `log_challenge_progress` directly, and the
  * Strava/Whoop Edge Functions call it as the user from the server — so `just_completed` came back
- * true inside a function nobody had taught to award, and a goal met by a study lock-in or a Strava
- * run banked nothing at all. Idempotency is what makes a second caller safe: the award is keyed on
- * (goal, local day) server-side (0085), so calling this from the sync path cannot double-pay a goal
- * the manual path already banked today — the second call comes back `already_awarded: true`.
+ * true inside a function nobody had taught to settle. Idempotency is what makes a second caller
+ * safe: the row is keyed on (goal, local day) server-side (0085), so calling this from the sync path
+ * cannot double-settle a goal the manual path already settled today.
  */
-export async function awardGoalDay(challengeId: string): Promise<GoalDayAward | null> {
+export async function awardGoalDay(challengeId: string): Promise<boolean> {
   try {
     const { data, error } = await supabase.rpc('economy_award_goal_day', {
       p_goal_id: challengeId,
       p_local_day: formatLocalDate(new Date()),
     });
     if (error) throw error;
-    const award = data as GoalDayAward | null;
-    if (award && !award.already_awarded) {
-      track('goal_day_awarded', {
-        challenge_id: challengeId,
-        embers: award.embers,
-        milestone: award.milestone,
-        streak: award.streak,
-      });
-      // The wallet just moved. Fired HERE rather than from the screen that shows the reveal,
-      // because this function is the one place every payout passes through — a manual log, an
-      // auto-sync from Health Connect, a lock-in credit — and only two of those have a screen
-      // watching. Without it the ember pill keeps its pre-payout figure until something remounts
-      // it (see lib/economy/wallet-refresh.ts).
-      requestInventoryRefresh();
-      // The goal completed, so its grant_reward crate's receipt exists now too (0167/0200). Ask the
-      // crate watcher to look while the moment is still on screen, instead of on the next foreground.
-      requestGoalRewardCheck();
+    const day = data as { already_awarded?: boolean; streak?: number } | null;
+    if (day && !day.already_awarded) {
+      track('goal_day_awarded', { challenge_id: challengeId, streak: day.streak ?? null });
     }
-    return award;
+    return day != null;
   } catch (e) {
-    console.warn('[goals] could not award goal day:', e);
-    return null;
+    console.warn('[goals] could not settle goal day:', e);
+    return false;
   }
 }
 
@@ -414,7 +349,6 @@ export async function createScopedGoals(goals: ScopedGoalInput[]): Promise<Creat
     asked: goals.length,
     created: results.filter((r) => r.status === 'created').length,
   });
-  requestInventoryRefresh();
   return results;
 }
 
@@ -480,29 +414,14 @@ export async function updateGoal(input: {
  * SETS progress rather than adding to it — that is the whole reason this exists instead of
  * logChallengeProgress, which increments and stored 170 when a user reported 85 twice.
  *
- * A PASS needs nothing more from the client: completed_at fires challenges_economy, which mints the
- * crate and writes reward_payload, and GoalRevealWatcher draws it on the next foreground through
- * the same door every other one-time goal reveals through. A MISS is returned here and shown here,
- * because it is the only place it can honestly be shown.
+ * A PASS needs nothing more from the client. A MISS is returned here and shown here, because it is
+ * the only place it can honestly be shown.
  *
  * 0209 — A PASS IS A CLAIM. With `voucherIds` the goal waits up to 48h for two friends and then pays
  * its FULL band; without, it settles at honour now (The Furnace cap), exactly as before.
  * `proofPath` rides along to the vouchers and never settles anything by itself (0165). The server
  * ignores both on a miss.
  */
-/**
- * What a mark WOULD earn on this goal (0210), before the one-way report: pass or miss against the
- * pass mark, the laddered tier, and both prices. The ladder lives in grade_effective_tier on the
- * server; re-deriving it here would be a second copy to drift.
- */
-export async function previewGradeReward(goalId: string, grade: number): Promise<GradeRewardPreview | null> {
-  const { data, error } = await supabase.rpc('preview_grade_reward', { p_goal_id: goalId, p_grade: grade });
-  // Null on error, like previewScopedReward: a pre-0210 server has no ladder, and the sheet then
-  // falls back to the target as the pass line.
-  if (error) return null;
-  return data as GradeRewardPreview;
-}
-
 /**
  * The tier a grade goal is WRITTEN at (0210): Cindy's tier clamped into the discipline's band. Asked
  * of grade_effective_tier with the grade at the target — zero shortfall, so zero steps — which is
@@ -520,27 +439,6 @@ export async function bandedGradeTier(tier: DifficultyTier, discipline: GradeDis
   return data as DifficultyTier;
 }
 
-/** The season's two box slots (0210). */
-export async function getPriorityCourses(): Promise<PriorityCourses> {
-  const { data, error } = await supabase.rpc('get_priority_courses');
-  if (error) throw error;
-  return data as PriorityCourses;
-}
-
-/** Claim a box slot. Throws "You already have two…" when both are taken — swap one out first. */
-export async function nominatePriorityCourse(courseId: string): Promise<PriorityCourses> {
-  const { data, error } = await supabase.rpc('nominate_priority_course', { p_course_id: courseId });
-  if (error) throw error;
-  return data as PriorityCourses;
-}
-
-/** Give a slot back. Refused for a course whose grade goal already paid out this season. */
-export async function releasePriorityCourse(courseId: string): Promise<PriorityCourses> {
-  const { data, error } = await supabase.rpc('release_priority_course', { p_course_id: courseId });
-  if (error) throw error;
-  return data as PriorityCourses;
-}
-
 export async function reportGoalGrade(
   goalId: string,
   grade: number,
@@ -555,8 +453,6 @@ export async function reportGoalGrade(
   if (error) throw error;
   const report = data as GradeReport;
   track('goal_grade_reported', { passed: report.passed, state: report.state ?? 'resolved' });
-  // Only a SETTLED pass has minted anything. A pending one has paid nothing yet.
-  if (report.passed && report.state !== 'pending_vouch') requestInventoryRefresh();
   return report;
 }
 
@@ -588,31 +484,4 @@ export async function creditLockInTimeGoals(checkInId: string): Promise<number> 
   const { data, error } = await supabase.rpc('credit_lockin_time_goals', { p_check_in_id: checkInId });
   if (error) throw error;
   return data ?? 0;
-}
-
-// ───────────────────────── the goal-completion reveal's inbox (0167) ─────────────────────────
-//
-// The counterpart to fetchUnseenChallengeRewards, one table over. A personal goal pays its box and
-// embers through economy_on_challenge_completed the instant `completed_at` is set — and two of the
-// three paths that set it (a vouch landing, the 48h expiry sweep) run server-side while the app is
-// shut. So "what did I finish while I was away?" has to be a server read, not a client memory.
-
-/** Personal goals that finished and were never celebrated. Empty is the common answer. */
-export async function fetchUnseenGoalRewards(): Promise<UnseenGoalReward[]> {
-  const { data, error } = await supabase.rpc('get_unseen_goal_rewards');
-  if (error) throw error;
-  return (data ?? []) as UnseenGoalReward[];
-}
-
-/**
- * Fire-once: stamps `reward_seen_at` so the reveal never plays twice.
- *
- * Server-side rather than an AsyncStorage set, for the three things a local flag cannot promise:
- * it survives a reinstall, it cannot re-fire on a second device, and a second account signing in on
- * this phone reads its own inbox (the RPC is scoped by auth.uid()) rather than inheriting a cache.
- */
-export async function markGoalRewardSeen(goalId: string): Promise<void> {
-  const { error } = await supabase.rpc('mark_goal_reward_seen', { p_goal_id: goalId });
-  if (error) throw error;
-  track('goal_reward_seen', { goal_id: goalId });
 }

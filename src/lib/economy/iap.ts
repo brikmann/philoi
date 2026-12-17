@@ -4,10 +4,6 @@
 // a compile error — it is a purchase that succeeds and grants nothing, which is the worst failure
 // this system has. That is why the ids live in one file rather than inline at each call site.
 
-import { Platform } from 'react-native';
-
-import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
-import { EMBER_PACKS, EMBER_PACK_BY_PRODUCT, type EmberPack } from '@/lib/economy/forge-pass';
 import { savingsPercent, type PlanQuote } from '@/lib/economy/plus-savings';
 
 /**
@@ -33,25 +29,6 @@ export const FORGE_PASS_ENTITLEMENT = 'forge_pass';
  * and had to change with it.
  */
 export const FORGE_PASS_PRODUCT_ID = 'app.philoi.forge_pass.season';
-
-/**
- * The id to ASK THE RUNNING STORE for — the forward direction, and the only one a purchase or a
- * price lookup may use.
- *
- * Vault is the same pack sold under two ids: `app.philoi.embers.vault` on the App Store, and
- * `app.philoi.embers.vault2` on Play, because the original Play id is stuck as a soft-deleted
- * RevenueCat ghost that Import skips and "+ New" rejects. RevenueCat's offering only ever carries
- * the id for the store the app is running against, so reading `pack.productId` on Android asks for
- * a product Play does not sell: `findPackage` returns null and the tile renders "—" and refuses to
- * buy. That is a silent loss of the highest-value pack, so this resolution belongs in one place
- * rather than at each call site.
- *
- * The reverse direction — a store id coming BACK, e.g. on the purchase-success screen — goes
- * through EMBER_PACK_BY_PRODUCT, which knows both ids regardless of platform.
- */
-export function storeProductId(pack: EmberPack): string {
-  return Platform.OS === 'android' && pack.productIdAndroid ? pack.productIdAndroid : pack.productId;
-}
 
 // ─────────────────────────────── Philoi+ (direction §10) ───────────────────────────────
 //
@@ -108,18 +85,7 @@ export function isPhiloiPlusProduct(productId: string): boolean {
   return PHILOI_PLUS_PLANS.some((p) => p.productId === productId);
 }
 
-/** Every product this app can sell ON THIS PLATFORM. Used to sanity-check an offering against what
- *  we expect — so it must carry the same ids the store will actually list (see storeProductId).
+/** Every product id this app expects in the offering. Used to sanity-check an offering against what
+ *  we expect. The Pass id stays so an owned Pass still diagnoses cleanly; nothing sells it.
  *  Declared after PHILOI_PLUS_PLANS on purpose: it reads it at module load. */
-export const ALL_PRODUCT_IDS: string[] = ECONOMY_V2_ENABLED
-  ? // Economy v2: ember packs are retired; the Pass id stays so an owned Pass still diagnoses cleanly.
-    [FORGE_PASS_PRODUCT_ID, ...PHILOI_PLUS_PLANS.map((p) => p.productId)]
-  : [FORGE_PASS_PRODUCT_ID, ...EMBER_PACKS.map(storeProductId)];
-
-export function emberPackForProduct(productId: string): EmberPack | undefined {
-  return EMBER_PACK_BY_PRODUCT[productId];
-}
-
-export function isForgePassProduct(productId: string): boolean {
-  return productId === FORGE_PASS_PRODUCT_ID;
-}
+export const ALL_PRODUCT_IDS: string[] = [FORGE_PASS_PRODUCT_ID, ...PHILOI_PLUS_PLANS.map((p) => p.productId)];

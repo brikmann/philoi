@@ -1,24 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { TextInput } from '@/components/ui/text-input';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
-import { previewScopedReward, updateGoal } from '@/lib/api/challenges';
-import { asBoxKey, TIER_COLOR } from '@/lib/challenge-tier';
-import { BOXES } from '@/lib/economy/boxes';
+import { updateGoal } from '@/lib/api/challenges';
+import { TIER_COLOR } from '@/lib/challenge-tier';
 import { getErrorMessage } from '@/lib/errors';
 import { canonicalGoalUnit, personalGoalTitle } from '@/lib/goal-types';
-import type { Challenge, ScopedRewardPreview, UpdatedGoal } from '@/types/database';
+import type { Challenge, UpdatedGoal } from '@/types/database';
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
-// EDIT A GOAL (§B/§D) — target and deadline, and the reward RE-SCORES.
+// EDIT A GOAL (§B/§D) — target and deadline.
 //
-// 🔒 THE REWARD IS NOT ON THIS FORM, and its absence is the design. §B: "reward tier follows
-// automatically from the re-scored difficulty — don't let the user hand-pick reward." So there is
-// no tier picker, no crate picker and no ember field here; there is a TARGET, and what that target
-// is worth is the server's answer to it.
+// 🔒 THE TIER IS NOT ON THIS FORM, and its absence is the design: there is no tier picker here;
+// there is a TARGET, and how hard that target is stays Cindy's call.
 //
 // THE SAME BACKEND AS CINDY'S EDIT. This calls `update_goal`, which is the identical RPC
 // performCoachAction's `update_challenge` arm calls — §D's "don't build a parallel edit path". The
@@ -27,8 +24,7 @@ import type { Challenge, ScopedRewardPreview, UpdatedGoal } from '@/types/databa
 //
 // WHY THE TIER IS NOT SENT FROM HERE. Cindy re-judges difficulty when SHE edits, and passes the new
 // tier. A user dragging a number has judged nothing, so this sends no tier and update_goal keeps the
-// one the goal already carries — the reward moves only because the price of the SAME tier at a
-// different duration moves, never because the client picked a better one.
+// one the goal already carries, never one the client picked.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
 export function GoalEditSheet({
@@ -46,32 +42,13 @@ export function GoalEditSheet({
   const [target, setTarget] = useState(String(goal.target));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<ScopedRewardPreview | null>(null);
 
   const unit = canonicalGoalUnit(goal.type, goal.unit, goal.label);
   const targetNum = Number(target.trim());
   const valid = Number.isFinite(targetNum) && targetNum > 0 && (!isGrade || targetNum <= 100);
   const changed = valid && targetNum !== goal.target;
 
-  // What the goal is worth as it stands, so "the reward changed" has a before to be a change from.
-  // Keyed on the TIER, not on the typed target: the tier is what prices a goal and typing a number
-  // does not re-judge it, so refetching per keystroke would be the same answer at a cost.
-  //
-  // The `alive` flag is per-effect-run, not per-mount — cleanup fires on every dep change, which is
-  // the thing that has bitten this codebase before. Here that is exactly what it should do: a
-  // reopened sheet for a different goal must not be painted by the previous goal's in-flight reply.
   const tier = goal.difficulty_tier;
-  const claimLevel = goal.verifiability ?? 'honor';
-  useEffect(() => {
-    if (!visible || !tier) return;
-    let alive = true;
-    previewScopedReward(tier, claimLevel).then((r) => {
-      if (alive) setPreview(r);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [visible, tier, claimLevel]);
 
   async function save() {
     if (!valid) {
@@ -94,8 +71,6 @@ export function GoalEditSheet({
       setSaving(false);
     }
   }
-
-  const boxKey = asBoxKey(preview?.box);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -131,24 +106,20 @@ export function GoalEditSheet({
               </Text>
             ) : null}
 
-            {/* What it pays, as it stands. It does not move when the number does — the tier prices a
-                goal and typing does not re-judge the tier — so this is stated as the goal's standing
-                price rather than as a live preview that would look broken for not reacting. */}
-            {tier && preview ? (
+            {/* The tier as it stands. It does not move when the number does — typing does not
+                re-judge the tier. */}
+            {tier ? (
               <View style={[styles.reward, { borderColor: TIER_COLOR[tier] }]}>
-                <Ionicons name="cube-outline" size={16} color={TIER_COLOR[tier]} />
+                <Ionicons name="ribbon-outline" size={16} color={TIER_COLOR[tier]} />
                 <Text style={styles.rewardText} numberOfLines={2}>
                   <Text style={[styles.rewardTier, { color: TIER_COLOR[tier] }]}>{tier.toUpperCase()}</Text>
-                  {' · '}
-                  {boxKey ? BOXES[boxKey].name : 'Embers only'}
-                  {` + ${preview.embers.toLocaleString('en-US')} embers`}
+                  {' · '}Cindy&apos;s difficulty call
                 </Text>
               </View>
             ) : null}
 
             <Text style={styles.footnote}>
-              Move the target and Cindy re-scores what it&apos;s worth — you don&apos;t pick the reward,
-              the difficulty does.
+              You pick the target. Cindy judges how hard it is.
             </Text>
 
             {error ? (

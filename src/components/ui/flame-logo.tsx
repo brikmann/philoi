@@ -10,10 +10,6 @@ import { Colors, Fonts } from '@/constants/theme';
 // This RETIRES the campfire (crossed logs + three-layer flame in components/flame-icon.tsx) as the
 // logo. flame-icon.tsx is not deleted here: it still backs the flame COSMETIC ramp, which is a
 // different job than being the brand.
-//
-// Kept deliberately distinct from <EmberIcon> (§4): flame = the app, ember = money. They share a
-// palette but not a silhouette — the flame has the tongue-lick notch and an open base, the ember
-// token is a closed, rounded coal.
 
 /** Mock 115's flame — the "Cindy flame": sharper and less rounded than the retired mock-92 mark.
  *  viewBox 0 0 24 24. Rendered mirrored (FLAME_MIRROR_TRANSFORM) to match mock 115 exactly. */

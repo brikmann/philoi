@@ -3,7 +3,7 @@ import type { Ionicons } from '@expo/vector-icons';
 import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors } from '@/constants/theme';
 import { getItem, type CatalogItem } from '@/lib/economy/catalog';
-import { SEASON, passLevelLabel } from '@/lib/economy/forge-pass';
+import { SEASON } from '@/lib/economy/forge-pass';
 import { RARITY_COLOR, RARITY_LABEL, type Rarity } from '@/lib/economy/rarity';
 import { formatDistanceKm, formatSessionDuration, pluralize } from '@/lib/format';
 import { GOAL_TYPE_ICON, GOAL_TYPE_META } from '@/lib/goal-types';
@@ -241,17 +241,17 @@ export function attachmentView(
     }
 
     case 'pass': {
-      // The curve lives in forge-pass.ts; the server froze the raw XP so this stays one definition.
-      // Past L100 it reads "Level 103 (+3 prestige)" (0232).
+      // An old post from the retired Flame Pass. It still renders; it no longer names a level or
+      // links anywhere.
       return {
-        title: `Flame Pass · ${passLevelLabel(snap.pass_xp ?? 0)}`,
+        title: 'Flame Pass',
         subtitle: `${SEASON.name} season`,
         eyebrow: 'STANDING',
         eyebrowColor: Colors.ember,
         icon: 'shield-checkmark-outline',
         art: null,
         tint: Colors.plum,
-        route: { pathname: '/forge-pass' },
+        route: null,
         lift: null,
       };
     }
@@ -269,9 +269,7 @@ export function attachmentView(
         icon: 'diamond-outline',
         art: item ?? null,
         tint: item?.art.from ?? Colors.plum,
-        route: snap.cosmetic_key
-          ? { pathname: '/inventory/[itemId]', params: { itemId: snap.cosmetic_key } }
-          : null,
+        route: null,
         lift: null,
       };
     }

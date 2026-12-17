@@ -468,41 +468,6 @@ function shapeFor(kind: ArtKind, from: string, to: string, g: Gradients) {
         </>
       );
 
-    // AUDIO — the focus loop: two weighted note heads on a beam, the heads on the body ramp so
-    // they read as spheres rather than as discs.
-    case 'audio':
-      return (
-        <>
-          <Circle cx="38" cy="62" r="11" fill={body} />
-          <Circle cx="66" cy="54" r="11" fill={body} />
-          <Path d="M47 62 L47 24 L77 18 L77 54" fill="none" stroke={from} strokeWidth={4} strokeLinecap="round" />
-          <Circle cx="34" cy="58" r="3" fill="#ffffff" opacity={0.5} />
-        </>
-      );
-
-    // SFX — a one-shot sting, drawn as the waveform it is: a flat line spiking once and settling.
-    case 'sfx':
-      return (
-        <>
-          <Path
-            d="M20 46 L30 46 L36 24 L48 70 L56 32 L62 46 L80 46"
-            fill="none"
-            stroke={body}
-            strokeWidth={5}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <Path
-            d="M20 46 L30 46 L36 24 L48 70 L56 32 L62 46 L80 46"
-            fill="none"
-            stroke={from}
-            strokeWidth={1.6}
-            strokeLinecap="round"
-            opacity={0.5}
-          />
-        </>
-      );
-
     // RELIC — THE FALLBACK ONLY since relic-art.tsx landed: every relic the catalog actually ships
     // is drawn as itself, and this is what a key granted by a server ahead of this build gets.
     // 216's tablet, which is the right shape for "an artifact whose own drawing is missing".

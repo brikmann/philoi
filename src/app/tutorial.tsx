@@ -106,25 +106,13 @@ export default function TutorialScreen() {
   }, []);
 
   const onNext = useCallback(() => {
-    if (card.buy) {
-      // The Flame Pass card's primary sells; it does not advance. Marking the tour done first
-      // means someone who buys and then backs out of the paywall is not dropped into card one.
-      track('tutorial_pass_cta', { card_index: index });
-      // Leaving via the Flame Pass CTA ends the tour just as much as Skip or the last card does.
-      noteTourClosed();
-      markTutorialDone(userId).catch(() => {});
-      // Straight to the paywall (mock 226's "See the Flame Pass"). The tutorial is replaced, so the
-      // paywall's close falls back to Home when there is nothing underneath to go back to.
-      router.replace('/paywall');
-      return;
-    }
     if (isLast) {
       finish('completed');
       return;
     }
     track('tutorial_card_advanced', { card: card.key, card_index: index });
     goTo(index + 1);
-  }, [card.buy, card.key, finish, goTo, index, isLast, router, userId]);
+  }, [card.key, finish, goTo, index, isLast]);
 
   const onPreviewTap = useCallback(() => {
     if (step < lastStep) setStep((s) => s + 1);
@@ -227,11 +215,6 @@ export default function TutorialScreen() {
                 <PrimaryButton label={card.next ?? 'Next'} onPress={onNext} />
               </View>
             </View>
-            {card.secondary ? (
-              <Pressable onPress={() => (isLast ? finish('completed') : goTo(index + 1))} accessibilityRole="button">
-                <Text style={styles.secondary}>{card.secondary}</Text>
-              </Pressable>
-            ) : null}
           </View>
 
           {/* ── The nudge. Asked once, and it names what they'd miss rather than guilting. ── */}

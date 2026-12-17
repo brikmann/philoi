@@ -11,14 +11,12 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle, Defs, G, Line, RadialGradient, Stop } from 'react-native-svg';
 
-import { BoxArt } from '@/components/economy/box-art';
 import { FieldRest, Podium } from '@/components/economy/challenge-podium';
 import { ItemArt } from '@/components/economy/item-art';
-import { asBoxKey, useRewardClaim } from '@/components/economy/reward-claim';
+import { useRewardClaim } from '@/components/economy/reward-claim';
 import { RewardRevealFrame, type HeroStage, type RowClaim } from '@/components/economy/reward-reveal-frame';
 import { type RewardRowSpec } from '@/components/economy/reward-rows';
-import { boxAccent } from '@/lib/economy/boxes';
-import { useRevealCue, type RewardRevealKind } from '@/components/economy/reward-reveal';
+import { type RewardRevealKind } from '@/components/economy/reward-reveal';
 import { UnlockReveal } from '@/components/economy/unlock-reveal';
 import { EquippedFlameSvg } from '@/components/flame-icon';
 import { Icon, IconText } from '@/components/ui/icon';
@@ -42,17 +40,15 @@ import type { SocialChallengeRaceMetric } from '@/types/database';
 
 // The challenge / campfire result screen — design-mocks/47.
 //
-// Fires when a challenge closes. Until now grant_reward paid out silently: embers landed in the
-// wallet, a box appeared in the inventory and a badge was minted with nothing on screen to say so,
-// which made the most rewarding moment in the app its quietest.
+// Fires when a challenge closes. Until now grant_reward paid out silently: XP landed and a badge was
+// minted with nothing on screen to say so, which made the most rewarding moment in the app its
+// quietest.
 //
-// The rewards shown are the ones the SERVER reports paying, never re-derived here. grant_reward
-// returns {embers, box, badge, band}; this screen renders that. A screen that computed its own
-// numbers from the same inputs would eventually disagree with the ledger, and the ledger is what
-// actually moved.
+// The rewards shown are the ones the SERVER reports paying, never re-derived here. A screen that
+// computed its own numbers from the same inputs would eventually disagree with what actually landed.
 //
-// THE FRAME IS SHARED NOW. Everything structural — the full-screen fan, the top bar with the
-// balance, the build-in, the row list, the footer — lives in RewardRevealFrame, because this screen
+// THE FRAME IS SHARED NOW. Everything structural — the full-screen fan, the top bar, the build-in,
+// the row list, the footer — lives in RewardRevealFrame, because this screen
 // was the reference the other three were supposed to match and matching it by hand is what let them
 // drift. What is left here is what only a settled challenge has: the tier ladder, the burst, and
 // the copy that names where you came.
@@ -73,10 +69,6 @@ export type ChallengeRewardResult = {
   metricLabel: string;
   durationLabel: string;
   xp: number;
-  embers: number;
-  /** `id` is the loot_boxes row (0125) — null on a payload written before that deployed, which is
-   *  what leaves the Open CTA off rather than pointing it at a box that cannot be found. */
-  box: { id: string | null; key: string; name: string; rarity: string } | null;
   badge: { key: string; name: string } | null;
 };
 
@@ -85,7 +77,6 @@ type Props = {
   displayName: string;
   /** The last headline this user saw, so the pool avoids an immediate repeat. */
   previousHeadline?: string | null;
-  onOpenBox?: () => void;
   onShare?: () => void;
   onClose: () => void;
   sharing?: boolean;
@@ -137,7 +128,6 @@ export function ChallengeRewardScreen({
   result,
   displayName,
   previousHeadline,
-  onOpenBox,
   onShare,
   onClose,
   sharing = false,
@@ -153,10 +143,8 @@ export function ChallengeRewardScreen({
   const reduceMotion = useReduceMotion();
   const intensity = TIER_INTENSITY[result.tier];
   const kind: RewardRevealKind = revealKind ?? (result.context === 'duel' ? 'challenge_solo' : 'challenge_placement');
-  // A settlement's embers landed server-side, so this read already includes them — the pill counts
-  // up TO it, from `wallet - paid`. Costs one get_inventory on a screen that only ever mounts on a
-  // real payout, which is the same trade the goal reveal's own note argues for.
-  const { embers: walletEmbers, loading: walletLoading, owned } = useInventory();
+  // The finisher title (below) is read off the owned list rather than the settlement payload.
+  const { owned } = useInventory();
   const finisherKey = challengeId ? campfireFinisherKey(challengeId) : null;
   const finisherOwned = finisherKey ? owned.find((o) => o.id === finisherKey) : undefined;
   const finisherTitle = finisherOwned ? titleLabel(finisherOwned).name : null;
@@ -167,19 +155,13 @@ export function ChallengeRewardScreen({
   //
   // This screen's hero is a flame, so everything that reads as light coming OFF that flame — the
   // glow it sits in and mock 47's crest rays — now takes the equipped flame's colourway, the same
-  // way the full-screen fan does (see FLAME_HERO_KINDS in reward-reveal) and the same way
+  // way the full-screen fan does (see FLAME_HERO_KINDS in reward-rays) and the same way
   // PersonalFlame's own glow already tracked `ramp.outer`. An Emberfall or violet flame throwing
   // orange light was the tell that these were three unrelated drawings.
   //
   // `intensity.accent` KEEPS the eyebrow and the field pill. Those are not light — they are the
   // tier, stated in colour, and IMMORTAL has to stay purple whatever flame is equipped.
   const ramp = useFlameRamp();
-
-  // 🔇 THIS SCREEN MADE NO SOUND AT ALL. The three challenge rows of REVEAL_TUNING have pointed at
-  // the victory fanfare since #185, and nothing read them: the cue only ever fired from the shared
-  // card, and a settled challenge is presented by this bespoke screen through either door. So the
-  // app's loudest payout — the one Noah calls the challenge victory — settled in silence.
-  useRevealCue(kind);
 
   // Picked ONCE per mount. Regenerating on every render would reroll the headline mid-animation
   // and on every parent state change — the line has to hold still while it is being read.
@@ -224,25 +206,13 @@ export function ChallengeRewardScreen({
     transform: [{ scale: 1 + pulse.value * (0.02 + energy * 0.05) }],
   }));
 
-  // 🔴 PER-ROW CLAIMING. Was box → embers → dismiss, walked by one footer button you tapped once
-  // per reward. Every row carries its own control now; XP joins the claimable set (it ticks in
-  // place — see RewardClaimKind for why it has no flight), and the footer is "Claim all".
-  const claim = useRewardClaim({
-    boxKey: asBoxKey(result.box?.key),
-    boxName: result.box?.name,
-    embers: result.embers,
-    xp: result.xp,
-    walletEmbers: walletLoading ? null : walletEmbers,
-    onDone: onClose,
-  });
+  // PER-ROW CLAIMING: the XP row carries its own control, and the footer is "Claim all".
+  const claim = useRewardClaim({ xp: result.xp, onDone: onClose });
 
-  // Destructured immediately, and the row list depends on these rather than on `claim`. Two
-  // reasons, both load-bearing: the hook returns its three measurement refs in the same object, so
-  // the React Compiler taints every `claim.x` read during render as "accessing a ref"; and the
-  // object itself is new on every render, including the ~16 a second the balance counter pushes
-  // while embers are in the air — depending on it whole would rebuild every row spec mid-flight and
-  // defeat RewardRow's memo. These four are the only inputs a row's appearance actually has.
-  const { claimed, busy, claimFor, claim: claimOne, remeasure } = claim;
+  // Destructured immediately, and the row list depends on these rather than on `claim`: the hook
+  // returns its measurement refs in the same object, so the React Compiler taints every `claim.x`
+  // read during render as "accessing a ref", and the object itself is new on every render.
+  const { claimed, claimFor, remeasure } = claim;
 
   // The winner's avatar mounts when the field lands, which can be after both of the frame's own
   // mount-time measurements — so it asks for its own, once on layout and once after the build-in
@@ -258,11 +228,10 @@ export function ChallengeRewardScreen({
     () =>
       buildRows(
         result,
-        { claimed, busy, claimFor, claimOne },
-        onOpenBox,
+        { claimed, claimFor },
         finisherOwned && finisherTitle ? { item: finisherOwned, title: finisherTitle, onSee: setRevealing } : null
       ),
-    [result, onOpenBox, claimed, busy, claimFor, claimOne, finisherOwned, finisherTitle]
+    [result, claimed, claimFor, finisherOwned, finisherTitle]
   );
 
   return (
@@ -280,7 +249,7 @@ export function ChallengeRewardScreen({
         ) : null
       }
       kind={kind}
-      // THE GATE STAYS. The spec is explicit that a weak result gets embers, not blaze, and a
+      // THE GATE STAYS. The spec is explicit that a weak result gets a calm frame, not blaze, and a
       // full-screen ray blast behind "NEEDS IGNITION" would be the app cheering a loss. Mock 47's
       // own 120pt crest rays below are gated on the same comparison for the same reason. One
       // comparison to move if Noah wants it lower.
@@ -319,8 +288,8 @@ export function ChallengeRewardScreen({
           </Animated.View>
 
           {/* Mock 47's radiating rays. Count climbs with the ladder, so a mid-pack finish gets a
-              calm frame and a champion gets the full starburst — "embers, not blaze" at the
-              bottom, per the spec's explicit instruction not to over-celebrate a weak result. */}
+              calm frame and a champion gets the full starburst — per the spec's explicit
+              instruction not to over-celebrate a weak result. */}
           {intensity.level >= 3 ? <Rays accent={ramp.outer} energy={energy} /> : null}
 
           {isDuelWin ? (
@@ -356,7 +325,7 @@ export function ChallengeRewardScreen({
           <Pressable
             style={styles.shareBtn}
             onPress={onShare}
-            disabled={sharing || claim.busy}
+            disabled={sharing}
             accessibilityRole="button">
             <Text style={styles.shareText}>{sharing ? 'Preparing…' : 'Share to your story'}</Text>
           </Pressable>
@@ -548,57 +517,11 @@ function PodiumHero({
 function buildRows(
   r: ChallengeRewardResult,
   claim: RowClaim,
-  onOpenBox?: () => void,
   finisher?: { item: CatalogItem; title: string; onSee: (item: CatalogItem) => void } | null
 ): RewardRowSpec[] {
   const rows: RewardRowSpec[] = [];
 
-  // BOX FIRST, THEN EMBERS, THEN XP, then the badge nothing is claimed from. The manifest reads in
-  // the order "Claim all" runs — see useRewardClaim — so the box is no longer buried under two
-  // lines of numbers on the screen that grants it.
-  if (r.box) {
-    // `r.box.key` is a plain string off the settlement payload, so the crate only draws itself for
-    // a key this build actually ships art for — a server naming a seventh box falls back to the
-    // kind glyph rather than crashing the manifest.
-    const drawableBox = asBoxKey(r.box.key);
-    rows.push({
-      kind: 'box',
-      title: r.box.name,
-      detail: 'Cosmetic loot box',
-      // The crate itself, not a grey cube (mock 216).
-      art: drawableBox ? <BoxArt boxKey={drawableBox} size={26} motion="off" /> : undefined,
-      // 🔴 THE BOX'S OWN RARITY, not gold. This chip read `Colors.amber` for every crate, so an
-      // Ignition Crate — an UNCOMMON, green everywhere else in the app — announced itself in the
-      // same colour as a Promethean. See boxAccent.
-      chip: { label: r.box.rarity.toUpperCase(), color: boxAccent(r.box.key) },
-      accent: boxAccent(r.box.key),
-      // OPEN IS THE BOX'S CLAIM. Noah asked for a claim on every row, and the box already had a
-      // better one: opening it is claiming it and then some. So Open marks the row taken — which is
-      // what keeps "Claim all" from trying to fly a box that is already on its way to the crack
-      // screen — and then routes. Both presenters tear this reveal down inside onOpenBox, so the
-      // drift animation is moot there; the marking is not, and on a reveal that stays mounted the
-      // box flies exactly as it would have.
-      onOpen: onOpenBox
-        ? () => {
-            claim.claimOne?.('box');
-            onOpenBox();
-          }
-        : undefined,
-      openDisabled: claim.busy,
-      claimed: Boolean(claim.claimed.box),
-    });
-  }
-  if (r.embers > 0) {
-    rows.push({
-      kind: 'embers',
-      title: 'Embers',
-      detail: 'Spend in the shop',
-      value: `+${r.embers.toLocaleString('en-US')}`,
-      claim: claim.claimFor('embers'),
-      destination: '→ wallet',
-      claimed: Boolean(claim.claimed.embers),
-    });
-  }
+  // XP first, then the badge nothing is claimed from.
   if (r.xp > 0) {
     rows.push({
       kind: 'xp',
@@ -613,23 +536,23 @@ function buildRows(
     rows.push({
       kind: 'badge',
       title: `"${r.badge.name}" badge`,
-      detail: "Exclusive — can't be bought",
+      detail: 'Earned by finishing this challenge',
       chip: { label: 'EARNED', color: Colors.green },
       // NOT CLAIMABLE, and that is not an oversight. A badge is minted onto the profile at
-      // settlement and has no wallet, no inventory corner and no bar to travel to — a Claim on it
+      // settlement and has no bar to travel to — a Claim on it
       // would be a button that dims itself and does nothing else.
       destination: '→ earned',
     });
   }
   // Every campfire racer gets one, win or not (0212) — so it sits last, under what the placing paid.
-  // Same non-claimable shape as the badge: it is already on the profile, there is nothing to fly.
+  // Same non-claimable shape as the badge: it is already on the profile.
   // A COSMETIC ROW NOW, not a badge: the title is a real item, so it shows its own art and its
   // control opens the universal unlock reveal, where Equip lives beside the preview of what it does.
   if (finisher) {
     rows.push({
       kind: 'cosmetic',
       title: `"${finisher.title}"`,
-      detail: "Title for every finisher · can't be sold",
+      detail: 'Title for every finisher',
       chip: { label: 'EARNED', color: Colors.green },
       art: <ItemArt item={finisher.item} size={26} motion="off" />,
       equip: { onPress: () => finisher.onSee(finisher.item) },

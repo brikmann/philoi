@@ -1,11 +1,10 @@
-// RevenueCat-backed in-app purchases (#71). Sells exactly two things: the seasonal Forge Pass and
-// consumable ember packs — cosmetics and currency, never XP, rank, streaks or standing.
+// RevenueCat-backed in-app purchases (#71). Sells one thing: the Philoi+ subscription — never XP,
+// rank, streaks or standing. The old Forge Pass entitlement is still read so an owner's purchase
+// restores and reconciles; nothing sells it.
 //
 // THE CLIENT NEVER GRANTS ANYTHING. Every function here ends at "the store says this purchase
-// succeeded"; the actual entitlement and ember credit are written by the RevenueCat webhook hitting
-// supabase/functions/revenuecat-webhook, which is the only thing the database trusts. A client that
-// could grant its own embers is a client that can print money with a patched binary, and there is no
-// amount of obfuscation that fixes that.
+// succeeded"; any server-side entitlement is written by the RevenueCat webhook hitting
+// supabase/functions/revenuecat-webhook, which is the only thing the database trusts.
 //
 // GATED, NOT STUBBED. Until the public SDK key is in the environment, `isBillingConfigured()` is
 // false and every purchase path refuses cleanly with a message the UI can show. That is what lets
@@ -23,8 +22,6 @@ import {
   FORGE_PASS_ENTITLEMENT,
   PHILOI_PLUS_ENTITLEMENT,
   isPhiloiPlusProduct,
-  emberPackForProduct,
-  isForgePassProduct,
 } from '@/lib/economy/iap';
 
 const { revenueCatIosKey, revenueCatAndroidKey } = Constants.expoConfig?.extra ?? {};
@@ -39,8 +36,7 @@ const { revenueCatIosKey, revenueCatAndroidKey } = Constants.expoConfig?.extra ?
  * installed. A throw there takes down the entire app with a white screen, before a single pixel
  * renders, and billing is the least important thing in the app to be able to do that.
  *
- * Same lazy-require pattern sound.ts already uses for expo-audio. Cached after the first attempt so
- * a missing module costs one failed require, not one per call.
+ * Cached after the first attempt so a missing module costs one failed require, not one per call.
  */
 type PurchasesSdk = typeof import('react-native-purchases');
 let sdkCache: PurchasesSdk | null | undefined;
@@ -69,12 +65,9 @@ function sdk(): PurchasesSdk | null {
 //
 // The flat-membership model from the 2026-06-28 decision log (MEMBERSHIP_PRICING / MEMBERSHIP_PITCH
 // / purchaseMembership) lived here long after monetization went a different way, kept alive only
-// because src/app/paywall.tsx rendered it as a "coming later" preview. That screen is the Flame
-// Pass paywall now (mock 200), nothing else imported these, and a price table for a product that
-// will never exist is exactly the kind of thing that gets quoted to a user by accident.
-//
-// What Philoi sells is below: the seasonal Flame Pass (`forge_pass` to the store) and consumable
-// ember packs. Nothing else.
+// because src/app/paywall.tsx rendered it as a "coming later" preview. That screen is Philoi+ now,
+// nothing else imported these, and a price table for a product that will never exist is exactly the
+// kind of thing that gets quoted to a user by accident.
 
 /** The public SDK key for this platform, or null when it hasn't been provisioned yet. */
 function apiKey(): string | null {
@@ -222,7 +215,7 @@ export type PurchaseOutcome =
  * this comparison — it just had no caller until now.
  *
  * Deduped on the message rather than latched to a single run: fetchOffering is called by both
- * fetchProductPrices and findPackage, so warning per call would bury itself, but latching once
+ * fetchProductQuotes and findPackage, so warning per call would bury itself, but latching once
  * would permanently pin a complaint from a call that raced app start. A changed diagnosis — the
  * offering filling in a moment later — still gets said.
  */
@@ -289,32 +282,15 @@ export async function fetchOffering(): Promise<PurchasesOffering | null> {
   }
 }
 
-/**
- * productId → the store's own localized price string ("$4.99", "4,99 €", "¥800").
- *
- * The ONLY source of a price anywhere in the app. Hardcoded price strings were removed precisely
- * because they can disagree with what the card is actually charged — the store knows the user's
- * storefront, currency, and any regional pricing, and this app does not. An id missing from the
- * result simply has no price yet; callers render a placeholder rather than inventing one.
- */
-export async function fetchProductPrices(): Promise<Record<string, string>> {
-  const offering = await fetchOffering();
-  if (!offering) return {};
-  const out: Record<string, string> = {};
-  for (const pkg of offering.availablePackages) {
-    out[pkg.product.identifier] = pkg.product.priceString;
-    // Keyed by the base id too, so `prices['app.philoi.plus.monthly']` finds a Play subscription.
-    out[baseProductId(pkg.product.identifier)] ??= pkg.product.priceString;
-  }
-  return out;
-}
-
 /** A product's store price: the localized string to SHOW, plus the number + currency to compare. */
 export type ProductQuote = { priceString: string; price: number; currencyCode: string };
 
 /**
- * fetchProductPrices with the numbers kept, for maths on live prices (the Philoi+ "Save N%" badge).
- * Same keys: the full store id and the base id. Same rule: a missing id has no quote, never a guess.
+ * productId → the store's own localized price, for display and for maths on live prices (the
+ * Philoi+ "Save N%" badge). The ONLY source of a price anywhere in the app: hardcoded price strings
+ * can disagree with what the card is actually charged. Keyed by the full store id and the base id
+ * (so `quotes['app.philoi.plus.monthly']` finds a Play subscription). A missing id has no quote yet;
+ * callers render a placeholder rather than inventing one.
  */
 export async function fetchProductQuotes(): Promise<Record<string, ProductQuote>> {
   const offering = await fetchOffering();
@@ -384,11 +360,8 @@ export async function purchaseProduct(productId: string): Promise<PurchaseOutcom
     track('iap_purchase_completed', { product: productId });
 
     if (isPhiloiPlusProduct(productId) && !hasPhiloiPlus(customerInfo)) {
-      return { status: 'pending' };
-    }
-    if (isForgePassProduct(productId) && !hasForgePass(customerInfo)) {
-      // Charged, but the entitlement hasn't propagated yet. Not an error — the webhook is the
-      // source of truth and may simply be a beat behind.
+      // Charged, but the entitlement hasn't propagated yet. Not an error — it may simply be a beat
+      // behind.
       return { status: 'pending' };
     }
     return { status: 'granted', productId };
@@ -463,10 +436,6 @@ export function hasForgePass(info: CustomerInfo): boolean {
 /**
  * Restore Purchases. Apple REQUIRES this to be reachable in the UI for any app selling
  * non-consumables — it ships in Settings and on the paywall.
- *
- * Ember packs are consumables and are deliberately NOT restorable: they were spent into a balance
- * the moment they were granted, and "restoring" them would mint the embers a second time. Only the
- * Pass entitlement comes back.
  */
 export async function restorePurchases(): Promise<{ restoredPass: boolean; restoredPlus: boolean }> {
   const rc = sdk();
@@ -502,5 +471,3 @@ export async function storeSaysPassOwned(): Promise<boolean> {
     return false;
   }
 }
-
-export { emberPackForProduct };

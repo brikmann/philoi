@@ -47,12 +47,12 @@ function emit() {
  *
  * Takes the server's slot -> key map (migration 0070) rather than scanning the owned rows for an
  * `equipped` flag. The old shape derived the slot from the ITEM (`item.slot`), which silently made
- * one item equippable in exactly one place — an SFX in both the start and end slots would have
- * overwritten itself down to one entry here no matter what the database said.
+ * one item equippable in exactly one place — an item in two slots would have overwritten itself
+ * down to one entry here no matter what the database said.
  */
 export function setLoadoutFromInventory(loadout: Record<string, string>, cosmetics: readonly OwnedRow[] = []): void {
   // Keyed by cosmetic_key because that is what the loadout table stores. An item in two slots
-  // (an SFX in both start and end) reads the same row twice, which is correct — the override and
+  // reads the same row twice, which is correct — the override and
   // the stamp belong to the OWNERSHIP, not to the placement.
   const byKey = new Map(cosmetics.map((c) => [c.cosmetic_key, c]));
   const next: Loadout = {};

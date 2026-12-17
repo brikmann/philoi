@@ -17,7 +17,6 @@ import Animated, {
 import { flareDisplayColour } from '@/components/economy/flare-signature';
 import { useEquipped } from '@/lib/economy/loadout';
 import { getRewardPreferencesSync } from '@/lib/reward-settings';
-import { playRewardSound } from '@/lib/sound';
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // THE SPEAR-PLANT (design-mocks/311). A lock-in ends: the hoplite stands ALONE on the screen and
@@ -117,20 +116,15 @@ export function useSpearPlant(onStatsLand?: () => void): SpearPlant {
     const prefs = getRewardPreferencesSync();
     const at = (ms: number, fn: () => void) => timers.current.push(setTimeout(fn, ms));
     if (still) {
-      // No strike to sync to, so the arrival cue lands with the fade — the same settle + success
-      // pair this screen fired on mount before the spear-plant existed.
+      // No strike to sync to, so the arrival haptic lands with the fade.
       clock.set(withTiming(END_MS, { duration: STILL_FADE_MS }));
-      if (prefs.reward_sfx_enabled) playRewardSound('settle');
       if (prefs.haptics) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       land();
       return clearTimers;
     }
     clock.set(withTiming(END_MS, { duration: END_MS, easing: Easing.linear }));
-    // The whoosh rides the drive and the thud lands on the impact frame. No bespoke clang exists
-    // yet, so the thud is the done screen's existing arrival cue — moved from mount to the strike.
-    if (prefs.reward_sfx_enabled) at(SPEAR_PLANT_BEATS.drive, () => playRewardSound('whoosh', 0.85));
+    // The thud lands on the impact frame.
     at(SPEAR_PLANT_BEATS.impact, () => {
-      if (prefs.reward_sfx_enabled) playRewardSound('settle');
       if (prefs.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
     });
     at(SPEAR_PLANT_BEATS.statsMain, land);

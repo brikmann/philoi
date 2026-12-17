@@ -40,9 +40,6 @@ export type CoachMarkKey =
   | 'home_lockin'
   | 'campfire_fab'
   | 'challenge_create'
-  | 'shop'
-  | 'inventory'
-  | 'forge'
   | 'settings';
 
 type CoachMarkCopy = {
@@ -76,9 +73,6 @@ export const COACH_MARKS: Record<CoachMarkKey, CoachMarkCopy> = {
   },
   campfire_fab: { line: 'Tap ＋ to post, challenge, or ping your crew.', round: true },
   challenge_create: { line: "Describe any goal — I'll scope it and stake a fair reward." },
-  shop: { line: 'Crates hold cosmetics to flex — tap one to open a batch.' },
-  inventory: { line: 'Tap an item to equip it on your flame.' },
-  forge: { line: 'Two spares? Forge them into something rarer.' },
   settings: { line: 'Turn on notifications + connect your apps here.' },
 };
 

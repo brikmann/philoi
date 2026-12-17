@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { BOXES, type BoxKey } from '@/lib/economy/boxes';
 import { fetchChallengeReward, markChallengeRewardSeen } from '@/lib/api/social-challenges';
 import { isDuel, metricLabel } from '@/lib/challenge-metric';
 import { placementTier } from '@/lib/challenge-reward-copy';
@@ -9,8 +8,8 @@ import type { ChallengeReward, SocialChallenge } from '@/types/database';
 
 // The reveal's data half (0116, DECISION_reward_screen_and_goal_drip.md §campfire-3).
 //
-// grant_reward has always paid silently: embers into the wallet, a box into the inventory, a badge
-// minted, and nothing on screen to say so — the most rewarding moment in the app was its quietest.
+// grant_reward has always paid silently: XP and a badge minted, and nothing on screen to say so —
+// the most rewarding moment in the app was its quietest.
 // 0116 captures what it paid; this is the read, plus the fire-once bookkeeping around it.
 //
 // FIRE-ONCE IS THE SERVER'S FLAG, NOT LOCAL STATE. `seen_at` lives on challenge_participants, so
@@ -59,9 +58,9 @@ export function useChallengeReward(challengeId: string, enabled: boolean): Chall
 /**
  * The read → what mock 47's screen renders.
  *
- * Everything monetary comes from the payload and nothing is recomputed here: a screen that derived
- * its own ember figure from the same inputs would eventually disagree with the ledger, and the
- * ledger is what moved. What IS derived is presentation — which copy pool, which medal, how loud
+ * Everything paid comes from the payload and nothing is recomputed here: a screen that derived its
+ * own figures from the same inputs would eventually disagree with what the server granted. What IS
+ * derived is presentation — which copy pool, which medal, how loud
  * the burst — none of which the server has an opinion about.
  */
 export function challengeRewardResult(
@@ -116,24 +115,10 @@ export function challengeRewardResult(
     durationLabel: `${challenge.window_hours}h`,
     xp: reward.xp,
     // Null payload is the pre-0114 case (grant_reward raised before it could return) and the
-    // completion band (which pays no box and no badge). Both render as placement + XP, which is
-    // still a result worth showing.
-    embers: payload?.embers ?? 0,
-    box: boxRow(payload?.box ?? null, payload?.box_id ?? null),
+    // completion band (which pays no badge). Both render as placement + XP, which is still a result
+    // worth showing.
     badge: badgeRow(payload?.badge ?? null, payload?.band ?? null),
   };
-}
-
-function boxRow(key: string | null, id: string | null): ChallengeRewardResult['box'] {
-  if (!key) return null;
-  const box = BOXES[key as BoxKey];
-  // A box key this build's catalog doesn't know (a server-side addition ahead of the app) is
-  // dropped rather than rendered as "undefined" — the box is in their inventory either way.
-  if (!box) return null;
-  // `id` may be null on a challenge settled before 0125 taught grant_reward to report which row it
-  // minted. The box still renders; only the Open CTA is withheld, because the alternative is a CTA
-  // that opens whichever same-key box happened to sort first.
-  return { id, key: box.key, name: box.name, rarity: box.rarity };
 }
 
 /**

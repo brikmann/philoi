@@ -601,7 +601,7 @@ function ResultFooter({
         ) : null}
       </View>
 
-      {/* 🔴 §3 — THE REWARDS OUTLIVE THE ANIMATION. Until now the embers and the box existed on
+      {/* 🔴 §3 — THE REWARDS OUTLIVE THE ANIMATION. Until now what you won existed on
           exactly one screen, for exactly one viewing: the reveal, which fires once and is then
           stamped seen forever. What you earned is the most durable fact about a finished race and
           it was the least durable thing on it. Rendered from grant_reward's stored receipt, not
@@ -624,8 +624,6 @@ function ResultFooter({
 
 const REWARD_ICON: Record<RewardChip['kind'], keyof typeof Ionicons.glyphMap> = {
   xp: 'flash',
-  embers: 'flame',
-  box: 'cube',
   badge: 'ribbon',
 };
 
@@ -752,10 +750,7 @@ function ManageKebab({ visible, onPress }: { visible: boolean; onPress: () => vo
  * `difficulty_tier` reached the row through create_*_challenge(p_tier) (0175) and then went
  * nowhere, so a mythic board and a common one drew the identical card.
  *
- * The NAME only, never a figure. Every ember and crate number on this screen comes from
- * preview_challenge_reward, because a local tier -> payout table is a second source of truth that
- * the first economy retune puts out of step (challenge-tier.ts's own rule). The card says how hard
- * the race was judged to be; the info screen one tap away says what that is worth.
+ * The NAME only, never a figure. The card says how hard the race was judged to be.
  *
  * Nothing is drawn unscoped — a race built through the plain form carries no tier and pays the
  * floor, and a pill reading "COMMON" over it would invent a judgement nobody made.

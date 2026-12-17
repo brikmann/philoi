@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DisciplineIcon } from '@/components/ui/discipline-icon';
@@ -12,15 +12,7 @@ import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { GoalEditSheet } from '@/components/goal-edit-sheet';
 import { GoalGradeSheet } from '@/components/goal-grade-sheet';
 import { GoalManageSheet } from '@/components/goal-manage-sheet';
-import {
-  deleteGoal,
-  hideGoal,
-  logChallengeProgress,
-  previewScopedReward,
-  type GoalDayAward,
-} from '@/lib/api/challenges';
-import { asBoxKey, TIER_COLOR } from '@/lib/challenge-tier';
-import { BOXES } from '@/lib/economy/boxes';
+import { deleteGoal, hideGoal, logChallengeProgress } from '@/lib/api/challenges';
 import { RARITIES } from '@/lib/economy/rarity';
 import { CHALLENGE_TYPE_GLYPH, canonicalGoalUnit, personalGoalTitle } from '@/lib/goal-types';
 import { getErrorMessage } from '@/lib/errors';
@@ -29,9 +21,7 @@ import type {
   Challenge,
   ChallengeType,
   DifficultyTier,
-  GoalClaimLevel,
   GradeDiscipline,
-  ScopedRewardPreview,
 } from '@/types/database';
 
 /**
@@ -105,21 +95,8 @@ type ChallengeCardProps = {
   /** True when the device source that COULD track this goal is actually connected — the card
    * only claims "Auto" when something is genuinely feeding it. */
   autoConnected?: boolean;
-  /** Carries the SERVER's payout up with the completion so the tab can show mock 103's reward
-   * screen. Null when nothing was granted (already awarded today, or the RPC failed) — the caller
-   * shows the plain burst in that case rather than an empty reward screen. */
-  /**
-   * `difficultyTier` is the scope Cindy priced this feat at (0159/0160), or null for an ordinary
-   * recurring target. Appended rather than folded into an object so every existing caller keeps
-   * working — it exists so the share card can tell a one-off FEAT from a habit, which are opposite
-   * flexes (see goal-streak-share-card).
-   */
-  onLogged: (
-    justCompleted: boolean,
-    award: GoalDayAward | null,
-    goalLabel: string,
-    difficultyTier: DifficultyTier | null
-  ) => void;
+  /** Progress was logged; `justCompleted` is true when that log finished the goal. */
+  onLogged: (justCompleted: boolean) => void;
   /**
    * "Something about this goal moved — reload the list."
    *
@@ -153,12 +130,6 @@ export function ChallengeCard({ challenge, autoConnected = false, onLogged, onCh
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [gradeOpen, setGradeOpen] = useState(false);
-  // 🔴 §C — WHAT THEY ARE CHASING, ON THE CARD, FROM CREATION ONWARD. The scoped reward used to
-  // exist only on the verdict screen, which is shown once and never again — so a user who set a
-  // goal on Tuesday had no way to see what it was worth on Wednesday. Server's figure, same as
-  // everywhere: a local tier→crate table would be a second source of truth.
-  const [reward, setReward] = useState<ScopedRewardPreview | null>(null);
-
   // ⚠️ `TYPE_QUICK_ADDS[challenge.type]` with no fallback is why a grade goal is `type = 'custom'`
   // rather than a ninth ChallengeType — see migration 0183's header. Defended here as well, because
   // a map lookup that can return undefined and is then `.map`ped is one economy_config change away
@@ -173,19 +144,6 @@ export function ChallengeCard({ challenge, autoConnected = false, onLogged, onCh
 
   const tier = challenge.difficulty_tier ?? null;
   // 0221 — a grade is priced at 'grade' (its band, capped at Epic), not at the 'honor' its row holds.
-  const claimLevel: GoalClaimLevel = isGrade ? 'grade' : (challenge.verifiability ?? 'honor');
-  useEffect(() => {
-    // Only a SCOPED goal has a price to show. An unscoped legacy row pays what it always paid, and
-    // inventing a crate for it on the card would promise something settlement will not deliver.
-    if (!tier) return;
-    let alive = true;
-    previewScopedReward(tier, claimLevel).then((r) => {
-      if (alive) setReward(r);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [tier, claimLevel]);
 
   // 🐛 0198 — "Auto" is the owner's SAVED choice, not a guess. This line used to be rebuilt from the
   // phone's live connection flag on every render, so a goal set to "Automatically" read "Logged by
@@ -229,22 +187,7 @@ export function ChallengeCard({ challenge, autoConnected = false, onLogged, onCh
       const result = await logChallengeProgress(challenge.id, value);
       setAmount('');
       setExpanded(false);
-      // ONE PAYOUT, ONE REVEAL (0167). A 'once' goal that finishes here pays TWICE, through two
-      // different doors: economy_award_goal_day banks the drip (this `award`), and
-      // economy_on_challenge_completed mints the scoped crate. The second one now has its own
-      // watcher, which draws the crate, the embers AND names the goal — so handing the drip screen
-      // over as well would open two full-screen celebrations back to back for one tap.
-      //
-      // The drip screen is the one that gives way, because it is the smaller half and it has
-      // nothing to say a one-time goal cares about: its hero is the streak meter, and a target that
-      // never resets has no streak. A recurring daily/weekly goal is unaffected — that reveal is
-      // still entirely GoalRevealWatcher's, and get_unseen_goal_rewards deliberately excludes it.
-      // The server names the period from 0200 on; the goal row covers an older server.
-      const drip =
-        challenge.period === 'once' || !result.award
-          ? null
-          : { ...result.award, period: result.award.period ?? challenge.period };
-      onLogged(result.justCompleted, drip, personalGoalTitle(challenge), challenge.difficulty_tier ?? null);
+      onLogged(result.justCompleted);
     } catch (e) {
       setError(getErrorMessage(e, 'Could not log progress.'));
     } finally {
@@ -257,7 +200,7 @@ export function ChallengeCard({ challenge, autoConnected = false, onLogged, onCh
    *
    * Routed through `delete_goal` (0183) rather than the raw table delete the long-press used to
    * call. The difference matters exactly once and badly: a settled goal's `reward_payload` is the
-   * receipt for embers the ledger already moved, and destroying it leaves a payout with no source.
+   * receipt for a payout that already landed, and destroying it leaves that payout with no source.
    * The RPC refuses that case with a sentence, which is what the catch below shows — the kebab
    * already offers Hide instead, so this is the belt to that braces.
    */
@@ -458,29 +401,6 @@ export function ChallengeCard({ challenge, autoConnected = false, onLogged, onCh
         {isComplete ? ' · +XP banked' : ''}
       </Text>
 
-      {/* 🔴 §C — "the challenge card shows the target reward from creation onward, so it's visible
-          the whole time, not just at the end." This is the line that was missing entirely: the
-          scoping engine priced every scoped goal and the only place that price was ever rendered
-          was the verdict screen, which a user sees once. Server's figure via
-          preview_challenge_reward — never a local table, or the first economy retune has the card
-          promise one crate and the reveal deliver another. */}
-      {tier && reward ? (
-        <View style={[styles.rewardRow, { borderColor: TIER_COLOR[tier] }]}>
-          <CompeteGlyph name="box" size={13} color={TIER_COLOR[tier]} />
-          <Text style={styles.rewardText} numberOfLines={1}>
-            <Text style={[styles.rewardTier, { color: TIER_COLOR[tier] }]}>{tier.toUpperCase()}</Text>
-            {/* 0209 — "effort" when the payout is capped, because the tier is what Cindy judged and
-                the crate is what an unvouched claim pays, and printing them side by side with no
-                word between read as a pricing bug ("LEGENDARY · The Furnace"). */}
-            {!isComplete && !isMissed && reward.discounted ? ' effort · ' : ' · '}
-            {/* Past tense once it is settled: "Reward" over a finished goal reads as something
-                still owed. */}
-            {isComplete ? 'Paid ' : isMissed ? 'Was worth ' : reward.discounted ? 'earns ' : 'Reward: '}
-            {asBoxKey(reward.box) ? BOXES[asBoxKey(reward.box)!].name : 'Embers only'}
-            {` · ${reward.embers.toLocaleString()} embers`}
-          </Text>
-        </View>
-      ) : null}
       {/* 0210 — the ladder, in one line: a live grade goal says a near-miss still pays, and a settled
           one that earned less than it aimed for says what it aimed for. */}
       {isGrade && !isComplete && !isMissed && !isPendingVouch && challenge.grade_discipline && tier ? (
@@ -562,7 +482,7 @@ export function ChallengeCard({ challenge, autoConnected = false, onLogged, onCh
           progress crosses target, so a "+1" on a described feat would complete it behind the
           claim flow's back — settling at the unverified band with the clip and the vouch never
           offered. The card must not present two ways to finish the same goal, and the one that
-          silently forfeits a box tier is the wrong one to leave lying around. */}
+          silently forfeits the verified band is the wrong one to leave lying around. */}
       {!isComplete && !isMissed && !isGrade && !isAuto && !canClaim && !isPendingVouch && (
         <>
           {expanded ? (
@@ -632,18 +552,6 @@ const styles = StyleSheet.create({
   card: {
     gap: Spacing.two,
   },
-  rewardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    borderRadius: 11,
-    borderWidth: 1,
-    backgroundColor: Colors.spacePanel2,
-  },
-  rewardTier: { fontFamily: Fonts.bodyBold, fontSize: 10.5, letterSpacing: 0.7 },
-  rewardText: { flex: 1, fontFamily: Fonts.body, fontSize: 11.5, color: Colors.spaceDim },
   unlockLine: { paddingHorizontal: 10, marginTop: -2 },
   ladderLine: { paddingHorizontal: 10, fontFamily: Fonts.body, fontSize: 10.5, lineHeight: 15, color: Colors.spaceFaint },
   missedRow: {

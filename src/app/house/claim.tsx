@@ -23,7 +23,6 @@ import { useAuth } from '@/lib/auth/auth-context';
 import { fetchMyProgram, loreParagraphs } from '@/lib/api/house';
 import { markCeremonyDone, skipCeremonyThisSession } from '@/lib/house/ceremony';
 import { getRewardPreferencesSync } from '@/lib/reward-settings';
-import { fadeOutRewardSound, playRewardSound } from '@/lib/sound';
 import type { MyProgramRow } from '@/types/house';
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -35,7 +34,7 @@ import type { MyProgramRow } from '@/types/house';
 //   LORE  (286)  the Agora at dusk, the crest medallion, "A patron has claimed you", the patron's
 //                name + title and the program's lore, then "You pledge loyalty to {Patron}".
 //   SEAL  (287)  "You are now shown to the world as an Heir to {Patron}" — the seal slams in beside
-//                the @handle with a flash and a shake, and the choir hits on impact.
+//                the @handle with a flash and a shake, and a haptic lands on impact.
 //
 // Everything is DERIVED from the program (get_my_program). The patron is never a choice here; the
 // quiet opt-out is "Choose a different program", which goes to /house/change-program and comes
@@ -112,7 +111,6 @@ export default function ClaimHouseScreen() {
           // The landing already recorded the account (in memory first), so the gate's re-check on
           // this navigation reads true. Set again anyway: it is idempotent and costs nothing.
           markCeremonyDone(userId).catch(() => {});
-          fadeOutRewardSound('seal-claim', 1200);
           router.replace('/');
         }}
       />
@@ -263,14 +261,14 @@ function Meander() {
 
 // ─────────────────────────── SEAL (mock 287) ───────────────────────────
 //
-// Mock 287's CSS timeline, kept to the millisecond so the choir's own attack lands on the slap:
+// Mock 287's CSS timeline, kept to the millisecond:
 //
 //   0.30s rays bloom (then turn slowly)     1.70s @handle row fades up
 //   0.35s "You are now shown to the world"  2.25s the seal slaps in from 6× (−18° → 4° → 0°)
-//   1.00s "Heir to {Patron}" springs in     2.30s flash · shake · choir · haptic   3.00s sub-line
+//   1.00s "Heir to {Patron}" springs in     2.30s flash · shake · haptic   3.00s sub-line
 //
-// Reduce motion: one fade to the settled frame, no rays turning and no shake — the choir and the
-// haptic still land, at the fade (motion is what's cut, not the moment).
+// Reduce motion: one fade to the settled frame, no rays turning and no shake — the haptic still
+// lands, at the fade (motion is what's cut, not the moment).
 
 const RAYS_AT = 300;
 const PRE_AT = 350;
@@ -309,7 +307,7 @@ function SealClaim({
   const sub = useSharedValue(0);
   const [showCta, setShowCta] = useState(false);
 
-  // The impact fires once per mount — sound, haptic and the done flag must never double.
+  // The impact fires once per mount — the haptic and the done flag must never double.
   const landedRef = useRef(false);
 
   useEffect(() => {
@@ -317,9 +315,7 @@ function SealClaim({
     const impact = () => {
       if (landedRef.current) return;
       landedRef.current = true;
-      const prefs = getRewardPreferencesSync();
-      if (prefs.reward_sfx_enabled) playRewardSound('seal-claim');
-      if (prefs.haptics) safeHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy));
+      if (getRewardPreferencesSync().haptics) safeHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy));
       // Claimed the instant the seal lands — a user who kills the app on the sub-line has seen it.
       markCeremonyDone(userId).catch(() => {});
     };
@@ -364,9 +360,6 @@ function SealClaim({
     timers.push(setTimeout(() => setShowCta(true), CTA_AT));
     return () => timers.forEach(clearTimeout);
   }, [reduceMotion, userId, rays, spin, pre, heir, row, slap, flash, shake, sub]);
-
-  // Leaving by any route (unmount included) lets the choir's long tail die away rather than cut.
-  useEffect(() => () => fadeOutRewardSound('seal-claim', 1200), []);
 
   const stageStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value * 6 }] }));
   const raysStyle = useAnimatedStyle(() => ({

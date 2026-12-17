@@ -53,11 +53,11 @@ import type { AgoraItem } from '@/types/database';
 const AVATAR = 38;
 
 /**
- * Attachment routes a feed tap must NOT follow any more. The economy teardown retired the Flame
- * Pass, the inventory/sell screens and rank tiers, so a reward post's tile used to drop people into
- * a retired, animated screen. Those taps open the post (its comments) instead.
+ * Attachment routes a feed tap must NOT follow any more. The economy teardown retired rank tiers, so
+ * a rank post's tile used to drop people into a retired screen. Those taps open the post (its
+ * comments) instead.
  */
-const RETIRED_ATTACHMENT_ROUTES = new Set(['/forge-pass', '/inventory/[itemId]', '/(tabs)/leaderboards']);
+const RETIRED_ATTACHMENT_ROUTES = new Set(['/(tabs)/leaderboards']);
 
 /**
  * Where a feed tap on one attachment should go, or null to open the post itself. A lock-in's

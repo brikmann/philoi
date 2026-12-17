@@ -1,9 +1,8 @@
-import { displayLevelFromXp } from '@/lib/economy/forge-pass';
 import { RANK_TIER_ORDER, formatRankTier } from '@/lib/rank-tiers';
 import type { ExerciseAgg, ExerciseUnit, MetricUnit } from '@/types/house';
 
 // One wording for every stat value the boards and head-to-head show. Raw values arrive in the
-// server's canonical units (seconds, metres, pounds, pass XP); this is the only place they turn
+// server's canonical units (seconds, metres, pounds); this is the only place they turn
 // into words.
 
 function compact(n: number): string {
@@ -23,7 +22,7 @@ function km(metres: number): string {
   return k >= 100 ? `${Math.round(k)} km` : `${k.toFixed(1)} km`;
 }
 
-/** "128 km", "18.5 h", "14 days", "Level 42", "225 lb". A string, so no glyph — a caller that wants the
+/** "128 km", "18.5 h", "14 days", "225 lb". A string, so no glyph — a caller that wants the
  *  streak flame draws an <Icon name="streak"> beside it. */
 export function formatMetricValue(unit: MetricUnit, value: number): string {
   const v = Number.isFinite(value) ? value : 0;
@@ -40,10 +39,6 @@ export function formatMetricValue(unit: MetricUnit, value: number): string {
       const d = Math.round(v);
       return `${d} ${d === 1 ? 'day' : 'days'}`;
     }
-    case 'embers':
-      return `${compact(v)} embers`;
-    case 'pass_xp':
-      return `Level ${displayLevelFromXp(v)}`;
     case 'rank': {
       // 0265's rank_ordinal is rankOrdinal(): tier × 3 + (3 − stored division).
       const i = Math.max(0, Math.round(v));

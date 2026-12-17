@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import { Screen } from '@/components/ui/screen';
@@ -7,9 +7,7 @@ import { SpaceButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { getErrorMessage } from '@/lib/errors';
-import { previewScopedReward } from '@/lib/api/challenges';
 import { claimGoalComplete } from '@/lib/api/vouch';
-import { BOXES, BOX_KEYS, type BoxKey } from '@/lib/economy/boxes';
 import type { DifficultyTier } from '@/types/database';
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -23,17 +21,11 @@ import type { DifficultyTier } from '@/types/database';
 // ── BUILD 10 · VOUCHING REMOVED (migration 0221) ───────────────────────────────────────────────
 //
 // A self-reported feat settles directly at the Unvouched tier now — one confirmation, no proof
-// clip, no friend-vouch, no 48h window. The band it pays is capped at Rare (goal_paid_band caps
-// every honour claim at The Furnace), and that cap is the anti-cheese firewall: you cannot mint a
-// top box by describing a hard thing. This screen names the crate it pays and makes the one call.
+// clip, no friend-vouch, no 48h window. This screen makes the one call.
 //
-// 🔒 NOTHING HERE DECIDES ANYTHING. The level, the completion and the payout all belong to
-// claim_goal_complete, which settles at honour.
+// 🔒 NOTHING HERE DECIDES ANYTHING. The level and the completion belong to claim_goal_complete,
+// which settles at honour.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
-
-function asBoxKey(key: string | null | undefined): BoxKey | null {
-  return key != null && (BOX_KEYS as readonly string[]).includes(key) ? (key as BoxKey) : null;
-}
 
 export default function GoalClaimScreen() {
   const router = useRouter();
@@ -42,31 +34,12 @@ export default function GoalClaimScreen() {
   const label = params.label?.trim() || 'your goal';
   const tier = (params.tier as DifficultyTier | undefined) ?? null;
 
-  // The crate this claim pays, named by the server rather than guessed locally.
-  const [honorCrate, setHonorCrate] = useState<string | null>(null);
   const [claiming, setClaiming] = useState(false);
-
-  useEffect(() => {
-    if (!tier) return;
-    let alive = true;
-    previewScopedReward(tier, 'honor')
-      .then((honor) => {
-        if (!alive) return;
-        const down = asBoxKey(honor?.box);
-        setHonorCrate(down ? BOXES[down].name : null);
-      })
-      .catch(() => {
-        // Copy degrades to "your crate" rather than blocking the claim.
-      });
-    return () => {
-      alive = false;
-    };
-  }, [tier]);
 
   const claim = () => {
     Alert.alert(
       'Mark it complete?',
-      `It pays ${honorCrate ?? 'your crate'} on your word. You can't do this one again afterwards.`,
+      "It settles on your word. You can't do this one again afterwards.",
       [
         { text: 'Back', style: 'cancel' },
         {
@@ -98,16 +71,13 @@ export default function GoalClaimScreen() {
       ) : null}
       <Text style={styles.goalName}>You did it?</Text>
       <Text style={styles.claimLine}>&ldquo;{label}&rdquo;</Text>
-      {/* The crate is the earned thing on this screen, so it alone takes gold. */}
-      <Text style={styles.question}>
-        Mark it complete and it settles on your word — <Text style={styles.crate}>{honorCrate ?? 'your crate'}</Text>.
-      </Text>
+      <Text style={styles.question}>Mark it complete and it settles on your word.</Text>
 
       <View style={styles.note}>
         <UiGlyph name="info" size={16} color={Colors.legend} />
         <Text style={styles.noteText}>
-          Self-reported goals pay a capped tier. App-tracked goals (steps, workouts, focus time) pay
-          the full tier automatically — nothing to claim here.
+          App-tracked goals (steps, workouts, focus time) complete automatically — nothing to claim
+          there.
         </Text>
       </View>
 
@@ -122,7 +92,7 @@ export default function GoalClaimScreen() {
 }
 
 const styles = StyleSheet.create({
-  // Legend purple: the tier is secondary context, not the action and not the reward.
+  // Legend purple: the tier is secondary context, not the action.
   tierTag: {
     alignSelf: 'center',
     marginTop: Spacing.three,
@@ -160,10 +130,6 @@ const styles = StyleSheet.create({
     color: Colors.spaceDim,
     textAlign: 'center',
     marginTop: 8,
-  },
-  crate: {
-    fontFamily: Fonts.bodyBold,
-    color: Colors.gold,
   },
   // SpaceCard's legend tone — an informational aside.
   note: {

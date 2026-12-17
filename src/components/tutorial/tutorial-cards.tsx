@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { BurningName } from '@/components/burning-name';
 import { EMBER, EmberfallSeal, EmberfallSky, FallingEmbers } from '@/components/pass/emberfall-art';
 import { PatronCrestTile } from '@/components/patron/patron-crest-tile';
 import {
@@ -18,17 +17,11 @@ import {
 } from '@/components/tutorial/mini-ui';
 import {
   CosmeticHero,
-  CrateShelf,
-  FaceDownTile,
   FlameGlyph,
-  ForgeAfter,
-  ForgeBefore,
-  HaulPreview,
   ItemGrid,
   ItemHero,
   RankLadder,
   RelicTile,
-  TourCrateOpen,
   TourFlame,
   cosmeticRarity,
   type CosmeticKind,
@@ -51,9 +44,8 @@ import { RARITY_COLOR } from '@/lib/economy/rarity';
 //
 // 🔴 EVERY MAIN-MENU DESTINATION GETS A CARD. Home/flame, ranks, Emberfall, profile + relics,
 // campfires, campfire chat, challenges, personal goals, Cindy, leaderboard, your house, the Agora, sharing,
-// cosmetics, the shop, opening crates, inventory, the Forge, settings, and the Flame Pass last. The three
-// that were missing from earlier drafts and are explicitly not to be dropped again are the Agora,
-// the Inventory and the Forge.
+// cosmetics, inventory and settings. The Agora was missing from earlier drafts and is explicitly not
+// to be dropped again.
 //
 // ─────────────────────────── WHY THE RAIL IS THE PROGRESS UI ───────────────────────────
 //
@@ -63,8 +55,8 @@ import { RARITY_COLOR } from '@/lib/economy/rarity';
 //
 // ─────────────────────────── REAL ART, NOT EMOJI (mock 239 v3) ───────────────────────────
 //
-// The miniatures are still the FRAME; the SUBJECT of each card — the flame, a ring, a crate cracking,
-// a fuse, a rank emblem — is the shipped renderer from tour-art.tsx, and the chrome around it wears
+// The miniatures are still the FRAME; the SUBJECT of each card — the flame, a ring, a rank emblem —
+// is the shipped renderer from tour-art.tsx, and the chrome around it wears
 // the same bespoke icons as the real app. Emoji survive only as copy (Cindy's bubbles, a message in
 // a chat) and where a user picked them (a campfire's emoji), never as a button, a row or a header.
 //
@@ -72,12 +64,12 @@ import { RARITY_COLOR } from '@/lib/economy/rarity';
 //
 // A card with `steps.length > 1` advances when the preview is TAPPED, and says so with a pulsing
 // hint. Learning the ＋ menu by pressing ＋ is what makes it stick; watching a screenshot of ＋ is
-// not. Concept cards — Welcome, Ranks, Emberfall, Profile, Agora, Flame Pass — stay single-state,
+// not. Concept cards — Welcome, Ranks, Emberfall, Profile, Agora — stay single-state,
 // because there is nothing to do on them and a tap hint that leads nowhere teaches the user to
 // ignore tap hints.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
-export type TutorialSection = 'Core' | 'Social' | 'Cosmetic' | 'Setup' | 'Season' | 'Flame Pass';
+export type TutorialSection = 'Core' | 'Social' | 'Cosmetic' | 'Setup' | 'Season';
 
 export type TutorialCard = {
   key: string;
@@ -91,10 +83,6 @@ export type TutorialCard = {
   steps: ReactNode[];
   /** Footer primary label. Defaults to "Next". */
   next?: string;
-  /** The quiet opt-out under the primary — only the Flame Pass card has one. */
-  secondary?: string;
-  /** The primary routes to the paywall instead of advancing. */
-  buy?: boolean;
 };
 
 /** The tour. Order is the order of the rail and the order of the cards. */
@@ -137,11 +125,11 @@ export function tutorialCards(displayName: string | null, handle: string | null)
         'This is your flame — it is you. See the orange Lock in button? Tap it.',
         "Two taps, that's it. First: what are you doing? Studying is for a course, Assignments is projects and coursework. Tap Studying.",
         'Then which one — your course, or Custom for anything else. (Fitness goes Cardio or Strength.)',
-        "And you're locked in. Embers and XP are already stacking, and your streak is alive. 🔥",
+        "And you're locked in. XP is already stacking, and your streak is alive. 🔥",
       ],
       steps: [
         <MiniScreen key="f0">
-          <MiniHeader art={<FlameGlyph />} title="Home" right="1,240" rightIcon="ember" />
+          <MiniHeader art={<FlameGlyph />} title="Home" />
           <View style={styles.flameWrap}>
             <TourFlame height={96} />
             <MiniMuted>4-day streak</MiniMuted>
@@ -172,10 +160,9 @@ export function tutorialCards(displayName: string | null, handle: string | null)
     {
       key: 'ranks',
       title: 'Earn your tier',
-      // 🔴 COPY + EMBLEMS ONLY. Rank is a lifetime climb (0230) — no decay, no seasonal reset. Only
-      // the Flame Pass is seasonal, so that is the one thing this card may say starts over.
+      // 🔴 COPY + EMBLEMS ONLY. Rank is a lifetime climb (0230) — no decay, no seasonal reset.
       cindy: [
-        'Your rank never resets — every hour you lock in climbs it for good. The mortal climb, up to Diamond, is for everyone; crossing into ascension (Hero → Primordial) takes years. The Flame Pass is what starts fresh each season.',
+        'Your rank never resets — every hour you lock in climbs it for good. The mortal climb, up to Diamond, is for everyone; crossing into ascension (Hero → Primordial) takes years.',
       ],
       steps: [
         <MiniScreen key="r">
@@ -303,35 +290,22 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       key: 'goals',
       title: 'Personal goals',
       cindy: [
-        "Challenges aren't only duels — set a personal goal. Nail 80% in a hard STEM course and I stake you a real reward. Fitness works a little differently…",
-        'For fitness I reward consistency and effort, not the number. Train 3× a week, or climb a relic, and the crate is yours. Everyone\'s body is different, so I never pay out for raw weight.',
-        'A big PR is your flex — and I score it against your own bodyweight (1.9× you 💪). No crate for it; share it far and wide instead. 🔥',
+        "Challenges aren't only duels — set a personal goal. Nail 80% in a hard STEM course and it counts. Fitness works a little differently…",
+        'For fitness I reward consistency and effort, not the number. Train 3× a week, or climb a relic, and that counts. Everyone\'s body is different, so I never reward raw weight.',
+        'A big PR is your flex — and I score it against your own bodyweight (1.9× you 💪). Share it far and wide. 🔥',
       ],
       steps: [
         <MiniScreen key="g0">
           <MiniHeader icon="target" title="New goal" />
           <MiniRow icon="study" title="Get 80% in CHEM 121" sub="Hard STEM course · by Dec 12" />
-          <MiniRow
-            icon="box"
-            title="Legendary reward"
-            sub="Staked by Cindy — earn it if you hit 80%"
-            accent={RARITY_COLOR.legendary}
-          />
           <View style={styles.spacer} />
           <MiniButton icon="target" label="Track this goal" />
         </MiniScreen>,
         <MiniScreen key="g1">
           <MiniHeader icon="gym" title="Fitness" />
           <MiniRow icon="streak" title="Train 3× this week" sub="Consistency challenge" />
-          <MiniRow
-            icon="box"
-            title="Rare crate on the streak"
-            sub="Consistency + relics earn loot"
-            accent={RARITY_COLOR.rare}
-          />
           {/* 🔴 THE ETHOS, ON SCREEN AND IN CINDY'S OWN WORDS. Noah's decision, and it is a policy
-              the user has to be TOLD rather than left to infer from an absent reward — someone who
-              PRs and gets no crate will read that as a bug unless this card got there first. */}
+              the user has to be TOLD rather than left to infer. */}
           <Text style={styles.ethos}>
             For fitness I reward <Text style={styles.ethosStrong}>showing up</Text> — not the weight on the bar.
             Everyone&apos;s body is different. 💪
@@ -342,7 +316,7 @@ export function tutorialCards(displayName: string | null, handle: string | null)
         <MiniScreen center key="g2">
           <ShareCard big="300 SQUAT" sub="1.9× bodyweight" art={<RelicTile relicKey="relic-hercules-might" />} user={at} />
           <MiniChip label="Your flex · 1.9× your bodyweight" color={RARITY_COLOR.legendary} />
-          <MiniMuted>A PR is a flex, not a payout → Log · Campfire · Story</MiniMuted>
+          <MiniMuted>A PR is a flex → Log · Campfire · Story</MiniMuted>
         </MiniScreen>,
       ],
     },
@@ -476,55 +450,6 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       steps: COSMETICS.map((c) => <CosmeticStep key={c.name} spec={c} name={at} />),
     },
     {
-      key: 'shop',
-      title: 'The Shop',
-      cindy: [
-        'Wanna look cooler than your friends? Crates are how you flex. Tap Open ×10 to crack a batch.',
-        'Here we go…',
-      ],
-      steps: [
-        <MiniScreen key="sh0">
-          <MiniHeader nav="shop" title="Shop" right="1,240" rightIcon="ember" />
-          <CrateShelf boxes={['furnace', 'hestia', 'hephaestus']} />
-          <MiniMuted icon="ember" trailing>
-            The Furnace · 250
-          </MiniMuted>
-          <View style={styles.spacer} />
-          <MiniButton label="Open ×10" />
-        </MiniScreen>,
-        // The REAL crate-open — rattle, lid lift, burst — not a 📦.
-        <MiniScreen center key="sh1">
-          <TourCrateOpen />
-          <MiniMuted color={RARITY_COLOR.rare}>Cracking them open…</MiniMuted>
-        </MiniScreen>,
-      ],
-    },
-    {
-      key: 'crates',
-      title: 'Open crates',
-      // 🔴 TEN, and no Crown of Olympus — that is not a crate drop, and the tour must not promise
-      // one. The haul is ordinary cosmetics at mixed rarities, and it is TAPPABLE: what you tap loads
-      // onto a profile chip live, which is the reason anyone opens a crate.
-      cindy: [
-        'Ten shards, face down. Tap to flip them over — no peeking, rarity is the surprise.',
-        'These are yours to flex. Tap any one and watch it land on your profile, live. ✨',
-      ],
-      steps: [
-        <MiniScreen key="cr0">
-          <MiniHeader icon="sparkle" title="Opening ×10" right="0 / 10" />
-          <View style={styles.grid}>
-            {Array.from({ length: 10 }, (_, i) => (
-              <FaceDownTile key={i} />
-            ))}
-          </View>
-        </MiniScreen>,
-        <MiniScreen key="cr1">
-          <MiniHeader icon="sparkle" title="Your haul" right="10 pulls" />
-          <HaulPreview name={at} />
-        </MiniScreen>,
-      ],
-    },
-    {
       key: 'inventory',
       title: 'Your inventory',
       cindy: [
@@ -540,24 +465,6 @@ export function tutorialCards(displayName: string | null, handle: string | null)
           <ItemHero id={INVENTORY_IDS[0]} size={64} />
           <MiniMuted color={Colors.ink}>{getItem(INVENTORY_IDS[0])?.name ?? 'Inferno Flare'} · Legendary</MiniMuted>
           <MiniButton icon="check" label="Equipped" style={styles.shareBtn} />
-        </MiniScreen>,
-      ],
-    },
-    {
-      key: 'forge',
-      title: 'The Forge',
-      // BEFORE → FORGE → AFTER (mock 239, 18/20), then the real strike.
-      cindy: [
-        'Duplicates are never wasted. Tap Forge and watch your two spares fuse into something a rarity up.',
-        'Boom. Two Epics became a Legendary. Keep climbing toward Mythic. 🔨',
-      ],
-      steps: [
-        <MiniScreen key="fo0">
-          <MiniHeader nav="forge" title="The Forge" />
-          <ForgeBefore forgeButton={<MiniButton label="Forge" style={styles.forgeBtn} />} />
-        </MiniScreen>,
-        <MiniScreen center key="fo1">
-          <ForgeAfter />
         </MiniScreen>,
       ],
     },
@@ -606,90 +513,16 @@ export function tutorialCards(displayName: string | null, handle: string | null)
       steps: [<EmberfallHero key="e" />],
     },
 
-    // ─────────────────────────── THE FLAME PASS — the finale (mocks 226 / 227) ───────────────────────────
-    //
-    // LAST, after every free thing has been shown, and in the EMBER palette: a deliberate premium
-    // shift, so it reads as a special moment rather than one more info card. It teaches the one
-    // thing about the pass nobody would guess — a holder's NAME burns — with a board where one name
-    // is on fire. The example board is inert, like every preview here; the fire on it is forced,
-    // not read from anyone's entitlement.
-    {
-      key: 'pass',
-      title: 'The Flame Pass',
-      section: 'Flame Pass',
-      // 🔴 SELLS THE VALUE, NOT THE TRANSACTION. Cindy explains what the fire means and never says
-      // "grab it now" — the two buttons carry that, and the opt-out sits right there, always.
-      cindy: [
-        "The Flame Pass is your key to Emberfall's premium reward track — and it sets your name on fire everywhere the campus looks. 🔥",
-      ],
-      next: 'See the Flame Pass',
-      secondary: 'Maybe later',
-      buy: true,
-      steps: [<FlamePassPreview key="fp" you={you} />],
-    },
   ];
-  // Ranks are retired under economy v2 (lifetime XP only), and with it the whole economy (0329:
-  // no Shop, crates, inventory, Forge, season or Flame Pass). A replayed tour taught all of them
-  // as live features (2026-12-16 sim run), so they are not taught.
+  // Ranks are retired under economy v2 (lifetime XP only), and with them the inventory and the
+  // season (0329). A replayed tour taught them as live features (2026-12-16 sim run), so they are
+  // not taught.
   return ECONOMY_V2_ENABLED ? cards.filter((c) => !RETIRED_CARDS.has(c.key)) : cards;
 }
 
 // 'cosmetics' too: its name-plate mock shows a rank line ("Diamond III"), a "Kindling" title and a
 // LEGENDARY rarity tag — tiers read as ranks, which the app no longer shows (spec 24, round 4).
-const RETIRED_CARDS = new Set(['ranks', 'shop', 'crates', 'inventory', 'forge', 'emberfall', 'pass', 'cosmetics']);
-
-/** Mock 226's board: three names, the middle one — yours — on fire. */
-function FlamePassPreview({ you }: { you: string }) {
-  const rows = [
-    { rank: 1, name: 'Maya', pts: '4,120' },
-    { rank: 2, name: you, pts: '3,880', fire: true },
-    { rank: 3, name: 'Priya', pts: '3,540' },
-  ];
-  return (
-    <MiniScreen center style={styles.fireScreen}>
-      <EmberfallSky kind="tutorial" />
-      <FallingEmbers count={5} fall={420} />
-      <View style={styles.fireBoard}>
-        {rows.map((r) => (
-          <View key={r.rank} style={[styles.fireRow, r.fire && styles.fireRowOn]}>
-            <Text style={[styles.fireRank, r.fire && { color: EMBER.e2 }]}>{r.rank}</Text>
-            <View style={[styles.fireAv, r.fire && styles.fireAvOn]} />
-            <View style={styles.fireName}>
-              <BurningName owns={Boolean(r.fire)} style={styles.fireNameText}>
-                {r.name}
-              </BurningName>
-            </View>
-            <Text style={styles.firePts}>{r.pts}</Text>
-          </View>
-        ))}
-      </View>
-      <Text style={styles.fireH1}>
-        See a name <Text style={styles.fireH1Hot}>on fire?</Text>
-      </Text>
-      <Text style={styles.fireP}>
-        That&apos;s a <Text style={styles.fireB}>Flame Pass</Text> holder.
-      </Text>
-      {/* 🔴 THE CONNECTION, SPELLED OUT (mock 239, 20/20). The pass is two things and the second one
-          is the one nobody guesses: it is the key to the season's premium track, not only a name
-          effect. The card that sells it has to say both. */}
-      <View style={styles.unlocks}>
-        <Text style={styles.unlocksCap}>FLAME PASS UNLOCKS</Text>
-        <View style={styles.unlockRow}>
-          <FlameGlyph size={11} />
-          <Text style={styles.unlockText}>
-            Your name <Text style={styles.fireB}>on fire</Text> everywhere — boards, campfires, the Agora
-          </Text>
-        </View>
-        <View style={styles.unlockRow}>
-          <EmberfallSeal size={12} spin={false} />
-          <Text style={styles.unlockText}>
-            The <Text style={styles.unlockStrong}>Emberfall premium track</Text> — the season&apos;s exclusive rewards
-          </Text>
-        </View>
-      </View>
-    </MiniScreen>
-  );
-}
+const RETIRED_CARDS = new Set(['ranks', 'inventory', 'emberfall', 'cosmetics']);
 
 // ─────────────────────────── Emberfall, big and bold ───────────────────────────
 
@@ -739,9 +572,9 @@ const INVENTORY_IDS = [
   'halo-copper-ring',
 ];
 
-// ─────────────────────────── the nine cosmetic types ───────────────────────────
+// ─────────────────────────── the seven cosmetic types ───────────────────────────
 //
-// 🔴 THE CONVERSION HOOK. Cosmetics are what people actually chase, so this card is nine taps, one
+// 🔴 THE CONVERSION HOOK. Cosmetics are what people actually chase, so this card is seven taps, one
 // per type, each drawn with the SHIPPED renderer on the flame and on a profile chip — not a list of
 // names. The message the whole card exists to deliver is at the end of it: EVERY part of your flame
 // is customizable. The rarity chip is read off the real catalog item, so it cannot disagree with
@@ -792,18 +625,6 @@ const COSMETICS: CosmeticSpec[] = [
     cindy: 'Titles sit under your name for everyone to see.',
   },
   {
-    name: 'SFX',
-    kind: 'sfx',
-    blurb: 'The sound your lock-in starts and ends on — two stings, your call.',
-    cindy: 'SFX — the sound your lock-in starts *and* ends on.',
-  },
-  {
-    name: 'Audio',
-    kind: 'audio',
-    blurb: 'A background track that plays while you lock in — set the vibe.',
-    cindy: 'Audio sets your background track while you lock in.',
-  },
-  {
     name: 'Card',
     kind: 'card',
     blurb: 'The surface your name sits on — on your profile and on your Log posts.',
@@ -812,7 +633,7 @@ const COSMETICS: CosmeticSpec[] = [
 ];
 
 /**
- * One cosmetic type. The `n / 9` lives in the frame's spine now (`TOUR 11 / 20 · COSMETICS 3 / 9`),
+ * One cosmetic type. The `n / 7` lives in the frame's spine now (`TOUR 11 / 20 · COSMETICS 3 / 7`),
  * so the miniature header no longer repeats it.
  */
 function CosmeticStep({ spec, name }: { spec: CosmeticSpec; name: string }) {

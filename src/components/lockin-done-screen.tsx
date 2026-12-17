@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { showRewardReveal } from '@/components/economy/reward-reveal';
 import { GymClipThumbnail } from '@/components/gym-clip-player';
 import { PeopleWeekCard } from '@/components/home/people-week-card';
 import { SpearPlantBeat, SpearPlantShake, useSpearPlant } from '@/components/spear-plant-reveal';
@@ -16,13 +15,11 @@ import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useMyGroups } from '@/hooks/use-my-groups';
 import { postSessionToAgora } from '@/lib/api/agora';
 import { fetchMyFeedChannels } from '@/lib/api/feed-channels';
-import { fetchLockInPassCredit, type LockInPassCredit } from '@/lib/api/forge-pass';
 import { fetchMyWeek, fetchPeopleWeek, weekHeadline, type MyWeek, type PeopleWeek } from '@/lib/api/home';
 import { fetchCheckInClips } from '@/lib/api/gym-clips';
 import { setCheckInCaption } from '@/lib/api/lock-ins';
 import type { ReceivedCheer } from '@/lib/api/lockin-cheers';
 import { useAuth } from '@/lib/auth/auth-context';
-import { levelFromXp, SEASON } from '@/lib/economy/forge-pass';
 import { getErrorMessage } from '@/lib/errors';
 import { formatDurationClock, formatSessionDuration } from '@/lib/format';
 import { sessionLabel } from '@/lib/goal-types';
@@ -93,7 +90,7 @@ type Audience =
 //
 // A rank-up is still its OWN moment first: the caller shows RankUpCelebration's forge, and its
 // Continue lands here (lock-in/session.tsx), so this screen's rank line reads the climb calmly rather
-// than stacking the celebration's text on it. Same for a Pass prestige (showRewardReveal below).
+// than stacking the celebration's text on it.
 //
 // MOCK 327: posting is asked ONCE, here, and nowhere earlier in the flow — with the session, an
 // audience pill (Friends / Everyone / a campfire) and two answers. The old sticky auto-post switch
@@ -161,10 +158,6 @@ function LockInDoneScreenV1({
   // set ids), so clips need their own fetch, keyed by this same checkInId. Recap modal only.
   const [clips, setClips] = useState<WorkoutSet[]>([]);
 
-  // What this session ACTUALLY paid the Emberfall Pass — the ledger row the server's lock-in
-  // trigger wrote (0227), never `hours × 250` worked out here. Null until it answers, and stays null
-  // when nothing was credited (under 5 min, season not live): no Pass line at all, not a "+0".
-  const [passCredit, setPassCredit] = useState<LockInPassCredit | null>(null);
   // Mock 316: the caption field stays folded into the post row until asked for.
   const [captionOpen, setCaptionOpen] = useState(false);
 
@@ -188,45 +181,6 @@ function LockInDoneScreenV1({
       cancelled = true;
     };
   }, [checkInId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchLockInPassCredit(checkInId)
-      .then((c) => {
-        if (!cancelled) setPassCredit(c);
-      })
-      .catch(() => {
-        // The credit is already banked server-side; failing to READ it only hides the line.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [checkInId]);
-
-  // Where the Pass was before this Stop vs. after it. "Before" subtracts the bonus credits too — the
-  // same Stop can unlock a daily achievement or a rank-up, and leaving those in would start the bar
-  // above where the user actually was.
-  const passAfter = passCredit ? levelFromXp(passCredit.pass_xp) : null;
-  const passBefore = passCredit ? levelFromXp(passCredit.pass_xp - passCredit.xp - passCredit.bonus_xp) : null;
-  // Past L100 the bar is the climb to the next PRESTIGE (0232).
-  const passPrestiged = !!passAfter && !!passBefore && passAfter.prestige > passBefore.prestige;
-
-  // The Pass bar itself left this screen in the redraft (mock 316 has one reward band, no fourth
-  // block); its progress lives on the Flame Pass. A PRESTIGE is still its own moment — ~36 hours past
-  // a full pass is the biggest thing a stop can report. Nothing is listed as won: the rewards are a
-  // claim on the Flame Pass, and the reveal never congratulates you for something not yet paid.
-  useEffect(() => {
-    if (!passAfter || !passBefore) return;
-    if (passPrestiged) {
-      showRewardReveal({
-        kind: 'pass_prestige',
-        title: `Prestige +${passAfter.prestige}`,
-        subtitle: `Level ${passAfter.level + passAfter.prestige} on the ${SEASON.name} Pass — your rewards are waiting on the Flame Pass.`,
-        rewards: [],
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the credit lands
-  }, [passCredit]);
 
   useEffect(() => {
     if (!GYM_VIDEO_CLIPS_ENABLED || !workoutRecap) return;

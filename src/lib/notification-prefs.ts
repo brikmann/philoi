@@ -140,13 +140,13 @@ export const NOTIFICATION_CATEGORIES: {
     key: 'cat_season_rank',
     // Ranks are retired under economy v2: the category keeps its key, loses the word.
     label: ECONOMY_V2_ENABLED ? 'Season & rewards' : 'Season & rank',
-    description: 'Season results, crates, badges and rewards to collect',
-    // 0201 · reward_ready (crates), badge_earned and pass_unlocked are all filed here.
+    description: 'Season results, badges and rewards to collect',
+    // 0201 · reward_ready, badge_earned and pass_unlocked are all filed here.
     covers: [
       'Season ending and season results',
       ...(ECONOMY_V2_ENABLED ? [] : ['Rank-ups']),
-      'Crates and rewards waiting to be collected',
-      'New badges and your Flame Pass',
+      'Rewards waiting to be collected',
+      'New badges',
       // 0205 · daily_placement is filed under season_rank, so this switch mutes it even though it
       // also has its own time below. Said out loud, because a toggle that reads "on" while a
       // category above it silences the push is exactly the bug people cannot diagnose themselves.

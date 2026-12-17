@@ -16,7 +16,7 @@ import { SpaceButton, SpaceCard, SpaceHeader, SpaceSection, SPACE_GUTTER } from 
 import { TextInput } from '@/components/ui/text-input';
 import { Toggle } from '@/components/ui/toggle';
 import { UiGlyph, type UiGlyphName } from '@/components/ui/ui-glyph';
-import { ECONOMY_V2_ENABLED, SESSION_AUDIO_ENABLED, UI_V2 } from '@/constants/feature-flags';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useCindy } from '@/hooks/use-cindy';
 import { useCoachMark } from '@/hooks/use-coach-mark';
@@ -25,7 +25,6 @@ import { useFitnessConnection } from '@/hooks/use-fitness-connection';
 import { useMyGroups } from '@/hooks/use-my-groups';
 import { useStravaConnection } from '@/hooks/use-strava-connection';
 import { setCoachConsent, setCoachPreference } from '@/lib/api/coach';
-import { setDailyGoalMode, setPublishFlameCompletion } from '@/lib/api/daily-fire';
 import { setActivityStatusPrefs } from '@/lib/api/friend-activity';
 import { deleteMyAccount } from '@/lib/api/groups';
 import { setMyWatchOptIn } from '@/lib/api/leaderboard-social';
@@ -42,17 +41,14 @@ import { restorePurchases } from '@/lib/billing';
 import { getErrorMessage } from '@/lib/errors';
 import {
   getRewardPreferencesSync,
-  setDuckToMusic,
   setHapticsEnabled,
   setKeepScreenAwake,
-  setRewardSfxEnabled,
-  setSessionAudioEnabled,
 } from '@/lib/reward-settings';
 import { isSpotifySupported } from '@/lib/spotify';
 import type { PhotoVisibility, RankVisibility } from '@/types/database';
 
 // The web build (app.philoi.app) hides what a browser can't do: push (web push comes later), Focus
-// Nudge, haptics, audio ducking, store purchases, and the trackers/integrations whose sign-in hands
+// Nudge, haptics, store purchases, and the trackers/integrations whose sign-in hands
 // back to the app's deep link. Native shows everything, as before.
 const IS_WEB = Platform.OS === 'web';
 
@@ -61,8 +57,8 @@ const IS_WEB = Platform.OS === 'web';
 // What changed and why: everything used to land in one 8-row PREFERENCES bucket — sound sat next
 // to campus verification, which meant the list had no shape and you scanned all of it every time.
 // The rows are now grouped by WHAT THEY AFFECT, in rough order of how often anyone touches them:
-// notifications, then what the app does to your senses (Audio, Lock-in screen — mock 164 panel 1),
-// then your daily fire, then privacy, then the things you connect, then the per-campfire lists,
+// notifications, then what the app does to your senses (Haptics, Lock-in screen — mock 164 panel 1),
+// then privacy, then the things you connect, then the per-campfire lists,
 // and finally the once-a-year rows (help, legal, purchases, account).
 
 const PHOTO_VISIBILITY_LABEL: Record<PhotoVisibility, string> = {
@@ -225,16 +221,8 @@ function SettingsScreen() {
   // The device-local sense prefs (reward-settings). Seeded from the sync cache, which _layout
   // warms on boot, so these render at their real value on the first frame rather than flicking
   // from the default a moment later.
-  const [rewardSfxEnabled, setRewardSfxEnabledState] = useState(() => getRewardPreferencesSync().reward_sfx_enabled);
   const [hapticsEnabled, setHapticsEnabledState] = useState(() => getRewardPreferencesSync().haptics);
-  const [sessionAudioEnabled, setSessionAudioEnabledState] = useState(
-    () => getRewardPreferencesSync().session_audio_enabled
-  );
   const [keepScreenAwake, setKeepScreenAwakeState] = useState(() => getRewardPreferencesSync().keep_screen_awake);
-  const [duckToMusic, setDuckToMusicState] = useState(() => getRewardPreferencesSync().duck_to_music);
-  const [goalMode, setGoalMode] = useState<'auto' | 'manual'>(profile?.daily_goal_mode ?? 'auto');
-  const [manualTarget, setManualTarget] = useState(profile?.daily_goal_manual_target ?? 1);
-  const [publishCompletion, setPublishCompletion] = useState(profile?.publish_flame_completion ?? false);
   const [watchOptIn, setWatchOptInState] = useState(profile?.watch_opt_in ?? false);
   // 0217 · the season rank dial (0170's Private mode became its middle setting, 'friends').
   const [rankVisibility, setRankVisibilityState] = useState<RankVisibility>(rankVisibilityOf(profile));
@@ -282,23 +270,6 @@ function SettingsScreen() {
     );
   }
 
-  function handleToggleGoalMode() {
-    const next = goalMode === 'auto' ? 'manual' : 'auto';
-    setGoalMode(next);
-    setDailyGoalMode(next, next === 'manual' ? manualTarget : undefined).catch(() => setGoalMode(goalMode));
-  }
-
-  function handleAdjustManualTarget(delta: number) {
-    const next = Math.max(1, manualTarget + delta);
-    setManualTarget(next);
-    setDailyGoalMode('manual', next).catch(() => setManualTarget(manualTarget));
-  }
-
-  function handleTogglePublishCompletion(value: boolean) {
-    setPublishCompletion(value);
-    setPublishFlameCompletion(value).catch(() => setPublishCompletion(!value));
-  }
-
   function handleToggleWatchOptIn(value: boolean) {
     setWatchOptInState(value);
     setMyWatchOptIn(value).catch(() => setWatchOptInState(!value));
@@ -338,29 +309,14 @@ function SettingsScreen() {
   // The sense prefs write to AsyncStorage through an in-memory cache that updates synchronously,
   // so there is nothing to roll back — the toggle and the behaviour change on the same frame and
   // the write is just durability.
-  function handleToggleRewardSfx(value: boolean) {
-    setRewardSfxEnabledState(value);
-    setRewardSfxEnabled(value);
-  }
-
   function handleToggleHaptics(value: boolean) {
     setHapticsEnabledState(value);
     setHapticsEnabled(value);
   }
 
-  function handleToggleSessionAudio(value: boolean) {
-    setSessionAudioEnabledState(value);
-    setSessionAudioEnabled(value);
-  }
-
   function handleToggleKeepScreenAwake(value: boolean) {
     setKeepScreenAwakeState(value);
     setKeepScreenAwake(value);
-  }
-
-  function handleToggleDuckToMusic(value: boolean) {
-    setDuckToMusicState(value);
-    setDuckToMusic(value);
   }
 
   function handleSelectPhotoVisibility(next: PhotoVisibility) {
@@ -390,8 +346,7 @@ function SettingsScreen() {
     });
   }
 
-  // Restores the Flame Pass entitlement only. Ember packs are consumables — they were spent into a
-  // balance the moment they were granted, so "restoring" one would mint the embers a second time.
+  // Restores Philoi+ and an old Flame Pass entitlement.
   async function handleRestore() {
     try {
       const { restoredPass, restoredPlus } = await restorePurchases();
@@ -401,7 +356,7 @@ function SettingsScreen() {
           ? [restoredPlus ? 'Philoi+ is back on this device.' : null, restoredPass ? 'Your Flame Pass is back on this device.' : null]
               .filter(Boolean)
               .join(' ')
-          : 'No previous Flame Pass purchase was found for this account. Ember packs are consumable and can’t be restored.'
+          : 'No previous purchase was found for this account.'
       );
     } catch (e) {
       Alert.alert('Couldn’t restore', getErrorMessage(e, 'Something went wrong.'));
@@ -484,62 +439,29 @@ function SettingsScreen() {
           </>
         )}
 
-        {/* AUDIO — mock 164 panel 1. The session-audio switch is the one that matters: the ambient
-            loop plays over your own music, and at the gym that made the app unusable rather than
-            merely annoying (COSMETIC_UI_FIXES §6). */}
-        <SpaceSection>Audio</SpaceSection>
-        <View style={styles.group}>
-          {/* Spec 24 §6a: replaced by the lock-in Spotify player; flag-hidden until Noah decides. */}
-          {SESSION_AUDIO_ENABLED && (
-            <SettingsToggleRow
-              icon={{ set: 'music' }}
-              label="Session audio"
-              description="Play your equipped ambient during lock-ins"
-              value={sessionAudioEnabled}
-              onValueChange={handleToggleSessionAudio}
-            />
-          )}
-          <SettingsToggleRow
-            icon={{ set: 'speaker' }}
-            label="Reward & SFX stings"
-            description="Box opens, rank-ups, lock-in start and stop"
-            value={rewardSfxEnabled}
-            onValueChange={handleToggleRewardSfx}
-          />
-          {!IS_WEB && (
-            <SettingsToggleRow
-              icon={{ set: 'headphones' }}
-              label="Duck to my music"
-              description="Lower the ambient when your music is playing, instead of stopping it"
-              value={duckToMusic}
-              onValueChange={handleToggleDuckToMusic}
-            />
-          )}
-          {!IS_WEB && (
-            <SettingsToggleRow
-              icon={{ set: 'phone' }}
-              label="Haptics"
-              description="Buzz on rewards and rank-ups"
-              value={hapticsEnabled}
-              onValueChange={handleToggleHaptics}
-            />
-          )}
-        </View>
-        {SESSION_AUDIO_ENABLED && (
-          <Text style={styles.sectionHint}>
-            Turn session audio off and Philoi stays quiet — your own music keeps playing.
-          </Text>
+        {!IS_WEB && (
+          <>
+            <SpaceSection>Haptics</SpaceSection>
+            <View style={styles.group}>
+              <SettingsToggleRow
+                icon={{ set: 'phone' }}
+                label="Haptics"
+                description="Buzz when you lock in and finish"
+                value={hapticsEnabled}
+                onValueChange={handleToggleHaptics}
+              />
+            </View>
+          </>
         )}
 
         {/* LOCK-IN SCREEN — mock 164 panel 1, second block. Default on: a sleeping display stops
-            the flare animations AND pauses the ambient loop, so a session left alone quietly dies
-            (COSMETIC_UI_FIXES §7). */}
+            the flare animations, so a session left alone quietly dies (COSMETIC_UI_FIXES §7). */}
         <SpaceSection>Lock-in screen</SpaceSection>
         <View style={styles.group}>
           <SettingsToggleRow
             icon={{ set: 'sun' }}
             label="Keep screen awake"
-            description="Hold the display on during a session — a sleeping screen kills the flare and the music"
+            description="Hold the display on during a session — a sleeping screen kills the flare"
             value={keepScreenAwake}
             onValueChange={handleToggleKeepScreenAwake}
           />
@@ -556,55 +478,6 @@ function SettingsScreen() {
         <Text style={styles.sectionHint}>
           When a lock-in ends, the screen goes back to your normal auto-lock.
         </Text>
-
-        {/* The daily fire retired with the economy (0329): no goal to tune, nothing to publish. */}
-        {!ECONOMY_V2_ENABLED && (<>
-        <SpaceSection>Daily fire</SpaceSection>
-        <View style={styles.group}>
-          <SettingsRow
-            icon={{ nav: 'flame' }}
-            label="Goal mode"
-            value={goalMode === 'auto' ? 'Adaptive' : 'Manual'}
-            chevron={false}
-            onPress={handleToggleGoalMode}
-          />
-          {goalMode === 'manual' && (
-            <View style={styles.row}>
-              <RowShell
-                icon={{ set: 'sliders' }}
-                label="Daily target"
-                trailing={
-                  <View style={styles.stepper}>
-                    <Pressable
-                      onPress={() => handleAdjustManualTarget(-1)}
-                      hitSlop={8}
-                      style={styles.stepperBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel="Lower daily target">
-                      <SettingsGlyph name="minus" size={14} color={Colors.ink} />
-                    </Pressable>
-                    <Text style={styles.stepperValue}>{manualTarget}</Text>
-                    <Pressable
-                      onPress={() => handleAdjustManualTarget(1)}
-                      hitSlop={8}
-                      style={styles.stepperBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel="Raise daily target">
-                      <UiGlyph name="add" size={14} color={Colors.ink} />
-                    </Pressable>
-                  </View>
-                }
-              />
-            </View>
-          )}
-          <SettingsToggleRow
-            icon={{ ui: 'send' }}
-            label="Publish completion to campfires"
-            value={publishCompletion}
-            onValueChange={handleTogglePublishCompletion}
-          />
-        </View>
-        </>)}
 
         <SpaceSection>Privacy</SpaceSection>
         <View style={styles.group}>
@@ -1090,28 +963,6 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: Colors.spaceDim,
     flexShrink: 1,
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  stepperBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: Colors.spacePanel2,
-    borderWidth: 1,
-    borderColor: Colors.spaceLine,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepperValue: {
-    fontFamily: Fonts.black,
-    fontSize: 15,
-    color: Colors.navEmber2,
-    minWidth: 18,
-    textAlign: 'center',
   },
   backdrop: {
     flex: 1,

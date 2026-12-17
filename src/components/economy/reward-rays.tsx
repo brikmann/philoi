@@ -19,7 +19,6 @@ import Svg, { Defs, Path, RadialGradient, Stop } from "react-native-svg";
 
 import { Colors } from "@/constants/theme";
 import { useFlameRamp } from "@/lib/economy/flame-ramp";
-import type { RewardCue } from "@/lib/sound";
 
 // THE RAY FAN AND ITS TUNING TABLE, split out of reward-reveal.tsx so the unlock reveal can draw the
 // same light without the two files importing each other (the reveal host renders the unlock reveal,
@@ -27,123 +26,38 @@ import type { RewardCue } from "@/lib/sound";
 // existing import moved. See reward-reveal.tsx for the reveal language this belongs to.
 
 export type RewardRevealKind =
-  | "rank_up"
-  | "pass_level"
-  | "pass_prestige"
-  | "daily_fire"
   | "challenge_solo"
   | "challenge_team"
   | "challenge_placement"
-  | "relic_unlock"
   | "item_unlock";
 
 // ─────────────────────────── THE TUNING TABLE ───────────────────────────
 //
 // Everything Noah will want to move on device is one row of this. Per event: how hard the rays
-// read, what colour they are, how big the whole thing sits, and which cue fires.
+// read, what colour they are and how big the whole thing sits. Silent: the app plays no reward
+// sounds.
 //
-// `priority` is the queue's ordering key, not a visual property — see enqueue(). Higher wins, and
-// rank-up is highest so a session that ends as a rank-up AND a daily fire plays the small one first
-// and the crescendo last.
+// `priority` is the queue's ordering key, not a visual property — see enqueue(). Higher wins.
 export const REVEAL_TUNING: Record<
   RewardRevealKind,
   {
     tint: string;
     /** Wedges in the fan. More reads as brighter and busier at the same opacity. */
     rays: number;
-    /** Overall size multiplier on the fan. Rank-up is the biggest by design. */
+    /** Overall size multiplier on the fan. */
     scale: number;
     /** Peak opacity of the fan. */
     intensity: number;
-    cue: RewardCue;
     /** The small caps label above the title. */
     eyebrow: string;
     priority: number;
   }
 > = {
-  // Present for completeness and for the queue's ordering. The rank-up celebration draws itself;
-  // this row's visual fields are unused by it today, and are here so that if it is ever folded in
-  // it lands in the same table as everything else rather than in a second one.
-  rank_up: {
-    tint: Colors.ember,
-    rays: 18,
-    scale: 1.15,
-    intensity: 0.9,
-    cue: "rankup",
-    eyebrow: "RANK UP",
-    priority: 100,
-  },
-  // The four win rows now carry the real fanfare (#185) instead of 'settle'/'spark' — the quiet
-  // Post-confirmation tick and the per-ember landing blip, which were only ever standing in
-  // because no bespoke win cue existed. Winning a duel sounded quieter than opening a common box.
-  //
-  // WHICH CUT, AND WHY IT IS A FIELD: 'victory-short' (2.53s) on the frequent row, 'victory'
-  // (3.84s) on the rare ones. A pass level gets claimed many times a season and a four-second
-  // tail would still be ringing after the card is gone; a settled challenge happens once and
-  // should get the whole thing. Both cuts are loaded, so A/B-ing on device is editing the cue
-  // here — no asset swap, no rebuild.
-  // ⚠️ STILL ON THE CHOPPED CUT, deliberately left for Noah to call. The measurement above applies
-  // here too — a claimed pass level ends mid-phrase at full volume, exactly as the daily fire did —
-  // but 'victory-short' on the frequent row is a stated decision, not an oversight, and the fix
-  // that keeps it is re-trimming the ASSET (a fade to silence over its last ~400ms) rather than
-  // swapping the row. Changing this line is the other option and takes one word.
-  pass_level: {
-    tint: Colors.amber,
-    rays: 14,
-    scale: 1,
-    intensity: 0.72,
-    cue: "victory-short",
-    eyebrow: "FLAME PASS",
-    priority: 60,
-  },
-  // PRESTIGE (0232) — a level past L100 is ~36 hours of lock-in beyond a full pass, so it is the
-  // rarest thing the track pays and reads like it: the full 'victory' cut (a prestige is claimed a
-  // handful of times a season, so the tail has room), the widest fan short of a rank-up, and a
-  // priority just under it.
-  pass_prestige: {
-    tint: Colors.amber,
-    rays: 18,
-    scale: 1.12,
-    intensity: 0.88,
-    cue: "victory",
-    eyebrow: "FLAME PASS PRESTIGE",
-    priority: 90,
-  },
-  // ON THE UNIVERSAL VICTORY, not 'ignite'. This row used to argue that the daily fire is the day's
-  // small beat rather than a win, and that was a fair reading of the ladder — but it left the one
-  // reveal a user sees EVERY day as the only one with no fanfare, so the app's most frequent payout
-  // was also its quietest. One victory identity across daily fire, challenges and pass levels; this
-  // is the row that was outside it.
-  //
-  // 🐛 AND THE FULL CUT, NOT THE SHORT ONE. This shipped as 'victory-short' on the reasoning that a
-  // daily cue cannot carry a four-second tail. Noah then heard it "cut off ~halfway; it needs to
-  // stretch fully", and nothing in the playback path was stopping it — the players are per-cue,
-  // nothing calls stopRewardSound on a victory cue, and the audio session is only reconfigured by
-  // the duck-to-music write. IT IS THE ASSET. Measured:
-  //
-  //     victory-fanfare.mp3        3.81s — last 0.3s: mean −91.0 dB  (digital silence; it decays)
-  //     victory-fanfare-short.mp3  2.50s — last 0.3s: mean −17.0 dB, peak −6.1 dB
-  //
-  // The whole-file mean of the short cut is −14.8 dB, so its final 300ms are running at very close
-  // to full programme level: the file does not end, it STOPS, mid-phrase, at full volume. That is
-  // not a short cue, it is a truncated one, and no amount of playback plumbing can make it resolve.
-  //
-  // 'victory' is the only cut that actually finishes. Its length is the price of ringing out.
-  daily_fire: {
-    tint: Colors.coral,
-    rays: 12,
-    scale: 0.92,
-    intensity: 0.66,
-    cue: "victory",
-    eyebrow: "TODAY'S FIRE",
-    priority: 40,
-  },
   challenge_solo: {
     tint: Colors.amber,
     rays: 13,
     scale: 0.96,
     intensity: 0.7,
-    cue: "victory",
     eyebrow: "CHALLENGE WON",
     priority: 50,
   },
@@ -152,7 +66,6 @@ export const REVEAL_TUNING: Record<
     rays: 15,
     scale: 1.02,
     intensity: 0.74,
-    cue: "victory",
     eyebrow: "TEAM CHALLENGE",
     priority: 55,
   },
@@ -161,42 +74,16 @@ export const REVEAL_TUNING: Record<
     rays: 16,
     scale: 1.05,
     intensity: 0.78,
-    cue: "victory",
     eyebrow: "PLACEMENT",
     priority: 58,
   },
-  // A DISCIPLINE RELIC (0176). Second only to a rank-up, and above the pass level, because it is the
-  // rarest thing in the app that is not a rank: ten hours of Study, fifty kilometres moved, and at
-  // the top of every ladder the Crown. It waits behind a rank-up and goes ahead of everything else.
-  //
-  // ⚠️ `cue` IS NOT WHAT PLAYS HERE. The relic screen calls useRevealSting(rarity) instead, so the
-  // sound is the six-step rarity ladder (#85) rather than one fixed fanfare — a Legendary Scroll and
-  // a Mythic Crown must not land on the same sting, and rarity is the app's existing language for
-  // "an item was revealed". This row keeps a cue anyway so no kind can be added to the table without
-  // one, and so a caller that reaches for useRevealCue gets something sane rather than undefined.
-  //
-  // Amber rather than the item's rarity colour: `tint` is static per kind, the hero is a relic in a
-  // GOLD aura in every mock, and gold is what "relic" reads as across the Trophy Hall. The rarity
-  // still shows — on the chip, the row accent and the aura behind the art.
-  relic_unlock: {
-    tint: Colors.amber,
-    rays: 16,
-    scale: 1.08,
-    intensity: 0.82,
-    cue: "victory",
-    eyebrow: "RELIC UNLOCKED",
-    priority: 70,
-  },
-  // THE UNIVERSAL UNLOCK (mocks 251/254) — one cosmetic, shown as itself and in context. Like the
-  // relic row, `cue` and `tint` are fallbacks only: the unlock reveal plays the item's own rarity
-  // sting (useRevealSting) and lights the fan in the ITEM'S hue, passed as an explicit tint. It sits
-  // between the pass level and the relic so a pass claim's card clears before its item takes the floor.
+  // THE UNIVERSAL UNLOCK (mocks 251/254) — one cosmetic, shown as itself and in context. `tint` is a
+  // fallback only: the unlock reveal lights the fan in the ITEM'S hue, passed as an explicit tint.
   item_unlock: {
     tint: Colors.amber,
     rays: 24,
     scale: 1.05,
     intensity: 0.8,
-    cue: "victory",
     eyebrow: "UNLOCKED",
     priority: 65,
   },
@@ -274,19 +161,13 @@ function useDeviceScreen(): { width: number; height: number } {
  * meant to read as the fire's own glow thrown across the screen, which is the same argument
  * PersonalFlame's glow already makes for `ramp.outer`.
  *
- * It is wrong everywhere else, and forcing it would be a regression. The rank-up's hero is a RANK
- * BADGE struck in the tier's metal, and Gold under a violet fan reads as a rendering fault rather
- * than as a cosmetic; the duel king is bronze for the same reason. `pass_level` stays out too — it
- * is not in the scope Noah named and its hero is not a flame.
+ * It is wrong everywhere else: the item unlock's hero is the item itself.
  *
- * So: the hue follows the flame on the four flame reveals, the rank-up passes its tier's metal
- * explicitly (`tint`, below — one row cannot hold ten metals), and REVEAL_TUNING keeps everything
- * that is not colour — ray count, scale, intensity, cue, eyebrow, priority — for all of them.
+ * So: the hue follows the flame on the challenge reveals, and REVEAL_TUNING keeps everything that is
+ * not colour — ray count, scale, intensity, eyebrow, priority — for all of them.
  */
 const FLAME_HERO_KINDS: ReadonlySet<RewardRevealKind> =
   new Set<RewardRevealKind>([
-    // The daily fire and the cleared-goal reveal both pull this row, and both put a flame on screen.
-    "daily_fire",
     "challenge_solo",
     "challenge_team",
     "challenge_placement",
@@ -303,10 +184,9 @@ const FLAME_HERO_KINDS: ReadonlySet<RewardRevealKind> =
  */
 /**
  * MEMOISED, and it matters more than it looks. This draws `tuning.rays` <Path> nodes into an SVG
- * sized to the whole screen, and it is mounted inside a reveal whose balance counter re-renders it
- * while embers are in the air. Without this, every counter tick rebuilt sixteen paths and handed
- * react-native-svg a fresh tree to diff — which is what made the claim animation stutter. Nothing
- * here depends on anything but its three props.
+ * sized to the whole screen, inside a reveal that re-renders as rows are claimed. Without this,
+ * every render rebuilt sixteen paths and handed react-native-svg a fresh tree to diff. Nothing here
+ * depends on anything but its three props.
  */
 export const RewardRays = memo(function RewardRays({
   kind,

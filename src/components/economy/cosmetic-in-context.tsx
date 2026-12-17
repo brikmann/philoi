@@ -15,7 +15,6 @@ import {
 } from "@/components/economy/flare-perimeter";
 import { ItemArt } from "@/components/economy/item-art";
 import { PublicTitle } from "@/components/economy/loadout-bits";
-import { PreviewButton } from "@/components/economy/preview-button";
 import { CosmeticAvatar } from "@/components/economy/public-identity";
 import { FLAME_ASPECT_RATIO, FlameSvg } from "@/components/flame-icon";
 import { SealBadge } from "@/components/seal-badge";
@@ -68,8 +67,7 @@ export type ContextBeat = "item" | "status" | "use";
  * Per-type copy for beats ② and ③ — the table in the Agent D brief, from mock 254.
  *
  * Keyed by TYPE so a new item explains itself the day it lands in catalog.ts, the same rule
- * cosmetic-effect.ts follows. AUDIO and SFX are not in the brief's table: their "surface" is a
- * sound, so both beats read the loadout slot they go in and the moment they play.
+ * cosmetic-effect.ts follows.
  */
 export const IN_CONTEXT: Record<ItemType, { status: string; use: string }> = {
   FLAME: { status: "your home-screen flame", use: "the lock-in session flame" },
@@ -101,14 +99,6 @@ export const IN_CONTEXT: Record<ItemType, { status: string; use: string }> = {
   TITLE: {
     status: "in your Trophy Hall",
     use: "by your name on the leaderboard",
-  },
-  AUDIO: {
-    status: "in your lock-in loadout",
-    use: "playing under your lock-ins",
-  },
-  SFX: {
-    status: "in your lock-in loadout",
-    use: "the sting a lock-in starts or ends on",
   },
 };
 
@@ -409,8 +399,8 @@ function MiniChat({ loadout, name }: { loadout: PublicLoadout; name: string }) {
 /**
  * The item rendered AS ITSELF (brief, beat ①). A flame is the burning session flame in its own
  * colourway; a halo is its ring; a card is its scene; a banner is its sky; a title is the words in
- * their own gradient. Medals, relics, flares and sounds go through ItemArt, which already draws the
- * struck disc, the per-key artifact, the flare's live signature loop and the waveform.
+ * their own gradient. Medals, relics and flares go through ItemArt, which already draws the struck
+ * disc, the per-key artifact and the flare's live signature loop.
  */
 export function CosmeticHero({
   item,
@@ -480,14 +470,6 @@ export function CosmeticHero({
       return (
         <View style={styles.heroTitle}>
           <PublicTitle loadout={{ title: { ...item, seasonStamp: null } }} />
-        </View>
-      );
-    case "AUDIO":
-    case "SFX":
-      return (
-        <View style={styles.heroSound}>
-          <ItemArt item={item} size={size * 0.85} motion="on" />
-          <PreviewButton item={item} />
         </View>
       );
     default:
@@ -595,8 +577,6 @@ function StatusStage({
       );
     case "TITLE":
       return <MiniProfile loadout={loadout} name={name} avatar={64} />;
-    default:
-      return <SoundStage item={item} />;
   }
 }
 
@@ -689,18 +669,7 @@ function UseStage({
       );
     case "TITLE":
       return <MiniLeaderboardRow loadout={loadout} name={name} showTitle />;
-    default:
-      return <SoundStage item={item} />;
   }
-}
-
-function SoundStage({ item }: { item: CatalogItem }) {
-  return (
-    <View style={styles.heroSound}>
-      <ItemArt item={item} size={110} motion="on" />
-      <PreviewButton item={item} />
-    </View>
-  );
 }
 
 /**
@@ -1082,10 +1051,6 @@ const styles = StyleSheet.create({
     borderRadius: Radius.card,
     backgroundColor: "rgba(255,255,255,0.05)",
     transform: [{ scale: 1.6 }],
-  },
-  heroSound: {
-    alignItems: "center",
-    gap: Spacing.two,
   },
   // ── pair (inventory / loadout)
   pair: {

@@ -5,7 +5,6 @@ import { CampfireBannerArt } from '@/components/campfire-banner-art';
 import { EquippedCardBackdrop } from '@/components/economy/applied-art';
 import { FlameParticleField, FlarePerimeter, particleMotionFor } from '@/components/economy/flare-perimeter';
 import { ItemArt } from '@/components/economy/item-art';
-import { PreviewButton } from '@/components/economy/preview-button';
 import { CosmeticAvatar } from '@/components/economy/public-identity';
 import { RelicArt, hasRelicArt } from '@/components/economy/relic-art';
 import { FLAME_ASPECT_RATIO, FlameSvg } from '@/components/flame-icon';
@@ -71,16 +70,11 @@ export function loadoutForItem(item: CatalogItem): PublicLoadout {
 
 // ─────────────────────────────── the four surfaces ───────────────────────────────
 
-/** The raw art — always paints, every type, via the shared ItemArt family (incl. the SFX waveform). */
+/** The raw art — always paints, every type, via the shared ItemArt family. */
 function ArtStage({ item }: { item: CatalogItem }) {
   return (
     <View style={styles.artStage}>
       <ItemArt item={item} size={168} motion="on" />
-      {(item.type === 'SFX' || item.type === 'AUDIO') && (
-        <View style={styles.previewRow}>
-          <PreviewButton item={item} />
-        </View>
-      )}
     </View>
   );
 }
@@ -234,9 +228,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: Spacing.three,
     gap: Spacing.two,
-  },
-  previewRow: {
-    marginTop: Spacing.one,
   },
   profileInner: {
     alignItems: 'center',

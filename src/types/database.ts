@@ -4371,7 +4371,6 @@ export type Database = {
 
 /** Shape of get_inventory()'s single jsonb payload — see migration 0064. */
 export type EconomyInventory = {
-  embers: number;
   cosmetics: {
     id: string;
     cosmetic_key: string;
@@ -4392,12 +4391,6 @@ export type EconomyInventory = {
     provenance: string | null;
     equipped: boolean;
     earned_at: string;
-  }[];
-  boxes: {
-    id: string;
-    box_key: string;
-    obtained_via: 'challenge' | 'season' | 'forge_pass' | 'purchase' | 'promo';
-    provenance: string | null;
   }[];
   pass: {
     season_id: string;

@@ -33,8 +33,6 @@ import {
   useFlareEquipped,
 } from '@/components/economy/flare-perimeter';
 import { useKeepScreenAwakePref } from '@/lib/reward-settings';
-import { FireShareCard } from '@/components/fire-share-card';
-import { FlameMeterComplete } from '@/components/flame-meter-complete';
 import { LockInDoneScreen } from '@/components/lockin-done-screen';
 import { LockInPresencePill } from '@/components/lockin-presence-pill';
 import { CheerTally, LockedInWithYouCluster, LockInCheerBannerView } from '@/components/lockin-cheers/locked-in-with-you-cluster';
@@ -48,7 +46,7 @@ import { Screen } from '@/components/ui/screen';
 import { SpaceButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { WorkoutLog } from '@/components/workout-log';
-import { ECONOMY_V2_ENABLED, SESSION_AUDIO_ENABLED, UI_V2 } from '@/constants/feature-flags';
+import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useActiveWorkout } from '@/hooks/use-active-workout';
 import { useCindy } from '@/hooks/use-cindy';
@@ -58,14 +56,12 @@ import { useLockInPresence } from '@/hooks/use-lockin-presence';
 import { useDocumentVisible } from '@/hooks/use-document-visible';
 import { useElapsedSeconds } from '@/hooks/use-elapsed-seconds';
 import { useGatedInterval } from '@/hooks/use-motion-active';
-import { useInventory } from '@/hooks/use-inventory';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { useActiveSession } from '@/lib/active-session-context';
 import { track } from '@/lib/analytics';
 import { creditLockInTimeGoals } from '@/lib/api/challenges';
 import type { ReceivedCheer } from '@/lib/api/lockin-cheers';
 import { sendToCindy } from '@/lib/api/coach';
-import { fetchOrCreateDailyFire } from '@/lib/api/daily-fire';
 import { fetchMyRanks } from '@/lib/api/goals';
 import { fetchWorkoutRecap, startWorkout } from '@/lib/api/gym';
 import { type ActiveCircleLockIn, fetchMyVisibleActiveLockIns, stopLockInSession } from '@/lib/api/lock-ins';
@@ -74,12 +70,9 @@ import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
 import { withPermissionPrompt } from '@/lib/permission-prompt';
 import { formatDurationClock } from '@/lib/format';
-import { shareFireCompleteStory } from '@/lib/fire-share-card';
 import { GOAL_TYPE_META, LOCK_IN_CATEGORY_META, sessionLabel } from '@/lib/goal-types';
 import { useLocationEngine } from '@/lib/location/engine';
 import { fetchPeopleActiveNow } from '@/lib/api/home';
-import { SessionAudioSheet } from '@/components/economy/session-audio-sheet';
-import { clearSessionAudioChoice, playEquippedSfx, stopEquippedAmbient } from '@/lib/economy/equipped-audio';
 import { fireIgnite } from '@/lib/reward-feedback';
 import { SessionMusicChip } from '@/components/integrations/session-music-chip';
 import { SpotifyMiniPlayer } from '@/components/v2/lockin/spotify-mini-player';
@@ -407,10 +400,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   const [startStalled, setStartStalled] = useState(false);
   const [photos, setPhotos] = useState<{ id: string; uri: string }[]>([]);
   const [galleryOpen, setGalleryOpen] = useState(false);
-  // The in-session music swap (CODE_PROMPT_lockin_audio_midsession_switch.md §C). Mounted only
-  // while open: the sheet reads the inventory to list the environments you own, and a live session
-  // should not be paying for that fetch on a screen you might never touch.
-  const [audioSheetOpen, setAudioSheetOpen] = useState(false);
   // The finished gym workout (exercises, top sets, PRs), read back once the check-in exists so
   // the done screen can offer it as part of the lock-in data — private or posted (§23).
   const [workoutRecap, setWorkoutRecap] = useState<WorkoutRecap | null>(null);
@@ -423,16 +412,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   const [rankAfter, setRankAfter] = useState<MyRank | undefined>(undefined);
   const [streakBefore, setStreakBefore] = useState(0);
   const [streakAfter, setStreakAfter] = useState(0);
-  // Set only when this exact stop is the one that crosses the daily flame meter to 100%
-  // (PHILOI_UI_SPEC.md §13) — never on later same-day lock-ins, which still earn normal XP but
-  // don't re-trigger the celebration. (The rank-up forge that used to show first is retired, FIX-B.)
-  const [fireCompleteInfo, setFireCompleteInfo] = useState<{
-    bonusXp: number;
-    bonusEmbers: number;
-    embersBefore: number;
-    day: string;
-  } | null>(null);
-  const [fireSharing, setFireSharing] = useState(false);
   // Snapshot of activeSession's circle at the moment Stop succeeds — clear() (called right
   // after a successful stop, so the mini-map/home update immediately) wipes activeSession
   // before this screen's own Done-recap render happens, so this is captured separately.
@@ -475,10 +454,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
     []
   );
 
-  // The off-screen 9:16 share cards — mounted (but never visible) as soon as their celebration
-  // is set, so they're already laid out and ready to capture by the time the user actually
-  // taps Share.
-  const fireCardRef = useRef<View>(null);
   // The story sticker (CODE_PROMPT story-share sticker) — the done screen's own share. Its sheet
   // owns the preview, the capture and the Instagram hand-off.
   const [stickerOpen, setStickerOpen] = useState(false);
@@ -759,10 +734,8 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
   // Failures are swallowed. A device that cannot take a wake lock is a device where the session
   // still runs; it is not a reason to put an error on top of someone's timer.
   //
-  // This covers auto-sleep. The other half — a manually locked phone or a backgrounded app — was
-  // flagged here as not built, and now is (#147): shouldPlayInBackground in sound.ts plus
-  // UIBackgroundModes:['audio'] and the Android media-playback service in app.config. It needed a
-  // native rebuild, which is why it landed as its own bundle rather than with the wake lock.
+  // This covers auto-sleep. A manually locked phone or a backgrounded app is not covered: the
+  // session audio loop that used to hold the app awake in the background is gone.
   //
   // FOCUS IS THE THIRD CONDITION, and it was the missing one. Backgrounding needs no handling —
   // this resolves to FLAG_KEEP_SCREEN_ON on Android and `isIdleTimerDisabled` on iOS, both of
@@ -791,9 +764,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
     };
   }, [activeSession, keepScreenAwake, lockInFocused, paused, tabVisible]);
 
-  // The real spendable balance (ember_wallet via get_inventory) — see the note at the
-  // embersBeforeSnapshot capture below.
-  const { embers: walletEmbers, refetch: refetchInventory } = useInventory();
   const flareEquipped = useFlareEquipped();
   // ── CINDY, mid-session (CINDY_SPEC "Entry points — Lock-in", mock 117 §C) ──
   // Consent gates both halves, the same way home does: no consent means no bubble, no fetch, and
@@ -983,16 +953,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
     const modeBeforeStop = lockMode;
     setLockMode('timer');
     try {
-      // The WALLET balance, not profiles.embers (Ember pass §4). These were two different
-      // numbers pretending to be one currency: the daily-fire trigger in 0065 pays into
-      // ember_wallet, which is what the shop, boxes and Forge Pass all spend from, while
-      // profiles.embers is a legacy counter nothing credits any more. The celebration was
-      // counting up from the legacy figure — so a user with thousands of real embers watched
-      // the fire bonus land on a balance of 40.
-      //
-      // Still snapshotted up front: refetch() after the stop replaces this with the POST-bonus
-      // balance, and the counter animation needs the pre-bonus number to count FROM.
-      const embersBeforeSnapshot = walletEmbers;
       const [ranksBefore, streakBefore] = await Promise.all([
         fetchMyRanks().catch(() => [] as MyRank[]),
         fetchMyStreak(session.user.id).catch(() => ({ current_streak: 0, longest_streak: 0 })),
@@ -1028,18 +988,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
         });
       }
 
-      // The session's closing beat (PUNCHLIST_12/13). Order matters: the ambient loop is torn down
-      // FIRST so the sting lands in silence rather than fighting a bonfire crackle that's still
-      // running. LoadoutSync would stop the loop anyway once activeSession clears, but that's a
-      // render away — too late for a sting firing on this tick.
-      stopEquippedAmbient();
-      // This session's audio choice dies with this session (COSMETIC_UI_FIXES §6.2). Cleared HERE
-      // rather than inside stopEquippedAmbient(), which also runs as LoadoutSync's effect cleanup
-      // on the very render that starts the next session — clearing there would wipe the choice the
-      // start sheet had just made, a frame before it was read.
-      clearSessionAudioChoice();
-      playEquippedSfx('sfx_stop');
-
       // The gym log was already persisted set-by-set; stop_lock_in_session bound it to this
       // check-in and rolled it up, so this reads back the finished summary (including whether
       // the "dialed" brag was actually earned — see §23's honest-brag rule).
@@ -1060,24 +1008,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
 
       const universalBefore = findUniversal(ranksBefore);
       const universalAfter = findUniversal(ranksAfter);
-      // No rank-up forge any more (FIX-B; ranks are retired in FIX-H). A stop goes straight to the
-      // flame-meter payout or the done screen.
-
-      // Did THIS stop cross the daily flame meter? just_completed is only true on the exact
-      // call that transitions completed false->true, so later same-day lock-ins never
-      // re-trigger this even though they still call the same RPC (§13).
-      // The daily fire retired with the economy (0329): under v2 it is never asked for, so a stop
-      // can't land on its payout.
-      const dailyFire = ECONOMY_V2_ENABLED ? null : await fetchOrCreateDailyFire().catch(() => null);
-      if (dailyFire?.just_completed) {
-        setFireCompleteInfo({
-          bonusXp: dailyFire.bonus_xp,
-          bonusEmbers: dailyFire.bonus_embers,
-          embersBefore: embersBeforeSnapshot,
-          day: dailyFire.day,
-        });
-      }
-
       setRankBefore(universalBefore);
       setRankAfter(universalAfter);
       setStreakBefore(streakBefore.current_streak);
@@ -1104,10 +1034,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
       }
 
       await refreshProfile();
-      // The wallet moves server-side when the daily-fire trigger pays out, and nothing else on
-      // this screen would notice — without this the balance stays stale until a cold reload, which
-      // is the same "my purchase did nothing" class of bug punchlist 8 §3 fixed for the shop.
-      await refetchInventory();
     } catch (e) {
       setLockMode(modeBeforeStop);
       setError(getErrorMessage(e, 'Could not end your session.'));
@@ -1116,16 +1042,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
       void reconcileSession();
     } finally {
       setStopping(false);
-    }
-  }
-
-  async function handleShareFireComplete() {
-    if (!fireCompleteInfo) return;
-    setFireSharing(true);
-    try {
-      await shareFireCompleteStory(fireCardRef);
-    } finally {
-      setFireSharing(false);
     }
   }
 
@@ -1167,46 +1083,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
       onExpire={() => void handleStop()}
     />
   ) : null;
-
-  // v2 (UI_V2): EVERY stop lands on Session Done. The daily-fire payout below is the retired
-  // economy's screen — embers to claim, a rank bar, a placement card (ECONOMY_V2 rides UI_V2) — and
-  // it was what QA saw instead of Session Done on the day's first stop. The crossing is still
-  // recorded server-side by fetchOrCreateDailyFire; only the payout screen is skipped.
-  if (!UI_V2 && posted && postedCheckIn && fireCompleteInfo) {
-    return (
-      <LockInScreenFrame dark>
-        <FlameMeterComplete
-          displayName={profile?.display_name ?? 'You'}
-          goalType={postedCheckIn.goal_type}
-          goalDetail={postedCheckIn.goal_detail}
-          durationSeconds={postedCheckIn.duration_seconds ?? 0}
-          checkInId={postedCheckIn.id}
-          xpEarned={postedCheckIn.xp_earned}
-          bonusXp={fireCompleteInfo.bonusXp}
-          bonusEmbers={fireCompleteInfo.bonusEmbers}
-          embersBefore={fireCompleteInfo.embersBefore}
-          day={fireCompleteInfo.day}
-          rankBefore={rankBefore}
-          rankAfter={rankAfter}
-          circleId={doneCircleId}
-          circleName={doneCircleName}
-          onShare={handleShareFireComplete}
-          sharing={fireSharing}
-          onDone={exitToHome}
-        />
-        <View style={styles.offscreenCard} pointerEvents="none">
-          <FireShareCard
-            ref={fireCardRef}
-            handle={profile?.handle ?? null}
-            streakDays={streakAfter}
-            // Ranks are retired under economy v2: no rank hex on the card.
-            tier={ECONOMY_V2_ENABLED ? undefined : (rankAfter?.tier ?? 'bronze')}
-            division={ECONOMY_V2_ENABLED ? undefined : (rankAfter?.division ?? 3)}
-          />
-        </View>
-      </LockInScreenFrame>
-    );
-  }
 
   if (posted && postedCheckIn) {
     return (
@@ -1461,18 +1337,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
                 </View>
               )}
             </Pressable>
-            {/* The gym branch gets it too, and arguably needs it most: "6am study vs mid-workout"
-                is the case the whole switcher exists for, and this is the mid-workout half.
-                Spec 24 §6a: flag-hidden; the Spotify mini player above the log replaces it. */}
-            {SESSION_AUDIO_ENABLED && (
-              <Pressable
-                onPress={() => setAudioSheetOpen(true)}
-                style={styles.cameraButton}
-                accessibilityLabel="Change this session's audio"
-                accessibilityRole="button">
-                <SessionGlyph name="music" size={20} color={Colors.ink} />
-              </Pressable>
-            )}
             {photos.length > 0 && (
               <Pressable
                 onPress={() => setGalleryOpen(true)}
@@ -1511,7 +1375,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           onClose={() => setGalleryOpen(false)}
         />
 
-        {SESSION_AUDIO_ENABLED && audioSheetOpen && <SessionAudioSheet visible onClose={() => setAudioSheetOpen(false)} />}
         {cheersSheet}
       </LockInScreenFrame>
     );
@@ -1702,19 +1565,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
               </View>
             )}
           </Pressable>
-          {/* The music swap. Beside the camera rather than as a chip under the timer because it is
-              a session CONTROL and this row is where the session's controls live — and because the
-              area under the clock is the one piece of this screen the §13 redesign kept empty.
-              Spec 24 §6a: flag-hidden; the Spotify mini player under the timer replaces it. */}
-          {SESSION_AUDIO_ENABLED && (
-            <Pressable
-              onPress={() => setAudioSheetOpen(true)}
-              style={styles.footButton}
-              accessibilityLabel="Change this session's audio"
-              accessibilityRole="button">
-              <SessionGlyph name="music" size={19} color={Colors.ink} />
-            </Pressable>
-          )}
           {/* Only once there's something to show — an empty gallery arrow is a dead control. */}
           {photos.length > 0 && (
             <Pressable
@@ -1756,7 +1606,6 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
         onClose={() => setGalleryOpen(false)}
       />
 
-      {SESSION_AUDIO_ENABLED && audioSheetOpen && <SessionAudioSheet visible onClose={() => setAudioSheetOpen(false)} />}
       {cheersSheet}
     </LockInScreenFrame>
   );
@@ -2234,13 +2083,5 @@ const styles = StyleSheet.create({
   gymFooter: {
     paddingTop: 9,
     paddingBottom: Spacing.twelve,
-  },
-  // Laid out (so react-native-view-shot has real dimensions to capture) but positioned well
-  // outside the viewport — never a screenshot of the visible celebration UI, a purpose-built
-  // 9:16 card rendered in its own hidden tree (see fire-share-card.tsx).
-  offscreenCard: {
-    position: 'absolute',
-    top: -10000,
-    left: 0,
   },
 });

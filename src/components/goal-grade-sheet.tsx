@@ -2,14 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { BoxArt } from '@/components/economy/box-art';
-import { EmberIcon } from '@/components/economy/ember-icon';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { TextInput } from '@/components/ui/text-input';
-import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { reportGoalGrade } from '@/lib/api/challenges';
-import { asBoxKey, TIER_COLOR } from '@/lib/challenge-tier';
-import { BOXES } from '@/lib/economy/boxes';
 import { getErrorMessage } from '@/lib/errors';
 import { personalGoalTitle } from '@/lib/goal-types';
 import type { Challenge, GradeReport } from '@/types/database';
@@ -20,16 +16,13 @@ import type { Challenge, GradeReport } from '@/types/database';
 // Two states in one sheet: ask, then verdict. You type 87, you find out.
 //
 // report_goal_grade SETS the mark (not logChallengeProgress, which ADDS) and writes the verdict —
-// completed_at on a pass, missed_at on a miss. Setting completed_at fires the challenges_economy
-// trigger, which mints the crate and writes reward_payload; GoalRevealWatcher draws the full reveal
-// on the next foreground. So this sheet's pass state is the ANSWER, not a second celebration.
+// completed_at on a pass, missed_at on a miss. This sheet's pass state is the ANSWER.
 //
 // ── BUILD 10 · VOUCHING REMOVED (migration 0221) ───────────────────────────────────────────────
 //
 // A reported grade is honour, capped at The Furnace, and that is the final word: there is no vouch
 // step and no way up short of a sensor the app can read. A passing mark reports straight away — the
-// old "how do you want to settle it" chooser is gone. The grade box is also capped at Epic and
-// rationed to the season's first two grade goals server-side; this sheet just names what was paid.
+// old "how do you want to settle it" chooser is gone.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -87,9 +80,6 @@ export function GoalGradeSheet({
     onClose();
   }
 
-  const boxKey = asBoxKey(report?.reward?.box);
-  const tier = report?.tier ?? goal.difficulty_tier ?? null;
-
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
       <Pressable style={styles.backdrop} onPress={close}>
@@ -105,11 +95,7 @@ export function GoalGradeSheet({
                   { backgroundColor: report.passed ? 'rgba(60,190,120,0.14)' : 'rgba(255,255,255,0.06)' },
                 ]}>
                 {report.passed ? (
-                  boxKey ? (
-                    <BoxArt boxKey={boxKey} size={62} pedestal />
-                  ) : (
-                    <EmberIcon size={38} />
-                  )
+                  <Ionicons name="checkmark-circle-outline" size={40} color={Colors.green} />
                 ) : (
                   <Ionicons name="remove-circle-outline" size={40} color={Colors.textTertiary} />
                 )}
@@ -128,32 +114,15 @@ export function GoalGradeSheet({
               </Text>
               {report.passed && report.scoped_tier && report.earned_tier && report.scoped_tier !== report.earned_tier ? (
                 <Text style={styles.verdictLine}>
-                  You aimed for {report.scoped_tier.toUpperCase()} — passing still pays, a tier down per
+                  You aimed for {report.scoped_tier.toUpperCase()} — passing still counts, a tier down per
                   step short.
                 </Text>
               ) : null}
 
-              {report.passed && report.reward ? (
-                <>
-                  <View style={[styles.rewardRow, tier ? { borderColor: TIER_COLOR[tier] } : null]}>
-                    {boxKey ? <BoxArt boxKey={boxKey} size={30} /> : <EmberIcon size={20} />}
-                    <Text style={styles.rewardText}>
-                      {boxKey ? `${BOXES[boxKey].name} + ` : ''}
-                      {report.reward.embers.toLocaleString('en-US')} embers
-                    </Text>
-                  </View>
-                  {/* 0221 — only the first two grade goals a season mint a crate. */}
-                  {report.reward.box_rationed ? (
-                    <Text style={styles.verdictLine}>
-                      Your two grade crates this season are claimed, so this pass pays embers.
-                    </Text>
-                  ) : null}
-                </>
-              ) : (
+              {report.passed ? null : (
                 <Text style={styles.missNote}>
-                  No reward for this one — the pass line was {report.pass_mark ?? report.grade_target}%.
-                  Nothing was paid, and nothing was taken. Set it again next term if you want another
-                  run at it.
+                  The pass line was {report.pass_mark ?? report.grade_target}%. Nothing was taken. Set it
+                  again next term if you want another run at it.
                 </Text>
               )}
 
@@ -270,19 +239,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 6,
   },
-  rewardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    borderWidth: 1,
-    borderColor: Colors.line,
-    borderRadius: Radius.card,
-    padding: 11,
-    marginTop: Spacing.three,
-    alignSelf: 'stretch',
-    backgroundColor: 'rgba(20,14,26,0.66)',
-  },
-  rewardText: { flex: 1, fontFamily: Fonts.bodyBold, fontSize: 13, color: Colors.ink },
   missNote: {
     fontFamily: Fonts.body,
     fontSize: 11.5,

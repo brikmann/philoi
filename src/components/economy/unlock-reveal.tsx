@@ -23,20 +23,18 @@ import { FullscreenRays } from "@/components/economy/reward-rays";
 import { SeasonChip, isSeasonItem } from "@/components/economy/season-chip";
 import { Colors, Fonts, Radius, Spacing } from "@/constants/theme";
 import { useReduceMotion } from "@/hooks/use-reduce-motion";
-import { useRevealPreview, useRevealSting } from "@/hooks/use-audio-preview";
-import { equipCosmetic } from "@/lib/api/inventory";
+import { equipCosmetic, fetchInventory } from "@/lib/api/inventory";
 import type { CatalogItem } from "@/lib/economy/catalog";
 import { cosmeticEffect } from "@/lib/economy/cosmetic-effect";
+import { setLoadoutFromInventory } from "@/lib/economy/loadout";
 import { RARITY_COLOR, RARITY_LABEL, type Rarity } from "@/lib/economy/rarity";
-import { requestInventoryRefresh } from "@/lib/economy/wallet-refresh";
 import { getErrorMessage } from "@/lib/errors";
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // THE UNLOCK REVEAL — one payoff screen for every cosmetic, whatever paid it (mocks 251/253/254).
 //
-// A box, a Forge Pass level, a placement, a relic: four sources, one reveal. Before this each had
-// its own hero (the box's SingleMenu, the forge's ForgeReveal, the pass's 24px icon row, the relic's
-// frame) and none of them showed what the item DOES. This one does, in three beats:
+// Every source that grants a cosmetic shows it through one reveal, and the reveal shows what the
+// item DOES, in three beats:
 //
 //   ① the item itself + its lore   — drawn as itself: a flame burns, a flare loops, a medal is the
 //                                     struck disc, a relic is the artifact.
@@ -50,8 +48,7 @@ import { getErrorMessage } from "@/lib/errors";
 // keeps its own colour on the chip, and the word on top: "EPIC UNLOCKED", then the name.
 //
 // The beats advance by themselves until the first tap, then stay where the user put them. Nothing
-// auto-plays past ③, and nothing here chains into a second item — the box grid (multi-item-reveal)
-// is what decides whether there is another reveal to open, and only on a tap.
+// auto-plays past ③, and nothing here chains into a second item.
 //
 // 🔒 PRESENTATION ONLY, like every reveal. The item is already owned when this draws. Equip is the
 // one write, and it is the same equip_cosmetic the inventory makes.
@@ -87,21 +84,16 @@ type Props = {
   closeLabel?: string;
   onClose: () => void;
   /**
-   * Overlay mode — the box grid opens this over itself. Draws a back chevron that returns to the
-   * grid instead of leaving the flow.
+   * Overlay mode — a payout screen opens this over itself. Draws a back chevron that returns to
+   * the payout instead of leaving the flow.
    */
   onBack?: () => void;
   /**
    * What Equip does once the server has it on. Defaults to the loadout picker (mock 250), whose live
-   * preview is the first place you see it applied. Callers inside a flow with their own exit (the box
-   * open) pass that instead.
+   * preview is the first place you see it applied. Callers inside a flow with their own exit pass
+   * that instead.
    */
   onEquipped?: () => void;
-  /**
-   * Fire the rarity sting on mount. Off where something upstream already played it — the ×1 box,
-   * whose crate fires the ladder on its lid-off frame.
-   */
-  sting?: boolean;
   /** Under the buttons — Share. */
   footer?: ReactNode;
 };
@@ -116,7 +108,6 @@ export function UnlockReveal({
   onClose,
   onBack,
   onEquipped,
-  sting = true,
   footer,
 }: Props) {
   const router = useRouter();
@@ -131,7 +122,7 @@ export function UnlockReveal({
   const [equipped, setEquipped] = useState(false);
 
   // WHERE THIS ROOT SITS ON THE PHONE. Every caller nests the reveal inside a SafeAreaView (the
-  // shop's Screen, the reveal host, the challenge frame's overlay), so an absolutely-filled layer
+  // challenge frame's overlay), so an absolutely-filled layer
   // stops at the status bar and the home indicator — the rays read as a lit box with dark bands
   // above and below it. FullscreenRays escapes those wrappers given the root's window offset, the
   // same measurement the reward frame hands it.
@@ -158,15 +149,8 @@ export function UnlockReveal({
     return () => clearTimeout(id);
   }, [beat, touched]);
 
-  useRevealSting(sting ? rarity : undefined, false);
-  // An AUDIO / SFX item's reveal IS its sound — auditioned once on mount, stopped on leave.
-  useRevealPreview(item.id);
-
-  // SFX has no slot of its own (the user picks Start, End or both), and relics and medals are never
-  // worn — so "Equip now" exists only for an item with a slot, and an SFX routes to the loadout to
-  // make that choice rather than guessing it here.
+  // Relics and medals are never worn — so "Equip now" exists only for an item with a slot.
   const equippable = item.slot != null;
-  const isSfx = item.type === "SFX";
 
   const goToLoadout = () => {
     if (onEquipped) onEquipped();
@@ -187,7 +171,9 @@ export function UnlockReveal({
       await equipCosmetic(item);
       // The loadout store is fed by inventory reads — this is what makes the profile, the flame and
       // every board pick the item up without a remount.
-      requestInventoryRefresh();
+      fetchInventory()
+        .then((inv) => setLoadoutFromInventory(inv.loadout, inv.cosmetics))
+        .catch(() => {});
       setEquipped(true);
       goToLoadout();
     } catch (e) {
@@ -218,9 +204,7 @@ export function UnlockReveal({
     ? "Equipping…"
     : equipped
       ? "Equipped ✓"
-      : isSfx
-        ? "Set it in your loadout"
-        : "Equip now";
+      : "Equip now";
 
   return (
     <View ref={rootRef} style={styles.root} onLayout={measureRoot}>
@@ -346,7 +330,7 @@ export function UnlockReveal({
       </ScrollView>
 
       <View style={styles.cta}>
-        {equippable || isSfx ? (
+        {equippable ? (
           <Pressable
             style={[
               styles.primary,
@@ -363,7 +347,7 @@ export function UnlockReveal({
           </Pressable>
         ) : null}
         <Pressable
-          style={[styles.ghost, !(equippable || isSfx) && { borderColor: hue }]}
+          style={[styles.ghost, !equippable && { borderColor: hue }]}
           onPress={onClose}
           accessibilityRole="button"
         >

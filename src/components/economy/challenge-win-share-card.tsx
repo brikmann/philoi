@@ -4,7 +4,6 @@ import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-nativ
 
 import { PinnedYouRow, Podium } from '@/components/economy/challenge-podium';
 import { DefeatedStrip, KingStatue } from '@/components/economy/king-statue';
-import { boxStamp } from '@/components/economy/share-card-stamp';
 import { ShareCardFrame, fitFontSize } from '@/components/share-card-frame';
 import { Icon } from '@/components/ui/icon';
 import { Colors, Fonts } from '@/constants/theme';
@@ -32,11 +31,6 @@ import type { RankTierName, SocialChallengeRaceMetric } from '@/types/database';
 //     podium your pillar is ringed; off it the top three still stand (who won IS the story) and
 //     YOUR row is pinned under them in ember, with "beat N racers" so a mid-pack finish still reads
 //     as worth posting. Falls back to the crown when the field could not be read.
-//
-// Deliberately does NOT show the ember payout. A share card is a flex, and "I won 50 embers" is a
-// worse flex than "I beat Dee" — it also advertises a currency number that means nothing to
-// someone who doesn't play, which is exactly who these are aimed at. What a win DID grant that is
-// worth naming is the box, and that goes in the stamp (see share-card-stamp.tsx).
 
 /** Interchangeable per mock 172. Swap the default, or pass one in. */
 export const DUEL_HEADLINES = {
@@ -70,9 +64,6 @@ type Props = {
   placement?: number | null;
   fieldSize?: number;
 
-  /** The box this win granted, for the "what you won" stamp. Never an ember count. */
-  boxKey?: string | null;
-
   // ── board podium (mock 267) ──
   /** The settled race — the field is read off it, sharing the reveal's cached fetch. */
   challengeId?: string | null;
@@ -99,7 +90,6 @@ export const ChallengeWinShareCard = forwardRef<View, Props>(function ChallengeW
     duelHeadline = DUEL_HEADLINES.throne,
     placement,
     fieldSize,
-    boxKey,
     challengeId,
     raceMetric,
     myUserId,
@@ -175,7 +165,6 @@ export const ChallengeWinShareCard = forwardRef<View, Props>(function ChallengeW
             <Text style={styles.metric} numberOfLines={2}>
               {metricLabel}
             </Text>
-            {boxStamp(boxKey)}
           </View>
         </View>
       ) : showPodium && podium ? (
@@ -189,7 +178,6 @@ export const ChallengeWinShareCard = forwardRef<View, Props>(function ChallengeW
           <Text style={styles.metric} numberOfLines={2}>
             {podiumMetric}
           </Text>
-          {boxStamp(boxKey)}
         </View>
       ) : (
         <>
@@ -216,7 +204,6 @@ export const ChallengeWinShareCard = forwardRef<View, Props>(function ChallengeW
           <Text style={styles.metric} numberOfLines={2}>
             {metricLabel}
           </Text>
-          {boxStamp(boxKey)}
         </>
       )}
     </ShareCardFrame>

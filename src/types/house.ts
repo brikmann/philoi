@@ -28,7 +28,8 @@ export type IdentityBadge = {
 };
 
 export type MetricWindow = 'week' | '30d' | 'season' | 'all';
-export type MetricUnit = 'xp' | 'rank' | 'days' | 'count' | 'seconds' | 'metres' | 'lb' | 'embers' | 'pass_xp';
+/** The server's catalog also lists 'embers' and 'pass_xp' stats; fetchMetricCatalog drops them. */
+export type MetricUnit = 'xp' | 'rank' | 'days' | 'count' | 'seconds' | 'metres' | 'lb';
 export type DuelMetric = 'xp' | 'lockin_time' | 'distance';
 export type MetricScope = 'global' | 'my_uni' | 'my_program' | 'friends';
 

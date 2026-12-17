@@ -61,8 +61,6 @@ const DM_UNREAD_MIN_GAP_MS = 20_000;
 /** Path prefixes with no footer. Matched as `path === p || path.startsWith(p + '/')`. */
 const HIDDEN: string[] = [
   // immersive / full-screen
-  '/shop/open',
-  '/purchase-success',
   '/paywall',
   '/cindy-voice',
   // first run + gates + auth returns
@@ -104,9 +102,8 @@ function isHidden(path: string): boolean {
   // the hub tab and keeps the bar.
   if (path.startsWith('/lock-in/')) return true;
   if (HIDDEN.some((p) => path === p || path.startsWith(p + '/'))) return true;
-  // group/[id]/edit, group/[id]/invite and inventory/[itemId] are modals.
+  // group/[id]/edit and group/[id]/invite are modals.
   if (path.startsWith('/group/') && MODAL_SUFFIXES.some((s) => path.endsWith(s))) return true;
-  if (path.startsWith('/inventory/')) return true;
   return false;
 }
 

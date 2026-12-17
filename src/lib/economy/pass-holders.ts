@@ -22,8 +22,7 @@ import { supabase } from '@/lib/supabase';
 //
 // Right after a purchase the server row lands a beat after the charge (the RevenueCat webhook), and
 // the first thing a buyer does is go and look at their own name. So your own status is fed from the
-// inventory read — the same one that already confirms the grant on /purchase-success — and it
-// overrides whatever the batch said about you.
+// inventory read, and it overrides whatever the batch said about you.
 //
 // ── IT FAILS COLD ──
 //

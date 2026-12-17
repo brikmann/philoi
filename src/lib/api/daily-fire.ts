@@ -1,41 +1,7 @@
-import { track } from '@/lib/analytics';
-import { getLocalDayBounds, formatLocalDate } from '@/lib/local-day';
 import { supabase } from '@/lib/supabase';
-import type { DailyFire } from '@/types/database';
 
-// The daily flame meter's read+create+recompute call (PHILOI_UI_SPEC.md §5, design-mocks/26).
-// "now" defaults to the call-time device clock — a param only so a screen can pin a stable
-// instant across a render pass rather than each caller computing its own slightly-different one.
-export async function fetchOrCreateDailyFire(now: Date = new Date()): Promise<DailyFire> {
-  const { start, end } = getLocalDayBounds(now);
-  const { data, error } = await supabase.rpc('get_or_create_daily_fire', {
-    p_day: formatLocalDate(now),
-    p_day_start: start.toISOString(),
-    p_day_end: end.toISOString(),
-  });
-  if (error) throw error;
-  if (!data?.[0]) throw new Error('Could not load today\'s fire.');
-  return data[0];
-}
-
-export async function setDailyGoalMode(mode: 'auto' | 'manual', manualTarget?: number | null): Promise<void> {
-  const { error } = await supabase.rpc('set_daily_goal_mode', { p_mode: mode, p_manual_target: manualTarget ?? null });
-  if (error) throw error;
-}
-
-export async function setPublishFlameCompletion(enabled: boolean): Promise<void> {
-  const { error } = await supabase.rpc('set_publish_flame_completion', { p_enabled: enabled });
-  if (error) throw error;
-}
-
-// "Share" on the completion card (§5: "like a lock-in") — fans out to every campfire the
-// caller is in; there's no single-circle target picker in the mock, unlike the lock-in done
-// screen, since the daily goal isn't scoped to one campfire.
-export async function publishFlameCompletion(now: Date = new Date()): Promise<void> {
-  const { error } = await supabase.rpc('publish_flame_completion', { p_day: formatLocalDate(now) });
-  if (error) throw error;
-  track('flame_completion_published', {});
-}
+// The daily fire itself is retired (0329). What is left is the read for the old "I completed my
+// fire today" cards still sitting in campfire chains.
 
 export type FlameCompletionFeedItem = {
   id: string;

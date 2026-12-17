@@ -17,12 +17,16 @@ import type { WorkoutSet } from '@/types/database';
 // verification (0265, 0266). Every read is security definer and privacy-gated server-side: a
 // private climber is never on a board and `versus` refuses them (hint 'rank_private').
 
-/** The 26-stat library (mock 293), in display order. */
+const CURRENCY_UNITS: ReadonlySet<string> = new Set(['embers', 'pass_xp']);
+
+/** The stat library (mock 293), in display order. */
 export async function fetchMetricCatalog(): Promise<MetricCatalogRow[]> {
   const { data, error } = await supabase.from('metric_catalog').select('*').order('sort');
   if (error) throw error;
   // Ranks are retired under economy v2: the 'Rank' stat (unit 'rank', rank_ordinal) is never offered.
-  const rows = (data ?? []) as MetricCatalogRow[];
+  // Currency is gone from the app: the catalog's 'embers_earned' and 'forge_pass_level' stats are
+  // never offered either.
+  const rows = ((data ?? []) as MetricCatalogRow[]).filter((r) => !CURRENCY_UNITS.has(r.unit));
   return ECONOMY_V2_ENABLED ? rows.filter((r) => r.unit !== 'rank') : rows;
 }
 

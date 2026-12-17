@@ -11,7 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { ClaimBalancePill, type useRewardClaim } from '@/components/economy/reward-claim';
+import type { useRewardClaim } from '@/components/economy/reward-claim';
 import { RewardRow, type RewardRowSpec } from '@/components/economy/reward-rows';
 import { FullscreenRays, type RewardRevealKind } from '@/components/economy/reward-reveal';
 import { PrimaryButton } from '@/components/ui/primary-button';
@@ -29,12 +29,12 @@ const REVEAL_RAY_OPACITY = 0.34;
 // light off a hero, a headline, a manifest of what you won, a way to take it — and they had four
 // implementations. So they drifted, exactly the way four copies do: the challenge screen grew the
 // full-screen ray fan and the daily fire kept a 280pt halo; the challenge and goal screens grew
-// reward rows and the rank-up kept "+100 embers · Ignition Crate" as a string. Every one of Noah's
-// three reports is a diff between two of these files rather than a bug in any of them.
+// reward rows and the rank-up kept its payout as a string. Every one of Noah's three reports is a
+// diff between two of these files rather than a bug in any of them.
 //
 // The fix that lasts is not fixing the three — it is having one frame, so the next thing added to a
-// reveal is added to all of them at once. `FullscreenRays` + `ClaimBalancePill` + `RewardRow` +
-// `useRewardClaim` were already four shared pieces; what was missing was the thing that ASSEMBLES
+// reveal is added to all of them at once. `FullscreenRays` + `RewardRow` + `useRewardClaim` were
+// already three shared pieces; what was missing was the thing that ASSEMBLES
 // them, which is the part each screen was re-deciding.
 //
 // WHAT IT DELIBERATELY DOES NOT OWN. The hero and the headline, because that is the entire
@@ -44,7 +44,7 @@ const REVEAL_RAY_OPACITY = 0.34;
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 // §0 · THE TWO-STEP REVEAL (mock 170), and why it is in the frame rather than in three screens.
 //
-// Noah: don't dump a scrolling pile of rewards — a box AND embers AND XP AND a cosmetic title —
+// Noah: don't dump a scrolling pile of rewards — XP AND a badge AND a cosmetic title —
 // because it buries the moment and looks cheap. He is describing a real failure mode: the thing
 // the user actually did (won the duel, crossed the division) arrives on screen at the same instant
 // as four things they now have to tap, and the achievement loses to the loot.
@@ -67,18 +67,14 @@ export type RewardClaim = ReturnType<typeof useRewardClaim>;
 /**
  * The slice of the claim that a `buildRows` function reads.
  *
- * Narrower than `RewardClaim` on purpose. The full object carries the three measurement refs, and
- * the React Compiler treats any render-time read off a ref-carrying object as a ref access; it is
- * also a fresh object on every render, so a row list memoised on it would rebuild ~16 times a
- * second while the balance counter ticks. Row builders take these four fields — each individually
- * stable — so the memo actually holds for the length of a flight.
+ * Narrower than `RewardClaim` on purpose. The full object carries the measurement refs, and the
+ * React Compiler treats any render-time read off a ref-carrying object as a ref access; it is also a
+ * fresh object on every render. Row builders take these fields — each individually stable — so the
+ * memo actually holds.
  */
 export type RowClaim = {
   claimed: RewardClaim['claimed'];
-  busy?: RewardClaim['busy'];
   claimFor: RewardClaim['claimFor'];
-  /** Fire one kind directly — what a box row's Open runs before it navigates. */
-  claimOne?: RewardClaim['claim'];
 };
 
 /** What a function-form `hero` is told. */
@@ -98,14 +94,14 @@ type Props = {
    * Whether the full-screen fan paints at all.
    *
    * A prop rather than always-on because of the one place it must NOT be: the challenge screen
-   * gates it on `intensity.level >= 3`, since the spec is explicit that a weak result gets embers,
-   * not blaze, and a full-screen ray blast behind "NEEDS IGNITION" would be the app cheering a
+   * gates it on `intensity.level >= 3`, since the spec is explicit that a weak result gets a calm
+   * frame, not blaze, and a full-screen ray blast behind "NEEDS IGNITION" would be the app cheering a
    * loss. The gate stays at the call site that owns the tier; the frame just does as it is told.
    */
   rays?: boolean;
   /**
-   * The thing the light comes off and the rewards fly out of. Gets `originRef`, so it is also what
-   * the rays anchor on — the fan has to bloom from the flame, not from the middle of the phone.
+   * The thing the light comes off. Gets `originRef`, so it is what the rays anchor on — the fan has
+   * to bloom from the flame, not from the middle of the phone.
    *
    * OR A FUNCTION OF THE STAGE (mock 267). The podium needs two things a plain node cannot have:
    * to put the anchor on ONE avatar inside it (the light comes off the winner, not off the middle
@@ -127,8 +123,8 @@ type Props = {
   /**
    * Skip straight to the rewards.
    *
-   * For a reveal with a status worth pausing on but nothing to pause FOR — no box, no embers, no
-   * XP — the "See rewards" button would promise a second screen that turns out to be empty. The
+   * For a reveal with a status worth pausing on but nothing to pause FOR — no XP, no badge — the
+   * "See rewards" button would promise a second screen that turns out to be empty. The
    * frame decides this itself from `rows`; the prop is only for a caller that wants the old
    * single-screen behaviour back.
    */
@@ -146,7 +142,7 @@ type Props = {
   /**
    * Drawn over the WHOLE frame, rays and footer included — the universal unlock reveal, opened from
    * a cosmetic row. Over rather than instead of, so backing out lands on the payout exactly as left:
-   * claimed rows stay claimed and the flights' measured origin never remounts.
+   * claimed rows stay claimed and the rays' measured origin never remounts.
    */
   overlay?: ReactNode;
 };
@@ -166,25 +162,10 @@ export function RewardRevealFrame({
   singleStep = false,
   overlay,
 }: Props) {
-  // DESTRUCTURED ONCE, at the top. `claim` carries the three measurement refs, and the React
-  // Compiler's ref rule taints the whole object with them — every `claim.busy` scattered through
-  // the JSX below then reads as "accessing a ref during render". Pulling the values out here is the
-  // same shape every call site used when each screen built this frame by hand, and it keeps the
-  // hook's fifteen outputs travelling as one prop rather than fifteen.
-  const {
-    rootRef,
-    originRef,
-    pillRef,
-    heroAnchor,
-    rootOffset,
-    busy,
-    ctaLabel,
-    onCta,
-    dismiss,
-    displayBalance,
-    pillStyle,
-    layer,
-  } = claim;
+  // DESTRUCTURED ONCE, at the top. `claim` carries the measurement refs, and the React Compiler's
+  // ref rule taints the whole object with them — every `claim.x` scattered through the JSX below
+  // then reads as "accessing a ref during render".
+  const { rootRef, originRef, heroAnchor, rootOffset, ctaLabel, onCta, dismiss } = claim;
   // §A · IT HAS TO BUILD, NOT APPEAR. Noah: "a smooth animation into the rays like a rank-up — not
   // a static screen that just appears." A back-eased overshoot to 1.04 and a settle, delayed 60ms
   // behind the presenting modal's own fade so the two are sequential rather than fighting for the
@@ -264,16 +245,11 @@ export function RewardRevealFrame({
         />
       ) : null}
 
-      {/* Close sits opposite the balance: the corner the embers fly to has to hold the thing they
-          land in, so the X gave it up. */}
       {topBar ? (
         <View style={styles.topbar}>
           <Pressable style={styles.close} onPress={dismiss} hitSlop={12} accessibilityLabel="Close">
             <Ionicons name="close" size={22} color={Colors.textTertiary} />
           </Pressable>
-          <Animated.View style={pillStyle}>
-            <ClaimBalancePill embers={displayBalance} innerRef={pillRef} lit={busy} />
-          </Animated.View>
         </View>
       ) : null}
 
@@ -290,8 +266,8 @@ export function RewardRevealFrame({
           )}
 
           {/* STEP ONE. Stood down rather than unmounted once the rewards are up: the hero above it
-              is the flights' measured origin and the rays' anchor, and remounting the column around
-              it would move both mid-animation.
+              is the rays' measured anchor, and remounting the column around it would move it
+              mid-animation.
 
               🐛 GATED ON `hasRewards`, NOT ON `showRewards` ALONE. `showRewards` starts TRUE for a
               reveal that has no second face — `rows` empty, or `singleStep` — because there is no
@@ -305,8 +281,8 @@ export function RewardRevealFrame({
           {showRewards && rows.length > 0 ? (
             <>
               {/* The giant white header. Inside the scrolling column rather than pinned to the top
-                  of the card, which is what keeps it clear of the balance pill on every screen size
-                  — the mock's absolute `top:92px` is a fixed-height artboard's luxury. */}
+                  of the card, which keeps it clear of the top bar on every screen size — the mock's
+                  absolute `top:92px` is a fixed-height artboard's luxury. */}
               <Animated.View style={flashStyle} pointerEvents="none">
                 <Text style={styles.bigHeader}>YOUR REWARDS</Text>
               </Animated.View>
@@ -326,11 +302,10 @@ export function RewardRevealFrame({
       <View style={styles.foot}>
         {/* WAS THE ONLY CONTROL, IS NOW THE SHORTCUT. Every row carries its own claim, so this is
             "Claim all" while anything is left and the way out once nothing is — not a button you
-            tap once per reward. Disabled while a flight is in the air so a second tap cannot skip
-            one. */}
+            tap once per reward. */}
         {cta ? (
           showRewards ? (
-            <PrimaryButton label={ctaLabel} onPress={onCta} disabled={busy} />
+            <PrimaryButton label={ctaLabel} onPress={onCta} />
           ) : (
             // STEP ONE'S ONLY BUTTON. The rewards exist and are already granted; this asks to be
             // shown them, it does not claim anything.
@@ -339,8 +314,6 @@ export function RewardRevealFrame({
         ) : null}
         {footer}
       </View>
-
-      {layer}
 
       {overlay ? <View style={StyleSheet.absoluteFill}>{overlay}</View> : null}
     </View>
@@ -391,7 +364,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.three,
     // No top padding of its own: the safe-area inset above already clears the status bar, and the
-    // extra 8 on top of it left the X and the balance floating in the middle of nothing. This row
+    // extra 8 on top of it left the X floating in the middle of nothing. This row
     // sits directly under the system bar, which is where a close button belongs.
     paddingTop: 0,
     zIndex: 2,
