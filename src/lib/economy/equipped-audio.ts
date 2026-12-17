@@ -9,6 +9,7 @@
 // by a newer server build than the installed app) falling back to the stock cue instead of
 // producing silence where something loud was expected.
 
+import { SESSION_AUDIO_ENABLED } from '@/constants/feature-flags';
 import type { CatalogItem, SfxSlot } from '@/lib/economy/catalog';
 import { getLoadout } from '@/lib/economy/loadout';
 import { getRewardPreferencesSync, isSessionAudioEnabled } from '@/lib/reward-settings';
@@ -116,6 +117,8 @@ export function sessionAmbientId(): string | null {
  * top of it was to unequip the cosmetic entirely.
  */
 export function startEquippedAmbient(): void {
+  // Spec 24 §6a: with the Settings switch hidden, an equipped loop would have no off switch.
+  if (!SESSION_AUDIO_ENABLED) return;
   if (!getRewardPreferencesSync().reward_sfx_enabled) return;
   if (!isSessionAudioEnabled()) return;
   const id = sessionAmbientId();

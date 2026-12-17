@@ -9,6 +9,7 @@ import { TaxonomyTwoTap, taxonomyStepCopy, type TaxonomySecondChoice } from '@/c
 import { GOAL_TYPE_NAV_GLYPH } from '@/components/ui/glyphs-session';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { UiGlyph } from '@/components/ui/ui-glyph';
+import { SESSION_AUDIO_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useActiveCircleLockIns } from '@/hooks/use-active-circle-lockins';
 import { useMyGroups } from '@/hooks/use-my-groups';
@@ -412,7 +413,8 @@ export function LockinGoalPicker({ visible, onClose, lockedCircleId, lockedCircl
           {/* Which ambient this session runs, or none at all. Sits after the goal and before the
               campfire choice because it is about how the next hour SOUNDS, not about what it is
               for — and because "none" is the row people reach for on the way into a gym. */}
-          <SessionAudioPicker value={audioChoice} onChange={setAudioChoice} />
+          {/* Spec 24 §6a: session audio is replaced by the lock-in Spotify player; flag-hidden. */}
+          {SESSION_AUDIO_ENABLED && <SessionAudioPicker value={audioChoice} onChange={setAudioChoice} />}
 
           {!lockedCircleId && (
             <View style={styles.mode}>

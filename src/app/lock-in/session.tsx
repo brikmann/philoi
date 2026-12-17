@@ -48,7 +48,7 @@ import { Screen } from '@/components/ui/screen';
 import { SpaceButton } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { WorkoutLog } from '@/components/workout-log';
-import { ECONOMY_V2_ENABLED, UI_V2 } from '@/constants/feature-flags';
+import { ECONOMY_V2_ENABLED, SESSION_AUDIO_ENABLED, UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useActiveWorkout } from '@/hooks/use-active-workout';
 import { useCindy } from '@/hooks/use-cindy';
@@ -82,6 +82,7 @@ import { SessionAudioSheet } from '@/components/economy/session-audio-sheet';
 import { clearSessionAudioChoice, playEquippedSfx, stopEquippedAmbient } from '@/lib/economy/equipped-audio';
 import { fireIgnite } from '@/lib/reward-feedback';
 import { SessionMusicChip } from '@/components/integrations/session-music-chip';
+import { SpotifyMiniPlayer } from '@/components/v2/lockin/spotify-mini-player';
 
 import { isFirstLockInTutorialDone, markFirstLockInTutorialDone } from '@/lib/tutorial';
 import { CameraExplainer } from '@/components/timelapse/camera-explainer';
@@ -1424,7 +1425,10 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           )}
           <CheerTally cheers={cheersReceived} />
 
-          {workoutLoading && !workout && <Text style={styles.loading}>Setting up your workout…</Text>}
+          {/* Spec 24 §6a: the gym is where people lock in to their own music most. */}
+          <SpotifyMiniPlayer />
+
+          {workoutLoading && !workout &&<Text style={styles.loading}>Setting up your workout…</Text>}
 
           {workout && (
             <WorkoutLog
@@ -1458,14 +1462,17 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
               )}
             </Pressable>
             {/* The gym branch gets it too, and arguably needs it most: "6am study vs mid-workout"
-                is the case the whole switcher exists for, and this is the mid-workout half. */}
-            <Pressable
-              onPress={() => setAudioSheetOpen(true)}
-              style={styles.cameraButton}
-              accessibilityLabel="Change this session's audio"
-              accessibilityRole="button">
-              <SessionGlyph name="music" size={20} color={Colors.ink} />
-            </Pressable>
+                is the case the whole switcher exists for, and this is the mid-workout half.
+                Spec 24 §6a: flag-hidden; the Spotify mini player above the log replaces it. */}
+            {SESSION_AUDIO_ENABLED && (
+              <Pressable
+                onPress={() => setAudioSheetOpen(true)}
+                style={styles.cameraButton}
+                accessibilityLabel="Change this session's audio"
+                accessibilityRole="button">
+                <SessionGlyph name="music" size={20} color={Colors.ink} />
+              </Pressable>
+            )}
             {photos.length > 0 && (
               <Pressable
                 onPress={() => setGalleryOpen(true)}
@@ -1504,7 +1511,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           onClose={() => setGalleryOpen(false)}
         />
 
-        {audioSheetOpen && <SessionAudioSheet visible onClose={() => setAudioSheetOpen(false)} />}
+        {SESSION_AUDIO_ENABLED && audioSheetOpen && <SessionAudioSheet visible onClose={() => setAudioSheetOpen(false)} />}
         {cheersSheet}
       </LockInScreenFrame>
     );
@@ -1640,8 +1647,12 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           />
         </View>
         <CheerTally cheers={cheersReceived} />
-        {/* CORE-1 §E.20 (mock 28): the song this lock-in started to, linking out to Spotify. */}
-        <SessionMusicChip sessionId={activeSession?.id} />
+        {/* Spec 24 §6a (mock D): "From your Spotify" with ⏮ ⏸ ⏭, or "Connect Spotify". While
+            nothing is playing it steps aside for CORE-1 §E.20's "Started to <song>" chip. */}
+        <SpotifyMiniPlayer
+          style={styles.miniPlayer}
+          fallback={<SessionMusicChip sessionId={activeSession?.id} />}
+        />
       </View>
 
       {/* BOTTOM — pinned, natural size. */}
@@ -1693,14 +1704,17 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
           </Pressable>
           {/* The music swap. Beside the camera rather than as a chip under the timer because it is
               a session CONTROL and this row is where the session's controls live — and because the
-              area under the clock is the one piece of this screen the §13 redesign kept empty. */}
-          <Pressable
-            onPress={() => setAudioSheetOpen(true)}
-            style={styles.footButton}
-            accessibilityLabel="Change this session's audio"
-            accessibilityRole="button">
-            <SessionGlyph name="music" size={19} color={Colors.ink} />
-          </Pressable>
+              area under the clock is the one piece of this screen the §13 redesign kept empty.
+              Spec 24 §6a: flag-hidden; the Spotify mini player under the timer replaces it. */}
+          {SESSION_AUDIO_ENABLED && (
+            <Pressable
+              onPress={() => setAudioSheetOpen(true)}
+              style={styles.footButton}
+              accessibilityLabel="Change this session's audio"
+              accessibilityRole="button">
+              <SessionGlyph name="music" size={19} color={Colors.ink} />
+            </Pressable>
+          )}
           {/* Only once there's something to show — an empty gallery arrow is a dead control. */}
           {photos.length > 0 && (
             <Pressable
@@ -1742,7 +1756,7 @@ function LockInScreen({ canStart }: { canStart: boolean }) {
         onClose={() => setGalleryOpen(false)}
       />
 
-      {audioSheetOpen && <SessionAudioSheet visible onClose={() => setAudioSheetOpen(false)} />}
+      {SESSION_AUDIO_ENABLED && audioSheetOpen && <SessionAudioSheet visible onClose={() => setAudioSheetOpen(false)} />}
       {cheersSheet}
     </LockInScreenFrame>
   );
@@ -2007,6 +2021,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: Spacing.twelve,
   },
+  // Spec 24 §6a (mock D): full-width card under the timer, inset like the mock's 14px body.
+  miniPlayer: { marginTop: Spacing.twelve, marginHorizontal: 20 },
   focusNudgePill: {
     flexDirection: 'row',
     alignItems: 'center',

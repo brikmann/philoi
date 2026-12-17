@@ -27,7 +27,7 @@ import { supabase } from '@/lib/supabase';
 WebBrowser.maybeCompleteAuthSession();
 
 /** Must match SPOTIFY_OAUTH_SCOPES in supabase/functions/_shared/spotify.ts. */
-const OAUTH_SCOPES = ['user-read-currently-playing', 'user-read-playback-state'];
+const OAUTH_SCOPES = ['user-read-currently-playing', 'user-read-playback-state', 'user-modify-playback-state'];
 
 /** Public by design (it sits in every authorize URL); the secret lives only in the Edge Function. */
 const SPOTIFY_CLIENT_ID: string | null = Constants.expoConfig?.extra?.spotifyClientId ?? null;

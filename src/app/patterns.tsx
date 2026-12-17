@@ -73,7 +73,6 @@ import { termOf, termsSince, type Term } from '@/lib/term';
 const SCREEN_PAD = 16;
 const CARD_PAD = 16;
 const DAY_MS = 86_400_000;
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** §3e ships once 0316 (check_in_places) is in prod; dev builds always show it for the walkthrough. */
 const PLACES_ON = __DEV__ || PLUS_BENEFITS.some((b) => b.key === 'places' && b.shipped);
@@ -205,7 +204,7 @@ function Patterns() {
               <WeekCard sessions={sessions} thisWeek={thisWeek} now={now} termShown={termShown} />
               <LockedTermCard term={term} width={width} onUnlock={toPaywall} />
               <PatternCard icon="clock" title="When you focus best">
-                <LockedOverlay title="Find your best hours" cta="With Philoi+" onUnlock={toPaywall}>
+                <LockedOverlay title="Find your best hours" cta="Philoi+" onUnlock={toPaywall}>
                   <PeakGrid grid={SAMPLE_PEAK} best={null} />
                 </LockedOverlay>
               </PatternCard>
@@ -276,10 +275,7 @@ function LockedTermCard({ term, width, onUnlock }: { term: Term; width: number; 
   const sample = useMemo(() => sampleDaily(weeks), [weeks]);
   return (
     <PatternCard icon="calendar" title="Your term at a glance">
-      <LockedOverlay
-        title="See your whole term"
-        line={`Every day since ${MONTH_NAMES[term.start.getMonth()]}, in one grid.`}
-        onUnlock={onUnlock}>
+      <LockedOverlay title="See your whole term" onUnlock={onUnlock}>
         <HeatGrid weeks={weeks} daily={sample} thresholds={SAMPLE_THRESHOLDS} inRange={() => true} cell={gridCell(width, weeks.length)} months />
       </LockedOverlay>
     </PatternCard>

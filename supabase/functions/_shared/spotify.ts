@@ -15,9 +15,10 @@
 // minted per read and never stored; only the refresh token sits at rest, AES-GCM-encrypted under
 // SPOTIFY_TOKEN_ENC_KEY (its own key, not the calendar's — see token-crypto.ts).
 //
-// READ-ONLY BY SCOPE. No user-modify-playback-state: transport (play/pause/skip) is a later
-// upgrade with Premium-only constraints, and a grant that cannot change playback cannot be abused
-// to change it.
+// TRANSPORT (spec 24 §6a): `user-modify-playback-state` is now asked for, so the lock-in mini
+// player can play/pause/skip through spotify-player. Spotify only honours it on Premium (free
+// accounts get 403 PREMIUM_REQUIRED there); this module still only READS. Grants made before the
+// scope was added lack it, and spotify-player answers `controls: 'reconnect'` for those.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
@@ -27,8 +28,14 @@ export const SPOTIFY_TOKEN_KEY_ENV = 'SPOTIFY_TOKEN_ENC_KEY' as const;
 
 /** What the authorize call asks for. `user-read-currently-playing` is the one this module needs;
  * `user-read-playback-state` rides along per the spec so a later "which device" line needs no
- * re-consent. */
-export const SPOTIFY_OAUTH_SCOPES = ['user-read-currently-playing', 'user-read-playback-state'] as const;
+ * re-consent. `user-modify-playback-state` is the mini player's transport (spotify-player). */
+export const SPOTIFY_OAUTH_SCOPES = [
+  'user-read-currently-playing',
+  'user-read-playback-state',
+  'user-modify-playback-state',
+] as const;
+
+export const SPOTIFY_CONTROL_SCOPE = 'user-modify-playback-state';
 
 const REQUIRED_SCOPE = 'user-read-currently-playing';
 
@@ -168,7 +175,7 @@ export function spotifyBasicAuth(): string {
   return `Basic ${btoa(`${requireEnv('SPOTIFY_CLIENT_ID')}:${requireEnv('SPOTIFY_CLIENT_SECRET')}`)}`;
 }
 
-async function refreshAccessToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string | null }> {
+export async function refreshAccessToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string | null }> {
   const res = await fetch('https://accounts.spotify.com/api/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: spotifyBasicAuth() },
@@ -252,11 +259,11 @@ function hourElapsed(connection: RateLimitRow, now: Date): boolean {
   return !Number.isFinite(windowStarted) || now.getTime() - windowStarted >= 60 * 60 * 1000;
 }
 
-function withinRateLimit(connection: RateLimitRow, now: Date): boolean {
+export function withinRateLimit(connection: RateLimitRow, now: Date): boolean {
   return hourElapsed(connection, now) || connection.fetch_count < MAX_FETCHES_PER_HOUR;
 }
 
-async function recordFetch(admin: SupabaseClient, userId: string, connection: RateLimitRow, now: Date): Promise<void> {
+export async function recordFetch(admin: SupabaseClient, userId: string, connection: RateLimitRow, now: Date): Promise<void> {
   const fresh = hourElapsed(connection, now);
   await admin
     .from('spotify_connections')

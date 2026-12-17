@@ -16,7 +16,7 @@ import { SpaceButton, SpaceCard, SpaceHeader, SpaceSection, SPACE_GUTTER } from 
 import { TextInput } from '@/components/ui/text-input';
 import { Toggle } from '@/components/ui/toggle';
 import { UiGlyph, type UiGlyphName } from '@/components/ui/ui-glyph';
-import { ECONOMY_V2_ENABLED, UI_V2 } from '@/constants/feature-flags';
+import { ECONOMY_V2_ENABLED, SESSION_AUDIO_ENABLED, UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useCindy } from '@/hooks/use-cindy';
 import { useCoachMark } from '@/hooks/use-coach-mark';
@@ -489,13 +489,16 @@ function SettingsScreen() {
             merely annoying (COSMETIC_UI_FIXES §6). */}
         <SpaceSection>Audio</SpaceSection>
         <View style={styles.group}>
-          <SettingsToggleRow
-            icon={{ set: 'music' }}
-            label="Session audio"
-            description="Play your equipped ambient during lock-ins"
-            value={sessionAudioEnabled}
-            onValueChange={handleToggleSessionAudio}
-          />
+          {/* Spec 24 §6a: replaced by the lock-in Spotify player; flag-hidden until Noah decides. */}
+          {SESSION_AUDIO_ENABLED && (
+            <SettingsToggleRow
+              icon={{ set: 'music' }}
+              label="Session audio"
+              description="Play your equipped ambient during lock-ins"
+              value={sessionAudioEnabled}
+              onValueChange={handleToggleSessionAudio}
+            />
+          )}
           <SettingsToggleRow
             icon={{ set: 'speaker' }}
             label="Reward & SFX stings"
@@ -522,9 +525,11 @@ function SettingsScreen() {
             />
           )}
         </View>
-        <Text style={styles.sectionHint}>
-          Turn session audio off and Philoi stays quiet — your own music keeps playing.
-        </Text>
+        {SESSION_AUDIO_ENABLED && (
+          <Text style={styles.sectionHint}>
+            Turn session audio off and Philoi stays quiet — your own music keeps playing.
+          </Text>
+        )}
 
         {/* LOCK-IN SCREEN — mock 164 panel 1, second block. Default on: a sleeping display stops
             the flare animations AND pauses the ambient loop, so a session left alone quietly dies
