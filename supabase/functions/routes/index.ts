@@ -216,7 +216,12 @@ Deno.serve(async (req) => {
     console.log(
       JSON.stringify({ evt: 'routes_upstream_call', sku: 'compute_routes_essentials', status, ok: !!route, ms: Date.now() - t0 }),
     );
-    if (!route) return json({ error: res.ok ? 'no_route' : 'upstream_error' }, 502);
+    if (!route) {
+      // Google's own status word (e.g. PERMISSION_DENIED when the Routes API isn't enabled on the key)
+      // so a misconfigured key is diagnosable from the client; never the key or Google's message body.
+      const reason = (data as { error?: { status?: unknown } } | null)?.error?.status;
+      return json({ error: res.ok ? 'no_route' : 'upstream_error', upstream_status: status, reason: typeof reason === 'string' ? reason : null }, 502);
+    }
     cachePut(key, route);
     return json({ ...route, cached: false });
   } catch (e) {
