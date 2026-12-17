@@ -5,58 +5,134 @@ import { LinearGradient } from '@/components/ui/linear-gradient';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
-import { agoraPhotoUrl, fetchAgoraFeed } from '@/lib/api/agora';
-import { fetchPresence, type FriendOnMap, type LivePlace } from '@/lib/api/presence';
+import { agoraPhotoUrl } from '@/lib/api/agora';
+import { fetchPlaceFeed } from '@/lib/api/place-feed';
+import { fetchPlaceBusyNow, fetchPlaceUsualBusy, type BusyHour, type BusyNow } from '@/lib/api/places-faculty';
+import type { FriendOnMap, LivePlace } from '@/lib/api/presence';
 import { supabase } from '@/lib/supabase';
 import type { AgoraItem } from '@/types/database';
 
-import { V2, V2_CATEGORY, V2_CATEGORY_LABEL, V2_EMBER_GRADIENT, V2_LABEL } from '../tokens';
-import { UsualBusyStrip } from './usual-busy-strip';
+import { V2, V2_CATEGORY, V2_CATEGORY_LABEL, V2_EMBER_GRADIENT, type PlaceCategory } from '../tokens';
 
-// THE PLACE SHEET (FIX-E). Tap a pin or a live-places row → this. Top to bottom: category, the big
-// live count, Friends here, what they're doing, recent posts tagged here, then the two full-width
-// actions: Lock in here (→ /lockin with the place pre-filled) and Post from here (→ the composer
-// with the spot tagged). No Directions here, on purpose: a place sheet is about being there, and
-// directions belong to a person's card.
+// THE PLACE SCREEN (spec 24 item 4, mock B). Tap a pin or a live-places row → this, full screen.
+// Top to bottom:
+//   header      the venue photo if the registry had one (campus_places has no photo column yet, so
+//               today it is always the category colour) with "STUDY · UWATERLOO" and the name.
+//   Here now    the live count, or "Under 8" · "Quiet right now" (0308's privacy floor: a number
+//               only at 8+, so a small spot never reveals that exactly one person is there).
+//   Usually     the busiest window today from 0317's 8-week profile ("Busy 7–10pm"). The profile
+//               is per weekday-of-today only, so there is no "peak day" to show yet: the line names
+//               the weekday it describes instead ("On Wednesdays").
+//   Today       the same profile as hourly bars, the current hour highlighted (ticks each minute).
+//   Friends     "Jordan and Aisha are here" (friends_on_map: accepted, live, not ghosted,
+//               unblocked). No floor/area: presence has no such field.
+//   Posted here get_place_feed (0327): anyone's post made here, each by its own audience through
+//               can_see_agora_post, rooms excluded. The grid hides when there's nothing (or no 0327).
+//   actions     Lock in here (→ /lock-in with the place pre-filled) · Directions (→ /directions).
 //
-// PRIVACY. Only friends (friends_on_map: accepted, live, not ghosted, unblocked) are ever shown as
-// people. Everyone else is the aggregate place_live_counts number, which is NULL under 8 and must
-// never be painted as a number then. The activity breakdown is computed from the friends here only,
-// and says so, so it can't single out a stranger.
+// PRIVACY. Only friends are ever shown as people. Everyone else is place_live_counts' aggregate
+// (null under 8, never painted as a number) or a 0–3 busy level. No ranks.
 
 const db = supabase as unknown as SupabaseClient;
 
-type Breakdown = { lockedIn: number; topProgram: string | null };
+const BAR_H = 52;
+const LEVEL_PCT = [0.14, 0.4, 0.7, 1] as const;
+const DAY_PLURAL = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
+const LIVE = '#35d07f';
+const BAR_OFF = '#3a3150';
 
-async function fetchBreakdown(friends: FriendOnMap[]): Promise<Breakdown> {
-  if (friends.length === 0) return { lockedIn: 0, topProgram: null };
-  const [presence, programName] = await Promise.all([
-    fetchPresence(friends.map((f) => f.user_id)).catch(() => []),
-    (async () => {
-      const tally = new Map<string, number>();
-      for (const f of friends) if (f.program_id) tally.set(f.program_id, (tally.get(f.program_id) ?? 0) + 1);
-      const top = [...tally.entries()].sort((a, b) => b[1] - a[1])[0];
-      if (!top) return null;
-      const { data } = await db.from('programs').select('name').eq('id', top[0]).maybeSingle();
-      return (data?.name as string | undefined) ?? null;
-    })().catch(() => null),
-  ]);
-  return { lockedIn: presence.filter((p) => p.locked_in).length, topProgram: programName };
+const CATEGORY_ICON: Record<PlaceCategory, keyof typeof Ionicons.glyphMap> = {
+  study: 'library',
+  gym: 'barbell',
+  social: 'people',
+  food: 'restaurant',
+  night: 'moon',
+};
+
+const SCHOOL_SHORT: Record<string, string> = {
+  'university of waterloo': 'UWaterloo',
+  'wilfrid laurier university': 'Laurier',
+};
+
+/** "university of waterloo" → "UWaterloo"; an unknown campus keeps its own main word. */
+function schoolLabel(campus: string | null): string | null {
+  if (!campus) return null;
+  const key = campus.trim().toLowerCase();
+  if (SCHOOL_SHORT[key]) return SCHOOL_SHORT[key];
+  const words = key
+    .replace(/\b(university|college|institute|of|the)\b/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  return words.length ? words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : null;
 }
 
-/** Posts tagged at this venue, from the first page of the feed you can already see. */
-async function fetchPlacePosts(placeId: string): Promise<AgoraItem[]> {
-  const items = (await fetchAgoraFeed('all', null, 60)).filter((i) => i.item_type === 'post');
-  if (items.length === 0) return [];
-  const { data, error } = await db.rpc('get_agora_post_meta', { p_post_ids: items.map((i) => i.id) });
-  if (error || !data) return [];
-  const here = new Set(
-    (data as { post_id: string; place_id: string | null }[]).filter((r) => r.place_id === placeId).map((r) => r.post_id)
-  );
-  return items.filter((i) => here.has(i.id)).slice(0, 8);
+function hourLabel(h: number): string {
+  const twelve = h % 12 === 0 ? 12 : h % 12;
+  return `${twelve}${h < 12 ? 'a' : 'p'}`;
+}
+
+function hourWords(h: number): string {
+  const twelve = h % 12 === 0 ? 12 : h % 12;
+  return `${twelve}${h < 12 || h === 24 ? 'am' : 'pm'}`;
+}
+
+/** "Busy 7–10pm" / "Busy around 8pm" from the longest run at the busiest level, or null when flat. */
+function busyWindow(hours: BusyHour[]): string | null {
+  const max = Math.max(0, ...hours.map((h) => h.level));
+  if (max <= 0) return null;
+  const by = new Map(hours.map((h) => [h.hour, h.level]));
+  let best: [number, number] | null = null;
+  for (let h = 0; h < 24; h++) {
+    if (by.get(h) !== max || by.get(h - 1) === max) continue;
+    let end = h;
+    while (by.get(end + 1) === max) end++;
+    if (!best || end - h > best[1] - best[0]) best = [h, end];
+  }
+  if (!best) return null;
+  if (best[0] === best[1]) return `Busy around ${hourWords(best[0])}`;
+  const from = hourWords(best[0]);
+  const to = hourWords(best[1] + 1);
+  // "7–10pm", not "7pm–10pm", when both ends share am/pm.
+  return `Busy ${from.slice(-2) === to.slice(-2) ? from.slice(0, -2) : from}–${to}`;
+}
+
+const NOW_SHORT: Record<BusyNow, string> = {
+  quieter: 'Quieter than usual',
+  usual: 'About as busy as usual',
+  busier: 'Busier than usual',
+};
+
+function friendsLine(names: string[]): string {
+  const first = names.map((n) => n.trim().split(/\s+/)[0] || n);
+  if (first.length === 1) return `${first[0]} is here`;
+  if (first.length === 2) return `${first[0]} and ${first[1]} are here`;
+  return `${first[0]}, ${first[1]} and ${first.length - 2} ${first.length - 2 === 1 ? 'other' : 'others'} are here`;
+}
+
+type PlaceData = {
+  id: string;
+  campus: string | null;
+  hours: BusyHour[];
+  now: BusyNow | null;
+  posts: AgoraItem[] | null;
+};
+
+async function fetchPlaceData(placeId: string): Promise<PlaceData> {
+  const [campus, hours, now, posts] = await Promise.all([
+    db
+      .from('campus_places')
+      .select('campus')
+      .eq('id', placeId)
+      .maybeSingle()
+      .then((r) => (r.data?.campus as string | undefined) ?? null, () => null),
+    fetchPlaceUsualBusy(placeId).catch(() => [] as BusyHour[]),
+    fetchPlaceBusyNow(placeId).catch(() => null),
+    fetchPlaceFeed(placeId, null, 9).catch(() => null),
+  ]);
+  return { id: placeId, campus, hours, now, posts };
 }
 
 export function PlaceSheet({
@@ -71,50 +147,67 @@ export function PlaceSheet({
   /** friends_on_map, all venues — filtered to this one here. */
   friends: FriendOnMap[];
   verified: boolean;
-  /** Auto check-in has me at this venue: "● you're here" (mock 3). */
+  /** Auto check-in has me at this venue: "● You're here". */
   here?: boolean;
   onClose: () => void;
   onFriendPress: (f: FriendOnMap, here: FriendOnMap[]) => void;
 }) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const placeId = place?.place_id ?? null;
-  const here = placeId ? friends.filter((f) => f.place_id === placeId) : [];
-  const hereKey = here.map((f) => f.user_id).join(',');
 
   // Keyed by place so a swap never paints the last venue's numbers.
-  const [breakdown, setBreakdown] = useState<{ key: string; v: Breakdown } | null>(null);
-  const [posts, setPosts] = useState<{ id: string; v: AgoraItem[] } | null>(null);
-
+  const [data, setData] = useState<PlaceData | null>(null);
   useEffect(() => {
     if (!placeId) return;
     let alive = true;
-    const key = `${placeId}|${hereKey}`;
-    fetchBreakdown(friends.filter((f) => f.place_id === placeId)).then((v) => {
-      if (alive) setBreakdown({ key, v });
+    fetchPlaceData(placeId).then((d) => {
+      if (alive) setData(d);
     });
-    return () => {
-      alive = false;
-    };
-    // `friends` is read through hereKey: a refresh that returns the same people must not refetch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placeId, hereKey]);
-
-  useEffect(() => {
-    if (!placeId) return;
-    let alive = true;
-    fetchPlacePosts(placeId)
-      .then((v) => alive && setPosts({ id: placeId, v }))
-      .catch(() => alive && setPosts({ id: placeId, v: [] }));
     return () => {
       alive = false;
     };
   }, [placeId]);
 
+  // The current hour, live: re-read once a minute while open.
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    if (!placeId) return;
+    const t = setInterval(() => setClock(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, [placeId]);
+
   if (!place) return null;
+  const here = friends.filter((f) => f.place_id === place.place_id);
   const tint = V2_CATEGORY[place.category];
-  const b = breakdown && breakdown.key === `${place.place_id}|${hereKey}` ? breakdown.v : null;
-  const recent = posts && posts.id === place.place_id ? posts.v : null;
-  const others = place.live_count != null ? Math.max(0, place.live_count - here.length) : null;
+  const d = data && data.id === place.place_id ? data : null;
+  const school = schoolLabel(d?.campus ?? null);
+  const hours = d?.hours ?? [];
+  const nowHour = clock.getHours();
+  const busyWin = busyWindow(hours);
+
+  const hereSub =
+    place.live_count == null
+      ? 'Quiet right now'
+      : d?.now
+        ? NOW_SHORT[d.now]
+        : place.level === 'busy'
+          ? 'Busy right now'
+          : 'Right now';
+
+  const byHour = new Map(hours.map((h) => [h.hour, h.level]));
+  const first = hours.length ? Math.min(8, ...hours.map((h) => h.hour)) : 0;
+  const last = hours.length ? Math.max(22, ...hours.map((h) => h.hour)) : 0;
+  const span = hours.length ? Array.from({ length: last - first + 1 }, (_, i) => first + i) : [];
+
+  const posts = (d?.posts ?? []).slice(0, 6);
+  // Rows of three, the last padded with blanks so its tiles keep the same width.
+  const postRows: (AgoraItem | null)[][] = [];
+  for (let i = 0; i < posts.length; i += 3) {
+    const row: (AgoraItem | null)[] = posts.slice(i, i + 3);
+    while (row.length < 3) row.push(null);
+    postRows.push(row);
+  }
 
   const lockInHere = () => {
     onClose();
@@ -123,237 +216,271 @@ export function PlaceSheet({
       params: { place: place.place_id, placeName: place.name, placeCategory: place.category },
     });
   };
-  const postFromHere = () => {
+  const directions = () => {
     onClose();
-    // Wave 1 owns the composer and is settling which route is the one composer; /compose is the
-    // v2 (+). It reads `place` to pre-tag the spot (set_agora_post_meta after create).
-    router.push({ pathname: '/compose', params: { place: place.place_id, placeName: place.name } });
+    router.push({
+      pathname: '/directions',
+      params: { placeId: place.place_id, label: place.name, lat: String(place.lat), lng: String(place.lng) },
+    });
   };
 
   return (
-    <Modal transparent animationType="slide" visible onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" />
-      <SafeAreaView edges={['bottom']} style={styles.sheet}>
-        <View style={styles.grabBar} />
-        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-          {/* category + name */}
-          <View style={styles.catRow}>
-            <View style={[styles.catDot, { backgroundColor: tint }]} />
-            <Text style={[styles.catText, { color: tint }]}>{V2_CATEGORY_LABEL[place.category]}</Text>
-            {imHere ? (
-              <View style={styles.hereTag}>
-                <View style={styles.hereDot} />
-                <Text style={styles.hereText}>you&apos;re here</Text>
-              </View>
-            ) : null}
-          </View>
-          <Text style={styles.name} numberOfLines={2}>
-            {place.name}
-          </Text>
-
-          {/* the big live count — a number only at 8+ (0308's privacy floor: a small venue must never
-              reveal that exactly one person is there). Below it: "Under 8", which is true for 0–7 and
-              singles no one out. It used to say "Quiet", which read as "empty / not registering" to a
-              tester standing in the spot with a friend. */}
-          <View style={styles.countRow}>
-            {place.live_count != null ? (
-              <>
-                <Text style={[styles.count, { color: tint }]}>{place.live_count}</Text>
-                <Text style={styles.countLabel}>here now</Text>
-              </>
-            ) : (
-              <>
-                <Text style={[styles.countQuiet, { color: tint }]}>Under 8</Text>
-                <Text style={styles.countLabel} numberOfLines={2}>
-                  {imHere ? 'here now, you included' : 'here now'} · exact counts start at 8 so no one is singled out
+    <Modal animationType="slide" visible onRequestClose={onClose} statusBarTranslucent>
+      <View style={styles.root}>
+        <ScrollView contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
+          {/* header: the photo slot. No venue photos in the registry yet → the category colour. */}
+          <View collapsable={false} style={[styles.header, { paddingTop: insets.top }]}>
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: tint, opacity: 0.5 }]} />
+            <Ionicons name={CATEGORY_ICON[place.category]} size={150} color="rgba(255,255,255,0.16)" style={styles.headerIcon} />
+            <LinearGradient
+              colors={['rgba(14,10,28,0)', V2.bg]}
+              locations={[0.4, 1]}
+              style={StyleSheet.absoluteFill}
+              pointerEvents="none"
+            />
+            <Pressable
+              onPress={onClose}
+              style={[styles.back, { top: insets.top + 8 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Back">
+              <Ionicons name="chevron-back" size={20} color={V2.ink} />
+            </Pressable>
+            <View style={styles.headerText}>
+              <View style={styles.catRow}>
+                <Text style={styles.catText}>
+                  {V2_CATEGORY_LABEL[place.category]}
+                  {school ? ` · ${school}` : ''}
                 </Text>
-              </>
-            )}
-            {place.level === 'busy' ? (
-              <View style={[styles.busy, { borderColor: tint }]}>
-                <Text style={[styles.busyText, { color: tint }]}>Busy</Text>
+                {imHere ? (
+                  <View style={styles.hereTag}>
+                    <View style={styles.hereDot} />
+                    <Text style={styles.hereText}>You&apos;re here</Text>
+                  </View>
+                ) : null}
               </View>
-            ) : null}
+              <Text style={styles.name} numberOfLines={2}>
+                {place.name}
+              </Text>
+            </View>
           </View>
 
-          {/* usually busy (CORE-1 §C, mock 10) — renders nothing until the place has 8 weeks of data */}
-          <UsualBusyStrip placeId={place.place_id} tint={tint} />
+          <View style={styles.body}>
+            {/* the two stat cards */}
+            <View style={styles.stats}>
+              <View style={styles.stat} accessible accessibilityLabel={`Here now: ${place.live_count ?? 'under 8'}. ${hereSub}`}>
+                <Text style={styles.statLabel}>Here now</Text>
+                <Text style={styles.statValue} numberOfLines={1}>
+                  {place.live_count != null ? place.live_count.toLocaleString() : 'Under 8'}
+                </Text>
+                <Text style={styles.statLabel} numberOfLines={1}>
+                  {hereSub}
+                </Text>
+              </View>
+              <View style={styles.stat}>
+                <Text style={styles.statLabel}>Usually</Text>
+                <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+                  {hours.length === 0 ? 'Not enough data' : (busyWin ?? 'Quiet all day')}
+                </Text>
+                <Text style={styles.statLabel} numberOfLines={1}>
+                  {hours.length === 0 ? 'Shows after 8 weeks' : `On ${DAY_PLURAL[clock.getDay()]}`}
+                </Text>
+              </View>
+            </View>
 
-          {/* friends here */}
-          <Text style={[V2_LABEL, styles.section]}>Friends here</Text>
-          {!verified ? (
-            <Text style={styles.quiet}>Verify your campus email to see friends here.</Text>
-          ) : here.length === 0 ? (
-            <Text style={styles.quiet}>None of your friends are checked in here.</Text>
-          ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.friends}>
-              {here.map((f) => (
-                <Pressable
-                  key={f.user_id}
-                  onPress={() => onFriendPress(f, here)}
-                  style={styles.friend}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${f.display_name}, open card`}>
-                  <View style={[styles.friendRing, { borderColor: tint }]}>
-                    <MatchAvatar name={f.display_name} avatarUrl={f.avatar_url} size={46} live />
+            {/* today, by hour (hidden until the place has 8 weeks of history) */}
+            {span.length > 0 ? (
+              <View style={styles.today}>
+                <View style={styles.todayHead}>
+                  <Text style={styles.statLabel}>Today</Text>
+                  <View style={styles.liveRow}>
+                    <View style={styles.liveDot} />
+                    <Text style={styles.liveText}>live</Text>
                   </View>
-                  <Text style={styles.friendName} numberOfLines={1}>
-                    {f.display_name.split(/\s+/)[0]}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
-          {others != null && others > 0 ? (
-            <Text style={styles.others}>
-              + {others} {others === 1 ? 'other' : 'others'} on campus here
-            </Text>
-          ) : null}
-
-          {/* what's happening — friends only */}
-          {here.length > 0 ? (
-            <>
-              <Text style={[V2_LABEL, styles.section]}>Among your friends here</Text>
-              <View style={styles.tiles}>
-                <View style={styles.tile}>
-                  <Text style={styles.tileValue}>{b ? b.lockedIn : '–'}</Text>
-                  <Text style={styles.tileLabel}>locked in</Text>
                 </View>
-                <View style={styles.tile}>
-                  <Text style={styles.tileValue}>{here.length}</Text>
-                  <Text style={styles.tileLabel}>{here.length === 1 ? 'friend here' : 'friends here'}</Text>
+                <View style={styles.bars}>
+                  {span.map((h) => {
+                    const level = byHour.get(h) ?? 0;
+                    const isNow = h === nowHour;
+                    return (
+                      <View key={h} style={styles.col}>
+                        <View
+                          style={[
+                            styles.bar,
+                            { height: Math.round(BAR_H * LEVEL_PCT[level]), backgroundColor: isNow ? V2.ember : BAR_OFF },
+                          ]}
+                        />
+                      </View>
+                    );
+                  })}
                 </View>
-                <View style={[styles.tile, { flex: 1.4 }]}>
-                  <Text style={styles.tileValue} numberOfLines={1}>
-                    {b?.topProgram ?? '–'}
-                  </Text>
-                  <Text style={styles.tileLabel}>top program</Text>
+                <View style={styles.ticks}>
+                  {span.map((h) => {
+                    const isNow = h === nowHour;
+                    const show = isNow || ((h - first) % 3 === 0 && Math.abs(h - nowHour) > 1);
+                    return (
+                      <Text key={h} style={[styles.tick, isNow && styles.tickNow]} numberOfLines={1}>
+                        {show ? (isNow ? 'now' : hourLabel(h)) : ''}
+                      </Text>
+                    );
+                  })}
                 </View>
               </View>
-            </>
-          ) : null}
+            ) : null}
 
-          {/* recent posts tagged here */}
-          {recent && recent.length > 0 ? (
-            <>
-              <Text style={[V2_LABEL, styles.section]}>Posted from here</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.posts}>
-                {recent.map((p) => {
-                  const photo = agoraPhotoUrl(p.photo_path);
-                  return (
-                    <Pressable
-                      key={p.id}
-                      style={styles.post}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Post by ${p.display_name}`}
-                      onPress={() => {
-                        onClose();
-                        router.push({ pathname: '/agora/[id]', params: { id: p.id } });
-                      }}>
-                      {photo ? (
-                        <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" />
-                      ) : (
-                        <Text style={styles.postBody} numberOfLines={4}>
-                          {p.body ?? ''}
-                        </Text>
-                      )}
-                      <View style={styles.postBy}>
-                        <Text style={styles.postByText} numberOfLines={1}>
-                          {p.display_name}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </>
-          ) : null}
+            {/* friends here */}
+            {!verified ? (
+              <Text style={styles.quiet}>Verify your campus email to see friends here.</Text>
+            ) : here.length > 0 ? (
+              <Pressable
+                onPress={() => onFriendPress(here[0], here)}
+                style={styles.friendsRow}
+                accessibilityRole="button"
+                accessibilityLabel={`${friendsLine(here.map((f) => f.display_name))}. Open card`}>
+                <View style={styles.faces}>
+                  {here.slice(0, 3).map((f, i) => (
+                    <View key={f.user_id} style={[styles.face, i > 0 && { marginLeft: -8 }]}>
+                      <MatchAvatar name={f.display_name} avatarUrl={f.avatar_url} size={26} />
+                    </View>
+                  ))}
+                </View>
+                <Text style={styles.friendsText} numberOfLines={1}>
+                  {friendsLine(here.map((f) => f.display_name))}
+                </Text>
+              </Pressable>
+            ) : null}
 
-          {/* the two actions */}
-          <Pressable onPress={lockInHere} accessibilityRole="button" accessibilityLabel={`Lock in at ${place.name}`} style={styles.ctaWrap}>
-            <LinearGradient colors={V2_EMBER_GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.cta}>
-              <Ionicons name="flame" size={18} color={V2.ctaInk} />
-              <Text style={styles.ctaText}>Lock in here</Text>
+            {/* posted here */}
+            {posts.length > 0 ? (
+              <>
+                <Text style={styles.section}>Posted here</Text>
+                <View style={styles.grid}>
+                  {postRows.map((row, ri) => (
+                    <View key={ri} style={styles.gridRow}>
+                      {row.map((p, ci) => {
+                        if (!p) return <View key={`blank${ci}`} style={styles.postBlank} />;
+                        const photo = agoraPhotoUrl(p.photo_path);
+                        return (
+                          <Pressable
+                            key={p.id}
+                            style={styles.post}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Post by ${p.display_name}`}
+                            onPress={() => {
+                              onClose();
+                              router.push({ pathname: '/agora/[id]', params: { id: p.id } });
+                            }}>
+                            {photo ? (
+                              <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                            ) : (
+                              <Text style={styles.postBody} numberOfLines={4}>
+                                {p.body ?? ''}
+                              </Text>
+                            )}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ))}
+                </View>
+              </>
+            ) : null}
+          </View>
+        </ScrollView>
+
+        {/* the two actions */}
+        <View style={[styles.actions, { paddingBottom: insets.bottom + 12 }]}>
+          <Pressable
+            onPress={lockInHere}
+            accessibilityRole="button"
+            accessibilityLabel={`Lock in at ${place.name}`}
+            style={[styles.btnWrap, { flex: 1.15 }]}>
+            <LinearGradient colors={V2_EMBER_GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.btnInner}>
+              <Ionicons name="flame" size={17} color={V2.ctaInk} />
+              <Text style={styles.btnPrimaryText}>Lock in here</Text>
             </LinearGradient>
           </Pressable>
-          <Pressable onPress={postFromHere} accessibilityRole="button" accessibilityLabel={`Post from ${place.name}`} style={styles.secondary}>
-            <Ionicons name="create-outline" size={17} color={V2.ink} />
-            <Text style={styles.secondaryText}>Post from here</Text>
+          <Pressable
+            onPress={directions}
+            accessibilityRole="button"
+            accessibilityLabel={`Directions to ${place.name}`}
+            style={[styles.btn, styles.btnSecondary]}>
+            <Ionicons name="navigate" size={16} color={V2.ink} />
+            <Text style={styles.btnSecondaryText}>Directions</Text>
           </Pressable>
-        </ScrollView>
-      </SafeAreaView>
+        </View>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(5,3,12,0.55)' },
-  sheet: {
+  root: { flex: 1, backgroundColor: V2.bg },
+  header: { height: 220, backgroundColor: V2.bgDeep, overflow: 'hidden', justifyContent: 'flex-end' },
+  headerIcon: { position: 'absolute', right: -18, top: 40 },
+  back: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    maxHeight: '82%',
-    backgroundColor: V2.cardSolid,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderColor: V2.line,
-  },
-  grabBar: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: V2.line, marginTop: 8 },
-  body: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 16 },
-  catRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  catDot: { width: 8, height: 8, borderRadius: 4 },
-  hereTag: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 6 },
-  hereDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#35d07f' },
-  hereText: { color: '#35d07f', fontSize: 11, fontWeight: '800' },
-  catText: { fontSize: 11, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase' },
-  name: { color: V2.ink, fontSize: 24, fontWeight: '900', marginTop: 4, letterSpacing: -0.3 },
-  countRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 6 },
-  count: { fontSize: 44, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: -1 },
-  countQuiet: { fontSize: 30, fontWeight: '900' },
-  countLabel: { color: V2.dim, fontSize: 13, fontWeight: '600', flexShrink: 1 },
-  busy: { marginLeft: 'auto', borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, alignSelf: 'center' },
-  busyText: { fontSize: 11, fontWeight: '800' },
-  section: { marginTop: 18, marginBottom: 8 },
-  quiet: { color: V2.dim, fontSize: 13, lineHeight: 18 },
-  friends: { gap: 12, paddingRight: 8 },
-  friend: { alignItems: 'center', width: 58 },
-  friendRing: { borderWidth: 2, borderRadius: 27, padding: 2 },
-  friendName: { color: V2.ink, fontSize: 11.5, fontWeight: '700', marginTop: 4, maxWidth: 58 },
-  others: { color: V2.dim, fontSize: 12.5, marginTop: 8 },
-  tiles: { flexDirection: 'row', gap: 8 },
-  tile: { flex: 1, backgroundColor: V2.card, borderWidth: 1, borderColor: V2.line, borderRadius: 14, padding: 10 },
-  tileValue: { color: V2.ink, fontSize: 17, fontWeight: '900' },
-  tileLabel: { color: V2.dim, fontSize: 11, marginTop: 2 },
-  posts: { gap: 8, paddingRight: 8 },
-  post: {
-    width: 96,
-    height: 120,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: V2.card,
-    borderWidth: 1,
-    borderColor: V2.line,
-    padding: 8,
-  },
-  postBody: { color: V2.ink, fontSize: 12, lineHeight: 16 },
-  postBy: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 6, paddingVertical: 4, backgroundColor: 'rgba(11,7,24,0.72)' },
-  postByText: { color: V2.ink, fontSize: 10.5, fontWeight: '700' },
-  ctaWrap: { marginTop: 22, borderRadius: 16, overflow: 'hidden' },
-  cta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15 },
-  ctaText: { color: V2.ctaInk, fontSize: 16, fontWeight: '900' },
-  secondary: {
-    marginTop: 10,
-    flexDirection: 'row',
+    left: 14,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(14,10,28,0.55)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: V2.line,
-    backgroundColor: V2.card,
   },
-  secondaryText: { color: V2.ink, fontSize: 15, fontWeight: '800' },
+  headerText: { paddingHorizontal: 18, paddingBottom: 12 },
+  catRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  catText: { color: 'rgba(244,240,255,0.78)', fontSize: 11.5, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase' },
+  hereTag: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  hereDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIVE },
+  hereText: { color: LIVE, fontSize: 11, fontWeight: '800' },
+  name: { color: V2.ink, fontSize: 26, fontWeight: '900', marginTop: 2, letterSpacing: -0.3 },
+  body: { paddingHorizontal: 16, paddingTop: 12 },
+  stats: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  stat: { flex: 1, backgroundColor: V2.cardSolid, borderRadius: 14, padding: 12 },
+  statLabel: { color: V2.dim, fontSize: 12, fontWeight: '600' },
+  statValue: { color: V2.ink, fontSize: 19, fontWeight: '900', marginVertical: 2, fontVariant: ['tabular-nums'] },
+  today: { backgroundColor: V2.cardSolid, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 12 },
+  todayHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  liveRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: LIVE },
+  liveText: { color: LIVE, fontSize: 12, fontWeight: '700' },
+  bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: BAR_H, marginTop: 8 },
+  col: { flex: 1, justifyContent: 'flex-end', height: BAR_H },
+  bar: { borderRadius: 3, minHeight: 3 },
+  ticks: { flexDirection: 'row', gap: 3, marginTop: 4 },
+  tick: { flex: 1, color: V2.dim, fontSize: 9.5, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  tickNow: { color: V2.ink, fontWeight: '800' },
+  quiet: { color: V2.dim, fontSize: 12.5, lineHeight: 17, marginBottom: 12 },
+  friendsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
+  faces: { flexDirection: 'row' },
+  face: { borderRadius: 15, borderWidth: 2, borderColor: V2.bg },
+  friendsText: { color: V2.dim, fontSize: 12.5, fontWeight: '600', flex: 1 },
+  section: { color: V2.ink, fontSize: 14, fontWeight: '800', marginBottom: 8 },
+  grid: { gap: 4 },
+  gridRow: { flexDirection: 'row', gap: 4 },
+  postBlank: { flex: 1 },
+  post: {
+    flex: 1,
+    height: 86,
+    borderRadius: 8,
+    overflow: 'hidden',
+    backgroundColor: V2.cardSolid,
+    padding: 6,
+  },
+  postBody: { color: V2.ink, fontSize: 11, lineHeight: 14 },
+  actions: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: V2.line,
+    backgroundColor: V2.bg,
+  },
+  btnWrap: { borderRadius: 22, overflow: 'hidden' },
+  btnInner: { height: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  btn: { flex: 1, height: 46, borderRadius: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  btnSecondary: { backgroundColor: V2.cardSolid, borderWidth: 1, borderColor: V2.line },
+  btnPrimaryText: { color: V2.ctaInk, fontSize: 14.5, fontWeight: '900' },
+  btnSecondaryText: { color: V2.ink, fontSize: 14.5, fontWeight: '800' },
 });

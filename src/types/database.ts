@@ -1371,7 +1371,11 @@ export type AnalyticsEventName =
   // shown → continue is the re-login rate this screen exists to raise; switch is "Not you?".
   | 'welcome_back_shown'
   | 'welcome_back_continue'
-  | 'welcome_back_switch';
+  | 'welcome_back_switch'
+  // Spec 24 item 5: one per in-app walking-route fetch. `upstream` true = the routes edge function
+  // called Google (a billed Compute Routes Essentials request); false = its 60 s cache or the
+  // straight-line estimate. Counting upstream per day is the cost check. No coordinates, no ids.
+  | 'directions_route_fetched';
 
 export type AnalyticsEvent = {
   id: string;
