@@ -388,9 +388,8 @@ export function MapScreenV2() {
             setSelected(p.place_id);
             setSheetPlace(p.place_id);
           }}
-          onFriendsPress={(list) => openCard(list.map((f) => f.user_id))}
+          onFriendsPress={openCard}
           onLiveFriendPress={openFriend}
-          onLiveGroupPress={(list) => openCard(list.map((f) => f.user_id))}
           listening={listening}
           focus={focus}
           onDragChange={setDragging}

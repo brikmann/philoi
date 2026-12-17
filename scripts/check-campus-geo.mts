@@ -12,6 +12,25 @@ import {
   sortFriendsOut,
   stripLabel,
 } from '../src/components/v2/map/map-friends.ts';
+import {
+  boxesOverlap,
+  clusterBox,
+  clusterPlaces,
+  declutter,
+  dotBox,
+  formatCount,
+  groupByScreen,
+  labelBox,
+  layoutMap,
+  mapPeople,
+  stackAnchor,
+  stackBox,
+  stackFaces,
+  STACK_H,
+  toScreen,
+  type Box,
+  type Region,
+} from '../src/components/v2/map/cluster.ts';
 import type { FriendOnMap } from '../src/lib/api/presence.ts';
 import type { FriendLiveLocation } from '../src/lib/api/live-location.ts';
 
@@ -100,6 +119,132 @@ console.log('map friends');
   check('companions: none', companionsLine([]) === null);
   check('nearest place within 600 m', nearestPlaceName(43.4751, -80.5295, [{ place_id: 'x', name: 'Lazaridis Hall', lat: 43.4751, lng: -80.5296 }]) === 'Lazaridis Hall');
   check('nothing near → null', nearestPlaceName(44, -80, [{ place_id: 'x', name: 'Far', lat: 43, lng: -80 }]) === null);
+}
+
+console.log('map declutter: friends + venues (spec 24 §3a, R10)');
+{
+  // The dev fixtures, laid out on a 360 × 800 pt phone centred on the Library, through the same
+  // layoutMap / mapPeople the Map tab calls. map-fixtures reads __DEV__ at load: define it first.
+  (globalThis as { __DEV__?: boolean }).__DEV__ = false;
+  const fx = await import('../src/components/v2/map/map-fixtures.ts');
+  const places = fx.fixturePlaces([]);
+  const venues = places.map((p) => ({
+    id: p.place_id,
+    lat: p.lat,
+    lng: p.lng,
+    count: p.live_count,
+    name: p.name,
+    countLabel: formatCount(p.live_count),
+    priority: p.live_count ?? 0,
+  }));
+  const venueFriends = fx.fixtureFriendsOnMap();
+  const liveFriends = fx.fixtureLiveFriends();
+  const people = mapPeople(venueFriends, liveFriends);
+  const listening = new Set(fx.fixtureNowPlaying().keys());
+  const lib = places.find((p) => p.key === 'library')!;
+  const W = 360;
+  const regionAt = (z: number): Region => {
+    const lngDelta = (360 * W) / (256 * 2 ** z);
+    return { latitude: lib.lat, longitude: lib.lng, latitudeDelta: lngDelta * (800 / W) * Math.cos((lib.lat * Math.PI) / 180), longitudeDelta: lngDelta };
+  };
+  const strict = (a: Box, b: Box) => boxesOverlap(a, b, 0);
+  /** Overlapping pairs among friend stacks, and between a stack and a drawn venue label. */
+  function overlaps(stackBoxes: Box[], labelBoxes: Box[]) {
+    let ff = 0;
+    let fl = 0;
+    for (let i = 0; i < stackBoxes.length; i++) {
+      for (let j = i + 1; j < stackBoxes.length; j++) if (strict(stackBoxes[i], stackBoxes[j])) ff++;
+      for (const l of labelBoxes) if (strict(stackBoxes[i], l)) fl++;
+    }
+    return { ff, fl };
+  }
+  const nameOf = new Map(people.map((p) => [p.id, p.name.split(' ')[0]]));
+  const leo = people.find((p) => p.name.startsWith('Leo'))!;
+
+  function newLayout(z: number) {
+    const region = regionAt(z);
+    const L = layoutMap(venues, people, region, W);
+    const pt = (lat: number, lng: number) => toScreen(lat, lng, region, W);
+    const stackBoxes = L.stacks.map((s) => stackBox(pt(s.lat, s.lng), s.hang));
+    const labelBoxes = venues.filter((v) => L.labelled.has(v.id)).map((v) => labelBox(pt(v.lat, v.lng), v.name, v.countLabel));
+    const bubbleBoxes = L.clusters.flatMap((c) => (c.kind === 'cluster' ? [clusterBox(pt(c.lat, c.lng))] : []));
+    return { L, stackBoxes, labelBoxes, bubbleBoxes };
+  }
+
+  // The R10 build: venue labels decluttered among themselves only, venue friends hanging 7 pt under
+  // their own venue (anchor -0.15), live friends grouped among themselves only (groupByScreen).
+  function oldLayout(z: number) {
+    const region = regionAt(z);
+    const pt = (lat: number, lng: number) => toScreen(lat, lng, region, W);
+    const clusters = clusterPlaces(venues, region, W);
+    const singles = clusters.flatMap((c) => (c.kind === 'single' ? [c.item] : []));
+    const obstacles = clusters.flatMap((c) => (c.kind === 'cluster' ? [{ lat: c.lat, lng: c.lng, w: 50, h: 50 }] : []));
+    const labelled = declutter(
+      singles.map((v) => ({ id: v.id, lat: v.lat, lng: v.lng, name: v.name, count: v.countLabel, priority: v.priority })),
+      region,
+      W,
+      obstacles
+    );
+    const at = new Map<string, { lat: number; lng: number }>();
+    for (const p of people) if (p.placeId) at.set(p.placeId, p);
+    const stackBoxes = [
+      ...[...at.values()].map((p) => stackBox(pt(p.lat, p.lng), 7)),
+      ...groupByScreen(liveFriends, region, W).map((g) => stackBox(pt(g[0].lat, g[0].lng), null)),
+    ];
+    const labelBoxes = singles.filter((v) => labelled.has(v.id)).map((v) => labelBox(pt(v.lat, v.lng), v.name, v.countLabel));
+    return { stackBoxes, labelBoxes };
+  }
+
+  for (const z of [13, 15, 17, 19]) {
+    const { L, stackBoxes, labelBoxes, bubbleBoxes } = newLayout(z);
+    const o = overlaps(stackBoxes, labelBoxes);
+    const shown = L.stacks.map((s) => `${nameOf.get(s.members[0].id)}${s.members.length > 1 ? ` +${s.members.length - 1}` : ''}`).join(', ');
+    console.log(
+      `  z${z}: ${L.stacks.length} stacks [${shown}] · ${L.labelled.size} labels · ${L.clusters.filter((c) => c.kind === 'cluster').length} clusters · ${L.hidden.size} dots under a stack`
+    );
+    check(`z${z}: no two friend stacks overlap`, o.ff === 0, `${o.ff} pair(s)`);
+    check(`z${z}: no friend stack covers a venue label`, o.fl === 0, `${o.fl} pair(s)`);
+    const covered = bubbleBoxes.reduce((n, b) => n + stackBoxes.filter((s) => strict(s, b)).length, 0);
+    check(`z${z}: no friend stack covers a cluster bubble`, covered === 0, `${covered}`);
+    const drawnDots = venues.filter((v) => !L.labelled.has(v.id) && !L.hidden.has(v.id) && L.clusters.some((c) => c.kind === 'single' && c.item.id === v.id));
+    const dotsUnder = drawnDots.filter((v) => stackBoxes.some((s) => strict(s, dotBox(toScreen(v.lat, v.lng, regionAt(z), W))))).length;
+    check(`z${z}: no drawn venue dot sits under a stack`, dotsUnder === 0, `${dotsUnder}`);
+    const ids = L.stacks.flatMap((s) => s.members.map((m) => m.id));
+    check(`z${z}: every friend drawn exactly once`, ids.length === people.length && new Set(ids).size === people.length, `${ids.length}/${people.length}`);
+    const repOk = L.stacks.every((s) => s.members.every((m) => Date.parse(m.recency) <= Date.parse(s.members[0].recency)));
+    check(`z${z}: each stack is led by its most recent member`, repOk);
+    const leoStack = L.stacks.find((s) => s.members.some((m) => m.id === leo.id))!;
+    check(`z${z}: Leo's Spotify ring is among his stack's faces`, stackFaces(leoStack.members, listening).some((m) => m.id === leo.id));
+    const anchorOk = L.stacks.every((s) => {
+      const a = stackAnchor(s.hang);
+      return s.hang != null ? Math.abs(a.y * STACK_H + s.hang) < 1e-9 : Math.abs(a.y * STACK_H - 17) < 1e-9;
+    });
+    check(`z${z}: marker anchors put each stack where its box is`, anchorOk);
+  }
+  // positive control: the R10 layout DOES collide at the zooms in the screenshots
+  for (const z of [13, 15, 17]) {
+    const o = overlaps(oldLayout(z).stackBoxes, oldLayout(z).labelBoxes);
+    check(`control z${z}: R10 layout overlaps (friend/friend ${o.ff}, friend/label ${o.fl})`, o.ff + o.fl > 0);
+  }
+  // and a sweep across every quarter zoom, 12 → 20
+  let sweepBad = 0;
+  let libHidden = 0;
+  for (let z = 12; z <= 20; z += 0.25) {
+    const { stackBoxes, labelBoxes, L } = newLayout(z);
+    const o = overlaps(stackBoxes, labelBoxes);
+    const n = L.stacks.reduce((s, x) => s + x.members.length, 0);
+    if (o.ff + o.fl > 0 || n !== people.length) sweepBad++;
+    // a stack folds into a busier venue rather than covering it: the Library (310) is never hidden
+    if (L.hidden.has(lib.place_id)) libHidden++;
+  }
+  check('sweep z12–20 by 0.25: no overlaps, nobody lost', sweepBad === 0, `${sweepBad} zoom(s)`);
+  check('sweep: the busiest venue is never hidden under a stack', libHidden === 0, `${libHidden} zoom(s)`);
+  // A representative is the most recent, deterministically; faces pull a listener forward.
+  const mk = (id: string, recency: string, live = false) => ({ id, lat: 0, lng: 0, placeId: live ? null : 'x', live, recency });
+  const four = [mk('a', '2026-12-17T10:04:00Z'), mk('b', '2026-12-17T10:03:00Z'), mk('c', '2026-12-17T10:02:00Z'), mk('d', '2026-12-17T10:01:00Z')];
+  check('faces: rep + next two by recency', stackFaces(four, new Set()).map((f) => f.id).join('') === 'abc');
+  check('faces: a listener behind "+N" is pulled forward', stackFaces(four, new Set(['d'])).map((f) => f.id).join('') === 'adb');
+  check('faces: the representative stays first even when not listening', stackFaces(four, new Set(['d']))[0].id === 'a');
 }
 
 if (failures > 0) {

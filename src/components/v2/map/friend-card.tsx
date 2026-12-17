@@ -17,7 +17,7 @@ import { supabase } from '@/lib/supabase';
 import type { FitnessActivity, LockInCategory } from '@/types/database';
 
 import { V2, V2_CATEGORY } from '../tokens';
-import { isFixtureUser } from './map-fixtures';
+import { fixtureNowPlaying, isFixtureUser } from './map-fixtures';
 import { companionsLine, destination, firstName, lockinLine, type MapFriend } from './map-friends';
 
 // THE FRIEND CARD (spec 23 §1–§2; mocks approved Dec 15). Opened from a bubble, the "Friends out now"
@@ -267,8 +267,14 @@ export function FriendQuickCard({
             ) : null}
           </View>
 
-          {/* Renders nothing unless friend_activity returned a song for them (fixtures have none). */}
-          {listening && !fixture ? <FriendListeningBlock userId={f.userId} style={styles.listening} /> : null}
+          {/* Renders nothing unless friend_activity returned a song for them; a fixture friend plays the fixture's song. */}
+          {listening ? (
+            <FriendListeningBlock
+              userId={f.userId}
+              track={fixture ? (fixtureNowPlaying().get(f.userId) ?? null) : undefined}
+              style={styles.listening}
+            />
+          ) : null}
 
           {facts.length > 0 ? (
             <View style={styles.facts}>

@@ -8,7 +8,25 @@ import { LISTENING_GREEN } from '@/components/integrations/profile-integration-b
 import type { FriendLiveLocation } from '@/lib/api/live-location';
 import type { FriendOnMap, LivePlace } from '@/lib/api/presence';
 
-import { clusterPlaces, declutter, formatCount, groupByScreen, groupOf, MAP_GROUP_COLOR, regionFor, type Region } from './cluster';
+import {
+  FACE_PT,
+  FACE_RING,
+  FACE_TUCK,
+  formatCount,
+  groupOf,
+  layoutMap,
+  MAP_GROUP_COLOR,
+  mapPeople,
+  regionFor,
+  stackAnchor,
+  stackFaces,
+  STACK_H,
+  STACK_LABEL_H,
+  STACK_W,
+  type FriendStack,
+  type MapPerson,
+  type Region,
+} from './cluster';
 import { MAP_PROVIDER, MAP_STYLE } from './map-style';
 
 // The v2 campus map, REAL (spec 21 §A): react-native-maps on Google tiles (one provider constant,
@@ -23,8 +41,15 @@ import { MAP_PROVIDER, MAP_STYLE } from './map-style';
 //   • me: an ember dot from the foreground engine's fix (only ever drawn on my own screen)
 //   • a friend playing Spotify who shares it: a lime ring + a small Spotify badge (spec 24 §6b)
 //
-// Declutter (spec 24 §3a): below the cluster zoom, venue pins whose labels would overlap on screen
-// collapse to a compact dot (cluster.declutter); live friends on the same spot stack with "+N".
+// Declutter (spec 24 §3a): venues and friends are laid out together in screen points
+// (cluster.layoutMap): friends that would touch on screen share one stack with "+N", a checked-in
+// friend's stack hangs under their venue's pin (or its cluster bubble), a stack never covers a venue
+// label (the label drops to a dot; a dot under a stack waits for the next zoom level), and venue
+// labels that would overlap each other collapse to a compact dot.
+//
+// Taps (R10: the Library pill opened Maya's card): on Android a Marker's hit area is its whole
+// bitmap, so stacks are drawn as tight as their faces and label (no padding wrapper), and venue
+// labels sit ABOVE friend stacks in zIndex: wherever the two could both claim a tap, the pill wins.
 //
 // Following: the camera tracks my fix while `following`; any pan/zoom gesture turns it off (the
 // re-centre button turns it back on).
@@ -35,8 +60,10 @@ export type MeFix = { lat: number; lng: number } | null;
 /** Opening zoom on my fix: a few blocks across. */
 const FOLLOW_DELTA = 0.006;
 const NO_LISTENING: ReadonlySet<string> = new Set();
-/** A cluster bubble's footprint, for declutter. */
-const CLUSTER_PT = 50;
+/** zIndex bands: a compact dot < friend stacks < my / the selected dot < venue labels < cluster bubbles < me. */
+const Z_DOT = 6;
+const Z_DOT_KEPT = 9;
+const Z_FRIENDS = 8;
 
 /**
  * Custom-view markers on Android snapshot their children; an image that loads after the snapshot
@@ -103,7 +130,7 @@ function PlacePin({
       anchor={compact ? { x: 0.5, y: 0.5 } : { x: 0.5, y: 1 }}
       onPress={onPress}
       tracksViewChanges={tracks}
-      zIndex={selected ? 30 : mine ? 20 : 10}
+      zIndex={compact ? (selected || mine ? Z_DOT_KEPT : Z_DOT) : selected ? 30 : mine ? 20 : 10}
       accessibilityLabel={`${place.name}, ${place.live_count != null ? `${formatCount(place.live_count)} here` : mine ? "you're here" : 'fewer than 8 here'}`}>
       {compact ? (
         <View style={styles.dotHit}>
@@ -170,28 +197,34 @@ function stackLabel(names: readonly string[]): string {
   return names.length > 1 ? `${first} +${names.length - 1}` : first;
 }
 
-/** One friend's face, ringed lime with a Spotify badge while they share what they're playing. */
+/**
+ * One friend's face: a white ring, lime while they share what they're playing. In a stack the first
+ * (the representative) sits on top and each next face tucks under the one before it.
+ */
 function Face({
   name,
   url,
-  size,
   listening,
   live,
-  overlap,
+  spotifyBadge,
+  index,
+  count,
 }: {
   name: string;
   url: string | null;
-  size: number;
   listening: boolean;
-  live?: boolean;
-  overlap?: boolean;
+  live: boolean;
+  /** 'left' on the top face, 'top' on a face tucked under another (its left edge is covered). */
+  spotifyBadge: 'left' | 'top' | null;
+  index: number;
+  count: number;
 }) {
   return (
-    <View style={[styles.friendFace, listening && styles.friendFaceListening, overlap && { marginLeft: -10 }]}>
-      <Avatar name={name} url={url} size={size} />
+    <View style={[styles.friendFace, listening && styles.friendFaceListening, index > 0 && styles.faceTucked, { zIndex: count - index }]}>
+      <Avatar name={name} url={url} size={FACE_PT} />
       {live ? <View style={styles.liveDot} /> : null}
-      {listening ? (
-        <View style={[styles.spBadge, live ? styles.spBadgeLeft : styles.spBadgeRight]}>
+      {spotifyBadge ? (
+        <View style={[styles.spBadge, spotifyBadge === 'left' ? styles.spBadgeLeft : styles.spBadgeTop]}>
           <SpotifyLogo size={10} />
         </View>
       ) : null}
@@ -199,57 +232,53 @@ function Face({
   );
 }
 
-/** Friends sharing live location; several on one spot (at this zoom) stack with "+N". */
-function LiveFriendPin({ list, listening, onPress }: { list: FriendLiveLocation[]; listening: ReadonlySet<string>; onPress: () => void }) {
-  const first = list[0];
-  const label = stackLabel(list.map((f) => f.display_name));
-  const sk = `${list.map((f) => `${f.user_id}:${f.avatar_url ?? ''}:${listening.has(f.user_id) ? 1 : 0}`).join(',')}|${label}`;
+/**
+ * Friends that share a spot at this zoom (cluster.layoutMap): up to three faces over "Ana +2",
+ * hanging under their venue / cluster bubble, or centred on a live friend's point. Each face carries
+ * its own live dot and lime ring; the Spotify badge goes on the first listening face drawn, and
+ * stackFaces pulls a listener in front of anyone folded into "+N".
+ */
+function FriendStackPin({
+  stack,
+  listening,
+  onPress,
+}: {
+  stack: FriendStack<MapPerson>;
+  listening: ReadonlySet<string>;
+  onPress: () => void;
+}) {
+  const faces = stackFaces(stack.members, listening);
+  const firstListener = faces.findIndex((f) => listening.has(f.id));
+  const label = stackLabel(stack.members.map((f) => f.name));
+  const sk = `${faces.map((f) => `${f.id}:${f.avatarUrl ?? ''}:${listening.has(f.id) ? 1 : 0}:${f.live ? 1 : 0}`).join(',')}|${label}|${stack.hang}`;
   const tracks = useSettling(sk);
+  const first = stack.members[0];
+  const n = stack.members.length;
+  const where = first.live ? 'sharing live location' : 'checked in nearby';
   return (
     <Marker
       key={remountKey(sk)}
-      coordinate={{ latitude: first.lat, longitude: first.lng }}
-      anchor={{ x: 0.5, y: 0.4 }}
+      coordinate={{ latitude: stack.lat, longitude: stack.lng }}
+      anchor={stackAnchor(stack.hang)}
       onPress={onPress}
       tracksViewChanges={tracks}
-      zIndex={40}
-      accessibilityLabel={`${list.length > 1 ? `${list.length} friends` : first.display_name}, sharing live location${
-        list.some((f) => listening.has(f.user_id)) ? ', listening on Spotify' : ''
+      zIndex={Z_FRIENDS}
+      accessibilityLabel={`${n > 1 ? `${first.name} and ${n - 1} more` : `${first.name}, ${where}`}${
+        stack.members.some((f) => listening.has(f.id)) ? ', listening on Spotify' : ''
       }`}>
-      <View style={styles.friendWrap}>
+      <View style={styles.stack}>
         <View style={styles.faces}>
-          {list.slice(0, 3).map((f, i) => (
-            <Face key={f.user_id} name={f.display_name} url={f.avatar_url} size={30} listening={listening.has(f.user_id)} live={i === 0} overlap={i > 0} />
-          ))}
-        </View>
-        <Text style={styles.friendLabel} numberOfLines={1}>
-          {label}
-        </Text>
-      </View>
-    </Marker>
-  );
-}
-
-function VenueFriendsPin({ list, listening, onPress }: { list: FriendOnMap[]; listening: ReadonlySet<string>; onPress: () => void }) {
-  const first = list[0];
-  // No "· 2m" here: updated_at is the last presence refresh, not when they arrived (spec 24), and a
-  // label that changed every minute re-rendered the bitmap every minute.
-  const label = stackLabel(list.map((f) => f.display_name));
-  const sk = `${list.map((f) => `${f.user_id}:${f.avatar_url ?? ''}:${listening.has(f.user_id) ? 1 : 0}`).join(',')}|${label}`;
-  const tracks = useSettling(sk);
-  return (
-    <Marker
-      key={remountKey(sk)}
-      coordinate={{ latitude: first.lat, longitude: first.lng }}
-      anchor={{ x: 0.5, y: -0.15 }}
-      onPress={onPress}
-      tracksViewChanges={tracks}
-      zIndex={35}
-      accessibilityLabel={`${label} at ${first.place_name}`}>
-      <View style={styles.friendWrap}>
-        <View style={styles.faces}>
-          {list.slice(0, 3).map((f, i) => (
-            <Face key={f.user_id} name={f.display_name} url={f.avatar_url} size={26} listening={listening.has(f.user_id)} overlap={i > 0} />
+          {faces.map((f, i) => (
+            <Face
+              key={f.id}
+              name={f.name}
+              url={f.avatarUrl}
+              listening={listening.has(f.id)}
+              live={f.live}
+              spotifyBadge={i === firstListener ? (i === 0 ? 'left' : 'top') : null}
+              index={i}
+              count={faces.length}
+            />
           ))}
         </View>
         <Text style={styles.friendLabel} numberOfLines={1}>
@@ -292,7 +321,6 @@ export function CampusMap({
   onPlacePress,
   onFriendsPress,
   onLiveFriendPress,
-  onLiveGroupPress,
   listening = NO_LISTENING,
   focus,
   onDragChange,
@@ -312,10 +340,10 @@ export function CampusMap({
   insets: MapInsets;
   onFollowChange: (following: boolean) => void;
   onPlacePress: (p: LivePlace) => void;
-  onFriendsPress: (atVenue: FriendOnMap[]) => void;
+  /** A stack of friends (checked in, live, or both), most recent first. */
+  onFriendsPress: (userIds: string[]) => void;
+  /** A stack of one live friend. */
   onLiveFriendPress: (f: FriendLiveLocation) => void;
-  /** Several live friends stacked on one spot. */
-  onLiveGroupPress?: (list: FriendLiveLocation[]) => void;
   /** Friends whose Spotify is playing and shared with me (friend_activity.now_playing != null). */
   listening?: ReadonlySet<string>;
   /** Pan here once per new key (the "Friends out now" strip). */
@@ -377,47 +405,21 @@ export function CampusMap({
   }, [focus?.key]);
   const dragging = useRef(false);
 
-  const clusters = useMemo(
-    () => clusterPlaces(places.map((p) => ({ ...p, id: p.place_id, count: p.live_count })), region, width),
-    [places, region, width]
-  );
-
-  // Labels that would overlap at this zoom collapse to dots: busiest (and mine / the selected) first.
-  const labelled = useMemo(() => {
-    const singles = clusters.filter((c) => c.kind === 'single').map((c) => c.item);
-    const obstacles = clusters
-      .filter((c) => c.kind === 'cluster')
-      .map((c) => ({ lat: c.lat, lng: c.lng, w: CLUSTER_PT, h: CLUSTER_PT }));
-    return declutter(
-      singles.map((p) => ({
-        id: p.place_id,
-        lat: p.lat,
-        lng: p.lng,
-        name: p.name,
-        count: pinCountLabel(p, p.place_id === myPlaceId),
-        priority: p.place_id === selectedPlaceId ? 1e9 : p.place_id === myPlaceId ? 1e8 : (p.live_count ?? 0),
-      })),
-      region,
-      width,
-      obstacles
-    );
-  }, [clusters, region, width, myPlaceId, selectedPlaceId]);
-
-  // Live friends on the same spot at this zoom: one stacked marker.
-  const liveGroups = useMemo(() => groupByScreen(liveFriends, region, width), [liveFriends, region, width]);
-
-  // Non-sharing friends, grouped per venue (one marker per venue, faces stacked).
-  const venueGroups = useMemo(() => {
-    const live = new Set(liveFriends.map((f) => f.user_id));
-    const by = new Map<string, FriendOnMap[]>();
-    for (const f of venueFriends) {
-      if (live.has(f.user_id)) continue; // a live position wins over the venue
-      const list = by.get(f.place_id);
-      if (list) list.push(f);
-      else by.set(f.place_id, [f]);
-    }
-    return [...by.values()].map((l) => [...l].sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
-  }, [venueFriends, liveFriends]);
+  // Venues and friends laid out together for this zoom (cluster.layoutMap): labels busiest first
+  // (mine / the selected one ahead of all), friends stacked so nothing overlaps.
+  const people = useMemo(() => mapPeople(venueFriends, liveFriends), [venueFriends, liveFriends]);
+  const layout = useMemo(() => {
+    const keep = new Set([myPlaceId, selectedPlaceId].filter((x): x is string => x != null));
+    const venues = places.map((p) => ({
+      ...p,
+      id: p.place_id,
+      count: p.live_count,
+      countLabel: pinCountLabel(p, p.place_id === myPlaceId),
+      priority: p.place_id === selectedPlaceId ? 1e9 : p.place_id === myPlaceId ? 1e8 : (p.live_count ?? 0),
+    }));
+    return layoutMap(venues, people, region, width, keep);
+  }, [places, people, region, width, myPlaceId, selectedPlaceId]);
+  const liveById = useMemo(() => new Map(liveFriends.map((f) => [f.user_id, f])), [liveFriends]);
 
   const onRegionChangeComplete = (r: MapRegion, details?: Details) => {
     setRegion(r);
@@ -454,42 +456,47 @@ export function CampusMap({
       rotateEnabled={false}
       pitchEnabled={false}
       moveOnMarkerPress={false}>
-      {clusters.map((c) =>
-        c.kind === 'single' ? (
+      {layout.clusters.map((c) => {
+        if (c.kind === 'cluster') {
+          return (
+            <ClusterPin
+              key={`cl:${c.key}`}
+              lat={c.lat}
+              lng={c.lng}
+              n={c.items.length}
+              count={c.count}
+              tint={MAP_GROUP_COLOR[groupOf(c.items[0].category)]}
+              onPress={() => {
+                const r = regionFor(c.items, 0.003);
+                if (r) mapRef.current?.animateToRegion(r, 400);
+              }}
+            />
+          );
+        }
+        // a dot a friend stack would cover waits for the next zoom level
+        if (layout.hidden.has(c.item.place_id)) return null;
+        return (
           <PlacePin
             key={c.item.place_id}
             place={c.item}
             mine={c.item.place_id === myPlaceId}
             selected={c.item.place_id === selectedPlaceId}
-            compact={!labelled.has(c.item.place_id)}
+            compact={!layout.labelled.has(c.item.place_id)}
             onPress={() => onPlacePress(c.item)}
           />
-        ) : (
-          <ClusterPin
-            key={`cl:${c.key}`}
-            lat={c.lat}
-            lng={c.lng}
-            n={c.items.length}
-            count={c.count}
-            tint={MAP_GROUP_COLOR[groupOf(c.items[0].category)]}
-            onPress={() => {
-              const r = regionFor(c.items, 0.003);
-              if (r) mapRef.current?.animateToRegion(r, 400);
-            }}
+        );
+      })}
+      {layout.stacks.map((st) => {
+        const solo = st.members.length === 1 ? liveById.get(st.members[0].id) : undefined;
+        return (
+          <FriendStackPin
+            key={`fs:${st.key}`}
+            stack={st}
+            listening={listening}
+            onPress={() => (solo ? onLiveFriendPress(solo) : onFriendsPress(st.members.map((m) => m.id)))}
           />
-        )
-      )}
-      {venueGroups.map((list) => (
-        <VenueFriendsPin key={`vf:${list[0].place_id}`} list={list} listening={listening} onPress={() => onFriendsPress(list)} />
-      ))}
-      {liveGroups.map((list) => (
-        <LiveFriendPin
-          key={`lf:${list.map((f) => f.user_id).join(',')}`}
-          list={list}
-          listening={listening}
-          onPress={() => (list.length > 1 && onLiveGroupPress ? onLiveGroupPress(list) : onLiveFriendPress(list[0]))}
-        />
-      ))}
+        );
+      })}
       {me ? <MePin me={me} /> : null}
     </MapView>
   );
@@ -540,11 +547,13 @@ const styles = StyleSheet.create({
   },
   clusterN: { color: '#1a1426', fontSize: 15, fontWeight: '900', lineHeight: 17 },
   clusterSub: { color: '#6b6480', fontSize: 8.5, fontWeight: '700' },
-  friendWrap: { alignItems: 'center', maxWidth: 120 },
+  // Exactly STACK_H tall and no wider than STACK_W (cluster.stackBox is the collision box and
+  // stackAnchor's fraction is of this height); the 4-pt side padding only keeps badges in the bitmap.
+  stack: { height: STACK_H, maxWidth: STACK_W, paddingHorizontal: 4, alignItems: 'center' },
   faces: { flexDirection: 'row' },
   friendFace: {
     borderRadius: 999,
-    borderWidth: 2.5,
+    borderWidth: FACE_RING,
     borderColor: '#ffffff',
     backgroundColor: '#ffffff',
     shadowColor: '#000',
@@ -553,10 +562,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
-  friendFaceListening: { borderColor: LISTENING_GREEN, borderWidth: 3 },
+  friendFaceListening: { borderColor: LISTENING_GREEN },
+  faceTucked: { marginLeft: -FACE_TUCK },
   spBadge: {
     position: 'absolute',
-    bottom: -3,
     width: 15,
     height: 15,
     borderRadius: 8,
@@ -564,8 +573,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  spBadgeRight: { right: -5 },
-  spBadgeLeft: { left: -5 },
+  spBadgeLeft: { left: -4, bottom: -3 },
+  spBadgeTop: { right: -4, top: 0 },
   liveDot: {
     position: 'absolute',
     right: -2,
@@ -579,6 +588,10 @@ const styles = StyleSheet.create({
   },
   friendLabel: {
     marginTop: 2,
+    height: STACK_LABEL_H,
+    lineHeight: STACK_LABEL_H,
+    includeFontPadding: false,
+    maxWidth: STACK_W - 8,
     color: '#1a1426',
     fontSize: 10,
     fontWeight: '800',

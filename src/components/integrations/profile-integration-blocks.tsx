@@ -18,7 +18,7 @@ import { NowPlayingCard, openOnSpotify, SpotifyLogo } from '@/components/integra
 import { Icon } from '@/components/ui/icon';
 import { Fonts } from '@/constants/theme';
 import { useFitnessConnection } from '@/hooks/use-fitness-connection';
-import { friendNowPlayingToTrack, useFriendNowPlaying } from '@/hooks/use-friend-now-playing';
+import { friendNowPlayingToTrack, useFriendNowPlaying, type FriendNowPlaying } from '@/hooks/use-friend-now-playing';
 import { useMotionActive } from '@/hooks/use-motion-active';
 import { useMyNowPlaying } from '@/hooks/use-my-now-playing';
 import { useProfileWeek } from '@/hooks/use-profile-week';
@@ -103,8 +103,18 @@ export const LISTENING_GREEN = '#1ed760';
  * app open or locked in, read in the last 2 minutes (0343). No progress bar: the server keeps no
  * playback position (only track/artist/art/link), by design.
  */
-export function FriendListeningBlock({ userId, style }: { userId: string; style?: StyleProp<ViewStyle> }) {
-  const track = friendNowPlayingToTrack(useFriendNowPlaying(userId));
+export function FriendListeningBlock({
+  userId,
+  track: given,
+  style,
+}: {
+  userId: string;
+  /** Use this song instead of friend_activity's (the map's dev fixtures); the store is not read then. */
+  track?: FriendNowPlaying | null;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const fromStore = useFriendNowPlaying(given === undefined ? userId : null);
+  const track = friendNowPlayingToTrack(given === undefined ? fromStore : given);
   if (!track) return null;
   return (
     <View style={[styles.listen, style]} accessibilityLabel={`Listening now: ${track.title}${track.artist ? ` by ${track.artist}` : ''}`}>
