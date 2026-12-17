@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { FriendListeningBlock, LISTENING_GREEN } from '@/components/integrations/profile-integration-blocks';
 import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
@@ -10,13 +11,13 @@ import { openDmThread, sendDm } from '@/lib/api/dm';
 import { notifyFriendComing } from '@/lib/api/presence';
 import { useAuth } from '@/lib/auth/auth-context';
 import { walkEstimate } from '@/lib/campus-geo';
-import { openDirections } from '@/lib/directions';
 import { useLocationEngine } from '@/lib/location/engine';
 import { startLockIn } from '@/lib/lockin-start';
 import { supabase } from '@/lib/supabase';
 import type { FitnessActivity, LockInCategory } from '@/types/database';
 
 import { V2, V2_CATEGORY } from '../tokens';
+import { isFixtureUser } from './map-fixtures';
 import { companionsLine, destination, firstName, lockinLine, type MapFriend } from './map-friends';
 
 // THE FRIEND CARD (spec 23 §1–§2; mocks approved Dec 15). Opened from a bubble, the "Friends out now"
@@ -31,6 +32,9 @@ import { companionsLine, destination, firstName, lockinLine, type MapFriend } fr
 //   buttons   [Join] · Directions · Message
 //             Join: they're locked in at a spot → start my lock-in there + tell them I'm coming.
 //   walk      "About a 4 min walk · 320 m" from my own fresh fix (campus-geo.walkEstimate).
+//   music     spec 24 §6b, mock C: while they play Spotify and share it, the avatar ring turns lime and
+//             the "Listening now" block (profile-integration-blocks' FriendListeningBlock, the same one
+//             their profile shows) sits under the header.
 //
 // Directions go to their LIVE point only while they share it with me; otherwise to the venue centroid.
 // No rank UI here (Noah's rule): facts are streak, program, patron — all about them, none comparative.
@@ -83,6 +87,7 @@ export function FriendQuickCard({
   nearby,
   nearPlaceName,
   muted,
+  listening = false,
   onToggleMute,
   onClose,
   onSelect,
@@ -92,6 +97,8 @@ export function FriendQuickCard({
   /** For a live friend who isn't checked in: the venue nearest their point. */
   nearPlaceName: string | null;
   muted: boolean;
+  /** Playing on Spotify and sharing it with me: the lime ring. */
+  listening?: boolean;
   onToggleMute: (friend: MapFriend, muted: boolean) => void;
   onClose: () => void;
   onSelect: (f: MapFriend) => void;
@@ -133,12 +140,18 @@ export function FriendQuickCard({
   const live = f.live != null;
   const tint = live ? LIVE : ((f.place && V2_CATEGORY[f.place.category as keyof typeof V2_CATEGORY]) ?? V2.legend);
   const others = nearby.filter((n) => n.userId !== f.userId);
+  // Dev map fixtures (spec 24 §3a): a made-up friend. Nothing may be sent to or saved about them.
+  const fixture = isFixtureUser(f.userId);
 
   // ── Join: only while they are locked in at a spot ──
   const lockCat = f.lockin?.category as LockInCategory | null | undefined;
   const canJoin = !!(f.lockin && f.place && lockCat && LOCKIN_CATEGORIES.includes(lockCat));
 
   function onJoin() {
+    if (fixture) {
+      setAct('error');
+      return;
+    }
     if (f.place && lockCat) {
       notifyFriendComing(f.userId, f.place.id).catch(() => {});
       const a = f.lockin?.activity;
@@ -155,6 +168,10 @@ export function FriendQuickCard({
   async function sendQuickPing() {
     const body = draft.trim();
     if (!body || act === 'busy') return;
+    if (fixture) {
+      setAct('error');
+      return;
+    }
     setAct('busy');
     try {
       const thread = await openDmThread(f.userId);
@@ -167,9 +184,19 @@ export function FriendQuickCard({
   }
 
   const pingNote =
-    act === 'sent' ? `Sent to ${firstName(f.name)}` : act === 'error' ? "Couldn't send that. Try again." : null;
+    act === 'sent'
+      ? `Sent to ${firstName(f.name)}`
+      : act === 'error'
+        ? fixture
+          ? 'Fixture friend: nothing sent'
+          : "Couldn't send that. Try again."
+        : null;
 
   const go = (path: '/dm/[friendId]' | '/friend-profile') => {
+    if (fixture) {
+      setAct('error');
+      return;
+    }
     onClose();
     if (path === '/dm/[friendId]') router.push({ pathname: '/dm/[friendId]', params: { friendId: f.userId } });
     else router.push({ pathname: '/friend-profile', params: { userId: f.userId } });
@@ -208,7 +235,7 @@ export function FriendQuickCard({
               accessibilityRole="button"
               accessibilityLabel={`${f.name}'s profile`}
               accessibilityHint="Long-press to mute arrival alerts">
-              <View style={[styles.ring, { borderColor: tint, shadowColor: tint }]}>
+              <View style={[styles.ring, { borderColor: listening ? LISTENING_GREEN : tint, shadowColor: listening ? LISTENING_GREEN : tint }]}>
                 <MatchAvatar name={f.name} avatarUrl={f.avatarUrl} size={58} live={live} />
               </View>
             </Pressable>
@@ -239,6 +266,9 @@ export function FriendQuickCard({
               </View>
             ) : null}
           </View>
+
+          {/* Renders nothing unless friend_activity returned a song for them (fixtures have none). */}
+          {listening && !fixture ? <FriendListeningBlock userId={f.userId} style={styles.listening} /> : null}
 
           {facts.length > 0 ? (
             <View style={styles.facts}>
@@ -293,7 +323,7 @@ export function FriendQuickCard({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={directionsLabel}
-                onPress={() => void openDirections(dest)}
+                onPress={() => { onClose(); router.push({ pathname: '/directions', params: { userId: f.userId, name: firstName(f.name), label: dest.label, lat: String(dest.lat), lng: String(dest.lng) } }); }}
                 style={styles.action}>
                 <Icon name="compass" size={15} color={V2.ink} />
                 <Text style={styles.actionText}>Directions</Text>
@@ -370,6 +400,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 0 },
   },
   mutedTag: { alignSelf: 'flex-start', padding: 4, opacity: 0.8 },
+  listening: { marginTop: 12 },
   name: { color: V2.ink, fontSize: 17, fontWeight: '800' },
   handle: { color: V2.dim, fontSize: 12.5, marginTop: 1 },
   atRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 5 },

@@ -9,6 +9,7 @@ import { VenueInsightsAsk } from '@/components/faculty/venue-insights-ask';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { useCampusVerified } from '@/hooks/use-campus-verified';
+import { useFriendActivity } from '@/hooks/use-friend-activity';
 import {
   getFriendLiveLocations,
   LiveLocationUnavailableError,
@@ -46,6 +47,7 @@ import { FriendQuickCard } from './friend-card';
 import { buildMapFriends, nearestPlaceName, sortFriendsOut, type MapFriend } from './map-friends';
 import { FriendsOutStrip } from './friends-out-strip';
 import { MapHeader } from './map-header';
+import { fixtureFriendsOnMap, fixtureLiveFriends, fixtureNowPlaying, fixturePlaces, isFixtureUser, useMapFixtures } from './map-fixtures';
 import { MapGhostIcon, MapGhostOnIcon, MapRecenterActiveIcon, MapRecenterIcon } from './map-icons';
 import { MAP_CHROME } from './map-style';
 import { PlaceSheet } from './place-sheet';
@@ -95,6 +97,8 @@ export function MapScreenV2() {
   useLocationEngineHost(userId, verified);
   const engine = useLocationEngine();
   const ghost = verified && engine.ghost;
+  // Dev-only (spec 24 §3a): venue counts + friends come from map-fixtures.ts, in memory. Never in a release build.
+  const fixtures = useMapFixtures();
 
   const [focused, setFocused] = useState(false);
   const [places, setPlaces] = useState<LivePlace[]>([]);
@@ -142,9 +146,11 @@ export function MapScreenV2() {
       return;
     }
     try {
-      const [p, f] = verified
-        ? await Promise.all([fetchPlaceLiveCounts(), fetchFriendsOnMap()])
-        : [await fetchPlaceLiveCounts(), [] as FriendOnMap[]];
+      const [p, f] = fixtures
+        ? [fixturePlaces(await fetchPlaceLiveCounts().catch(() => [])), fixtureFriendsOnMap()]
+        : verified
+          ? await Promise.all([fetchPlaceLiveCounts(), fetchFriendsOnMap()])
+          : [await fetchPlaceLiveCounts(), [] as FriendOnMap[]];
       setPlaces(p);
       setFriends(f);
       setUnavailable(p.length === 0);
@@ -154,16 +160,16 @@ export function MapScreenV2() {
     } finally {
       setLoading(false);
     }
-  }, [userId, verified]);
+  }, [userId, verified, fixtures]);
 
   const loadLive = useCallback(async () => {
     if (!userId || !verified) return;
     try {
-      setLiveFriends(await getFriendLiveLocations());
+      setLiveFriends(fixtures ? fixtureLiveFriends() : await getFriendLiveLocations());
     } catch {
       // keep the last positions until the next tick
     }
-  }, [userId, verified]);
+  }, [userId, verified, fixtures]);
 
   useFocusEffect(
     useCallback(() => {
@@ -226,6 +232,17 @@ export function MapScreenV2() {
     [canSeeFriends, friends, liveFriends],
   );
   const byId = useMemo(() => new Map(allMapFriends.map((f) => [f.userId, f])), [allMapFriends]);
+  // The Spotify ring (spec 24 §6b): friend_activity's now_playing is non-null only for a friend who
+  // is playing AND shares it (the server applies show_now_playing + friendship). Same shared store
+  // and 60 s poll the friends list uses; nothing extra is fetched for fixture friends.
+  const activity = useFriendActivity(fixtures ? [] : allMapFriends.map((f) => f.userId));
+  const listening = useMemo<ReadonlySet<string>>(
+    () =>
+      fixtures
+        ? new Set(fixtureNowPlaying().keys())
+        : new Set(Object.values(activity).filter((a) => a.now_playing != null).map((a) => a.user_id)),
+    [fixtures, activity]
+  );
   const cardFriend = card ? (byId.get(card.friendId) ?? null) : null;
   const cardNearby = card ? card.nearbyIds.map((id) => byId.get(id)).filter((f): f is MapFriend => f != null) : [];
   const openCard = (ids: string[]) => {
@@ -320,6 +337,10 @@ export function MapScreenV2() {
   }
 
   async function toggleMute(f: MapFriend, mute: boolean) {
+    if (isFixtureUser(f.userId)) {
+      setToast('Fixture friend: nothing saved');
+      return;
+    }
     const prev = mutes;
     const next = new Set(mutes);
     if (mute) next.add(f.userId);
@@ -369,6 +390,8 @@ export function MapScreenV2() {
           }}
           onFriendsPress={(list) => openCard(list.map((f) => f.user_id))}
           onLiveFriendPress={openFriend}
+          onLiveGroupPress={(list) => openCard(list.map((f) => f.user_id))}
+          listening={listening}
           focus={focus}
           onDragChange={setDragging}
         />
@@ -536,6 +559,7 @@ export function MapScreenV2() {
         nearby={cardNearby}
         nearPlaceName={cardFriend?.live && !cardFriend.place ? nearestPlaceName(cardFriend.live.lat, cardFriend.live.lng, places) : null}
         muted={cardFriend ? mutes.has(cardFriend.userId) : false}
+        listening={cardFriend ? listening.has(cardFriend.userId) : false}
         onToggleMute={(f, m) => void toggleMute(f, m)}
         onClose={() => setCard(null)}
         onSelect={(f) => setCard((c) => (c ? { ...c, friendId: f.userId } : c))}

@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { SecondaryButton } from '@/components/ui/secondary-button';
 import { Toggle } from '@/components/ui/toggle';
+import { MAP_FIXTURES_AVAILABLE, setMapFixturesEnabled, useMapFixtures } from '@/components/v2/map/map-fixtures';
 import { ECONOMY_V2_ENABLED } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import {
@@ -48,6 +49,7 @@ export function DevTools({ devOverride, setDevOverride, groups, isDev = false }:
   // all. Since mock 213 the division is most of what the badge DRAWS (chevron count, shoulder
   // studs, wing-ticks, crown spike), so "step through ranks and divisions" needs all three.
   const [division, setDivision] = useState(3);
+  const mapFixtures = useMapFixtures();
 
   // Dev builds, OR a dev account on a release build. Internal testing runs release binaries, where
   // __DEV__ is false — gating on it alone hid "Revoke Flame Pass" from exactly the build the pass is
@@ -88,6 +90,14 @@ export function DevTools({ devOverride, setDevOverride, groups, isDev = false }:
         <Text style={styles.label}>Simulate active membership</Text>
         <Toggle value={devOverride} onValueChange={setDevOverride} />
       </View>
+      {/* Spec 24 §3a: the Map tab paints in-memory fixtures (~1,000 people, 12 friends). Only in a
+          dev build started with EXPO_PUBLIC_MAP_FIXTURES=1; nothing is written anywhere. */}
+      {MAP_FIXTURES_AVAILABLE ? (
+        <View style={styles.row}>
+          <Text style={styles.label}>Map fixtures</Text>
+          <Toggle value={mapFixtures} onValueChange={setMapFixturesEnabled} />
+        </View>
+      ) : null}
       {/* Reset only (CODE_PROMPT_android_iap_test §4b): the Pass is only ever granted by a real
           purchase through the webhook. This returns the account to pre-purchase so that purchase
           can be run again — without clearing the Level 0 claim the stipend would never re-drop. */}

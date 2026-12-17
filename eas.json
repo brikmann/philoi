@@ -114,6 +114,13 @@
       "android": {
         "buildType": "apk"
       }
+    },
+    "simulator-fixtures": {
+      "extends": "simulator",
+      "env": {
+        "EXPO_PUBLIC_MAP_FIXTURES": "1",
+        "EXPO_PUBLIC_QA_FIXTURES_BUILD": "1"
+      }
     }
   },
   "submit": {

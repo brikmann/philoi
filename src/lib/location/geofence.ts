@@ -5,6 +5,8 @@
 // registry centre + radius_m (the same circle set_presence snaps to, 0308 §3). Distances use the
 // equirectangular approximation set_presence uses: exact enough at campus scale (< 2 km).
 
+import type { Sample } from './checkin-machine';
+
 const M_PER_DEG = 111320;
 
 /** GeoJSON Polygon: rings of [lng, lat]; ring 0 is the outer boundary, the rest are holes. */
@@ -129,4 +131,25 @@ export function fenceAt(lat: number, lng: number, fences: readonly PlaceFence[])
     }
   }
   return (strict ?? grace)?.f ?? null;
+}
+
+/**
+ * One device fix as the check-in machine sees it: which venue contains it, and how far past the
+ * checked-in venue's zone it is. The engine's evaluate() and scripts/sim-presence.test.ts both build
+ * the machine's input here, so the simulation runs the app's exact geometry.
+ */
+export function sampleFor(
+  t: number,
+  fix: { lat: number; lng: number; accuracy: number | null },
+  fences: readonly PlaceFence[],
+  checkedIn: string | null
+): Sample {
+  const inside = fenceAt(fix.lat, fix.lng, fences);
+  const checkedFence = checkedIn ? fences.find((f) => f.id === checkedIn) : undefined;
+  return {
+    t,
+    accuracy: fix.accuracy,
+    insideId: inside?.id ?? null,
+    pastCheckedInEdgeM: checkedFence ? metresPastZone(checkedFence, fix.lat, fix.lng) : null,
+  };
 }

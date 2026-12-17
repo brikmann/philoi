@@ -23,7 +23,7 @@ import {
   type BackgroundPermission,
 } from './background-checkin';
 import { adopt, INITIAL_CHECKIN_STATE, pause, step, type CheckInState } from './checkin-machine';
-import { fenceAt, metresPastZone, type PlaceFence } from './geofence';
+import { sampleFor, type PlaceFence } from './geofence';
 import { fetchPlaceFences } from './place-fences';
 
 // THE FOREGROUND LOCATION ENGINE (spec 21 §B + §C). One module-level singleton, so there is exactly
@@ -308,14 +308,7 @@ export async function refreshLocationSharing(): Promise<MyLocationSharing> {
 async function evaluate(now: number) {
   const fix = snap.fix;
   if (!fix || snap.ghost || writing || snap.fences.length === 0) return;
-  const inside = fenceAt(fix.lat, fix.lng, snap.fences);
-  const checkedFence = machine.checkedIn ? snap.fences.find((f) => f.id === machine.checkedIn) : undefined;
-  const { state, action } = step(machine, {
-    t: now,
-    accuracy: fix.accuracy,
-    insideId: inside?.id ?? null,
-    pastCheckedInEdgeM: checkedFence ? metresPastZone(checkedFence, fix.lat, fix.lng) : null,
-  });
+  const { state, action } = step(machine, sampleFor(now, fix, snap.fences, machine.checkedIn));
   if (!action) {
     machine = state;
     if (!appActive) persistState();
