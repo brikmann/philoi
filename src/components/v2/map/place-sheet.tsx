@@ -31,7 +31,8 @@ import { V2, V2_CATEGORY, V2_CATEGORY_LABEL, V2_EMBER_GRADIENT, type PlaceCatego
 //               unblocked). No floor/area: presence has no such field.
 //   Posted here get_place_feed (0327): anyone's post made here, each by its own audience through
 //               can_see_agora_post, rooms excluded. The grid hides when there's nothing (or no 0327).
-//   actions     Lock in here (→ /lock-in with the place pre-filled) · Directions (→ /directions).
+//   actions     Lock in here (→ /lock-in with the place pre-filled) · Directions (→ /directions);
+//               Post from here (→ /compose with the place tagged) sits beside the Posted here heading.
 //
 // PRIVACY. Only friends are ever shown as people. Everyone else is place_live_counts' aggregate
 // (null under 8, never painted as a number) or a 0–3 busy level. No ranks.
@@ -216,6 +217,11 @@ export function PlaceSheet({
       params: { place: place.place_id, placeName: place.name, placeCategory: place.category },
     });
   };
+  // "Post from here": the composer with this place already tagged (compose.tsx reads place + placeName).
+  const postFromHere = () => {
+    onClose();
+    router.push({ pathname: '/compose', params: { place: place.place_id, placeName: place.name } });
+  };
   const directions = () => {
     onClose();
     router.push({
@@ -349,10 +355,21 @@ export function PlaceSheet({
               </Pressable>
             ) : null}
 
-            {/* posted here */}
+            {/* posted here, with "Post from here" beside the heading so it shows even before anyone posts */}
+            <View style={styles.postedHead}>
+              <Text style={[styles.section, { marginBottom: 0 }]}>Posted here</Text>
+              <Pressable
+                onPress={postFromHere}
+                accessibilityRole="button"
+                accessibilityLabel={`Post from ${place.name}`}
+                hitSlop={8}
+                style={styles.postHere}>
+                <Ionicons name="add" size={15} color={V2.ink} />
+                <Text style={styles.postHereText}>Post from here</Text>
+              </Pressable>
+            </View>
             {posts.length > 0 ? (
               <>
-                <Text style={styles.section}>Posted here</Text>
                 <View style={styles.grid}>
                   {postRows.map((row, ri) => (
                     <View key={ri} style={styles.gridRow}>
@@ -456,6 +473,19 @@ const styles = StyleSheet.create({
   face: { borderRadius: 15, borderWidth: 2, borderColor: V2.bg },
   friendsText: { color: V2.dim, fontSize: 12.5, fontWeight: '600', flex: 1 },
   section: { color: V2.ink, fontSize: 14, fontWeight: '800', marginBottom: 8 },
+  postedHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  postHere: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 30,
+    paddingHorizontal: 12,
+    borderRadius: 15,
+    backgroundColor: V2.cardSolid,
+    borderWidth: 1,
+    borderColor: V2.line,
+  },
+  postHereText: { color: V2.ink, fontSize: 13, fontWeight: '800' },
   grid: { gap: 4 },
   gridRow: { flexDirection: 'row', gap: 4 },
   postBlank: { flex: 1 },
