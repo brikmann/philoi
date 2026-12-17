@@ -1,13 +1,13 @@
 import { Image } from 'expo-image';
 import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AgoraAchievementPicker, AgoraLockInPicker, type AchievementChoice } from '@/components/agora/agora-pickers';
 import { formatBytes } from '@/components/chat/chat-attachments';
-import { ChatAttachSheet, type ChatAttachOption } from '@/components/v2/chat/attach-sheet';
+import { GifPickerSheet } from '@/components/gif/gif-picker-sheet';
+import { ChatAttachSheet, ChatAttachTray, type ChatAttachOption } from '@/components/v2/chat/attach-sheet';
 import { afterglowBody, cheerBody, liveLocationBody, pollBody, sessionBody } from '@/components/v2/chat/dm-cards';
 import { AfterglowPickerSheet, LiveLocationSheet, PollSheet, VoiceSheet } from '@/components/v2/chat/dm-share-sheets';
 import { sharedLocationBody } from '@/components/v2/chat/shared-location';
@@ -39,19 +39,20 @@ import {
   type ChatAttachKind,
   type ChatScope,
 } from '@/lib/api/chat';
-import { fetchProfileIdentity } from '@/lib/api/identity';
 import { LiveLocationUnavailableError, shareLiveLocationWith, type SharingMinutes } from '@/lib/api/live-location';
 import { getErrorMessage } from '@/lib/errors';
+import { gifBody, GIPHY_ENABLED, type GiphyGif } from '@/lib/giphy';
 import { isNightlifeHours } from '@/lib/nightlife-hours';
 import type { LivePlace } from '@/lib/api/presence';
 import type { AgoraItem } from '@/types/database';
-import type { Anthem } from '@/types/social';
 
 // THE CHAT COMPOSER — the Agora composer's attach row, sending into a thread (0284, mock 306).
 //
 // The campfire's pill-on-a-shelf input stays exactly as the DM had it; what's new is the clip
 // beside it, which opens the same media row the Agora post composer has: Photo · Camera · Video ·
-// File · Session · Reward · Anthem. Session and Reward are the Agora's OWN pickers
+// File · Session · Reward. (Anthem is gone from every chat tray, spec 24 §9: it lives on the
+// identity card only. An anthem someone already sent still renders, chat-attachments.tsx.)
+// Session and Reward are the Agora's OWN pickers
 // (agora-pickers.tsx), not copies. A DM has no Reward: the economy is retired, and rewards are gone
 // from DMs entirely (the forest room still offers it).
 //
@@ -71,8 +72,11 @@ import type { Anthem } from '@/types/social';
 // as TEXT bodies (dm-cards.tsx) through `sendBody`, so they work with or without 0284 (Log rides as
 // a real session attachment only when 0284 is there). Camera · Photos · File need 0284's
 // chat-media; Video also needs CHAT_VIDEO_ENABLED; Voice needs the voice migration
-// (supabase/pending/chat_voice_messages.sql — asked once via chatVoiceSupported). GIF has no server
-// home (no GIF provider) yet.
+// (supabase/pending/chat_voice_messages.sql — asked once via chatVoiceSupported).
+//
+// spec 24 §8/§9 (mock F): the v2 (+) and its sheet are gone. The tray is ChatAttachTray, a row of
+// pills over the field, the same component the campfire draws. GIF is GIPHY (lib/giphy.ts), sent as
+// a text body like the cards above, so it needs no server change and an old build shows a link.
 
 /** A tray tile the composer finishes itself (the sheet finishes the venue Spot). */
 type PickKey = Exclude<ChatAttachOption, 'location'>;
@@ -81,8 +85,7 @@ type Staged =
   | { id: string; kind: 'image'; uri: string; width?: number }
   | { id: string; kind: 'file'; uri: string; name: string; bytes: number | null; type: { ext: string; mime: string } }
   | { id: string; kind: 'video'; video: PreparedAgoraVideo }
-  | { id: string; kind: 'share'; slot: 'lockin' | 'achievement'; choice: AchievementChoice }
-  | { id: string; kind: 'anthem'; anthem: Anthem };
+  | { id: string; kind: 'share'; slot: 'lockin' | 'achievement'; choice: AchievementChoice };
 
 export function ChatComposer({
   scope,
@@ -115,23 +118,24 @@ export function ChatComposer({
   /** After a send landed — the caller refetches so the bubble shows even if the socket is asleep. */
   onSent: () => Promise<void> | void;
   /**
-   * v2 (UI_V2 · agent 10): the clip becomes a (+) that opens the full attachment picker
-   * (components/v2/chat/attach-sheet.tsx) instead of the horizontal tray. Absent = the v1 composer,
+   * v2 (UI_V2 · agent 10, spec 24 §9): the clip gives way to ChatAttachTray, the pill row over the
+   * field (components/v2/chat/attach-sheet.tsx) — no (+). Absent = the v1 composer,
    * unchanged. `onChallenge` wires the Challenge tile; without it that tile is disabled. `friend`
    * (a DM) is who Live location shares with; without it that tile isn't drawn.
    */
   v2?: { onChallenge?: () => void; friend?: { id: string; name: string } };
 }) {
-  const router = useRouter();
   const [draft, setDraft] = useState(initialDraft ?? '');
   const [staged, setStaged] = useState<Staged[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  // The tray's Spot pill opens the attach sheet straight on its place picker.
+  const [spotOpen, setSpotOpen] = useState(false);
   const [picker, setPicker] = useState<'lockin' | 'achievement' | null>(null);
   // The DM tray's follow-up sheets (dm-share-sheets.tsx) and the one-line notice above the shelf.
-  const [share, setShare] = useState<'live' | 'poll' | 'afterglow' | 'voice' | null>(null);
-  // Sampled when the (+) opens, not per render: Afterglow clip exists only inside nightlife hours.
-  const [night, setNight] = useState(false);
+  const [share, setShare] = useState<'live' | 'poll' | 'afterglow' | 'voice' | 'gif' | null>(null);
+  // Sampled once when the composer mounts, not per render: Afterglow clip exists only inside
+  // nightlife hours.
+  const [night] = useState(isNightlifeHours);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -334,24 +338,6 @@ export function ChatComposer({
     ]);
   }
 
-  async function toggleAnthem() {
-    if (staged.some((s) => s.kind === 'anthem')) {
-      setStaged((prev) => prev.filter((s) => s.kind !== 'anthem'));
-      return;
-    }
-    if (!userId) return;
-    const row = await fetchProfileIdentity(userId).catch(() => null);
-    const anthem = row?.anthem?.title ? row.anthem : null;
-    if (!anthem) {
-      Alert.alert('No anthem yet', 'Pick your anthem on your identity card, then share it from here.', [
-        { text: 'Not now', style: 'cancel' },
-        { text: 'Set my anthem', onPress: () => router.push('/edit-identity') },
-      ]);
-      return;
-    }
-    stage([{ id: Crypto.randomUUID(), kind: 'anthem', anthem }]);
-  }
-
   /**
    * One text body, sent on whichever path this server has: chat_send with 0284, the caller's
    * dm_send without. The tray's card shares (dm-cards.tsx) and the venue Spot all travel this way,
@@ -455,35 +441,30 @@ export function ChatComposer({
     setShare(null);
   }
 
-  function openSheet() {
-    setNight(isNightlifeHours());
-    setSheetOpen(true);
+  /** spec 24 §8 · a GIPHY pick, sent as its text body (lib/giphy.ts). Throws so the picker stays. */
+  async function sendGif(gif: GiphyGif) {
+    await sendBody(gifBody(gif), 'Could not send the GIF');
   }
 
   /**
-   * What the v2 picker can actually send on this server; everything else is drawn disabled.
-   *   · camera / photos / file need 0284's private chat-media bucket — no bucket in prod today is
-   *     private to a DM's two members, and a world-listable public bucket is not where a DM photo goes.
+   * What the v2 tray can actually send on this server. Hidden = this chat can't send it at all, so
+   * the pill isn't drawn; disabled = not right now (dimmed).
+   *   · camera / photos / file need 0284's private chat-media bucket.
    *   · video also needs chat-video-playback-url deployed and CHAT_VIDEO_ENABLED.
    *   · voice needs audio/mp4 on chat-media + the freeze's 'voice' arm (chatVoiceSupported).
-   *   · gif needs a GIF provider + key. None exists.
+   *   · gif needs EXPO_PUBLIC_GIPHY_KEY in the build.
    */
-  const v2Disabled: ChatAttachOption[] = [
-    ...(!rich || left <= 0 ? (['camera', 'photos', 'file'] as const) : []),
-    ...(!videoOn || sending ? (['video'] as const) : []),
-    ...(!voiceOn || sending ? (['voice'] as const) : []),
+  const v2Hidden: ChatAttachOption[] = [
+    ...(!rich ? (['camera', 'photos', 'file'] as const) : []),
+    ...(!videoOn ? (['video'] as const) : []),
+    ...(!voiceOn ? (['voice'] as const) : []),
     ...(!v2?.onChallenge ? (['challenge'] as const) : []),
-    'gif',
+    ...(!GIPHY_ENABLED ? (['gif'] as const) : []),
   ];
-  /**
-   * The sheet has just started closing when this fires. On iOS a second Modal (or the native image /
-   * document picker) presented while the first is still animating out is silently dropped, so every
-   * follow-up waits for the dismiss. Android doesn't need it.
-   */
-  function pickV2(key: PickKey) {
-    if (Platform.OS === 'ios') setTimeout(() => runPick(key), 450);
-    else runPick(key);
-  }
+  const v2Disabled: ChatAttachOption[] = [
+    ...(left <= 0 ? (['camera', 'photos', 'file'] as const) : []),
+    ...(sending ? (['video', 'voice', 'gif'] as const) : []),
+  ];
 
   function runPick(key: PickKey) {
     if (key === 'camera') void takePhoto();
@@ -496,6 +477,7 @@ export function ChatComposer({
     else if (key === 'poll') setShare('poll');
     else if (key === 'afterglow') setShare('afterglow');
     else if (key === 'voice') setShare('voice');
+    else if (key === 'gif') setShare('gif');
     else if (key === 'cheer') void sendBody(cheerBody(), 'Could not send the cheer').catch(() => {});
   }
 
@@ -548,11 +530,8 @@ export function ChatComposer({
           setUploading(0);
           const key = await uploadAgoraVideo(s.video, setUploading);
           inputs.push({ kind: 'video', ref_id: null, key });
-        } else if (s.kind === 'share') {
-          inputs.push({ kind: s.choice.kind as ChatAttachKind, ref_id: s.choice.refId, key: s.choice.key });
         } else {
-          // The server freezes the anthem from your identity card; nothing of it travels from here.
-          inputs.push({ kind: 'anthem', ref_id: null, key: null });
+          inputs.push({ kind: s.choice.kind as ChatAttachKind, ref_id: s.choice.refId, key: s.choice.key });
         }
       }
       await chatSend(scope, roomId, body, inputs);
@@ -576,7 +555,6 @@ export function ChatComposer({
 
   const hasLockin = staged.some((s) => s.kind === 'share' && s.slot === 'lockin');
   const hasReward = staged.some((s) => s.kind === 'share' && s.slot === 'achievement');
-  const hasAnthem = staged.some((s) => s.kind === 'anthem');
   const hasPhoto = staged.some((s) => s.kind === 'image');
   const hasFile = staged.some((s) => s.kind === 'file');
   const hasVideo = staged.some((s) => s.kind === 'video') || preparing !== null;
@@ -625,15 +603,9 @@ export function ChatComposer({
               </View>
             ) : (
               <View key={s.id} style={styles.stagedChip}>
-                <Icon
-                  name={s.kind === 'anthem' ? 'music' : s.slot === 'lockin' ? 'session' : 'reward'}
-                  size={15}
-                  color={Colors.navEmber2}
-                />
+                <Icon name={s.slot === 'lockin' ? 'session' : 'reward'} size={15} color={Colors.navEmber2} />
                 <Text style={styles.stagedChipText} numberOfLines={1}>
-                  {s.kind === 'anthem'
-                    ? `${s.anthem.title}${s.anthem.artist ? ` — ${s.anthem.artist}` : ''}`
-                    : s.choice.label}
+                  {s.choice.label}
                 </Text>
                 <Pressable onPress={() => remove(s.id)} disabled={sending} hitSlop={8} accessibilityLabel="Remove">
                   <Icon name="close" size={14} color={Colors.spaceDim} />
@@ -645,7 +617,7 @@ export function ChatComposer({
       ) : null}
 
       {rich && trayOpen && !v2 ? (
-        // Scrolls rather than squeezes: seven buttons at flex:1 on a small phone cut "Session" to
+        // Scrolls rather than squeezes: six buttons at flex:1 on a small phone cut "Session" to
         // "Sess…". With room to spare they still stretch to fill the row (flexGrow on each).
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tray}>
           <TrayButton icon="photo" label="Photo" on={hasPhoto} disabled={left <= 0} onPress={() => void pickPhotos()} />
@@ -664,7 +636,6 @@ export function ChatComposer({
           {rewardsOn ? (
             <TrayButton icon="reward" label="Reward" on={hasReward} onPress={() => setPicker('achievement')} />
           ) : null}
-          <TrayButton icon="music" label="Anthem" on={hasAnthem} onPress={() => void toggleAnthem()} />
         </ScrollView>
       ) : null}
 
@@ -675,19 +646,28 @@ export function ChatComposer({
         </View>
       ) : null}
 
+      {v2 ? (
+        // spec 24 §9 · the tray IS the composer's attach row now: no (+). Dark until the room resolves.
+        <View pointerEvents={roomId ? 'auto' : 'none'} style={!roomId && styles.trayDark}>
+          <ChatAttachTray
+            onPick={runPick}
+            onLiveLocation={v2.friend ? () => runPick('live_location') : undefined}
+            onSpot={rich || onSendText ? () => setSpotOpen(true) : undefined}
+            night={night}
+            hidden={v2Hidden}
+            disabled={v2Disabled}
+            extras={
+              rewardsOn
+                ? [{ key: 'reward', label: 'Reward', icon: 'reward', on: hasReward, onPress: () => setPicker('achievement') }]
+                : []
+            }
+          />
+        </View>
+      ) : null}
+
       <View style={styles.inputRow}>
         {leading}
-        {v2 ? (
-          <Pressable
-            onPress={openSheet}
-            disabled={!roomId}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel="Attach"
-            style={[styles.round, styles.roundQuiet]}>
-            <Icon name="plus" size={18} color={Colors.ink} />
-          </Pressable>
-        ) : rich ? (
+        {!v2 && rich ? (
           <Pressable
             onPress={() => setTrayOpen((v) => !v)}
             hitSlop={6}
@@ -725,39 +705,12 @@ export function ChatComposer({
 
       {v2 ? (
         <ChatAttachSheet
-          visible={sheetOpen}
-          onClose={() => setSheetOpen(false)}
-          onPick={pickV2}
+          visible={spotOpen}
+          startAt="location"
+          onClose={() => setSpotOpen(false)}
+          onPick={runPick}
           onShareLocation={roomId && (rich || onSendText) ? sendLocation : undefined}
-          disabled={v2Disabled}
-          night={night}
-          onLiveLocation={v2.friend ? () => pickV2('live_location') : undefined}
-          extras={
-            rich ? (
-              <>
-                {rewardsOn ? (
-                  <TrayButton
-                    icon="reward"
-                    label="Reward"
-                    on={hasReward}
-                    onPress={() => {
-                      setSheetOpen(false);
-                      setPicker('achievement');
-                    }}
-                  />
-                ) : null}
-                <TrayButton
-                  icon="music"
-                  label="Anthem"
-                  on={hasAnthem}
-                  onPress={() => {
-                    setSheetOpen(false);
-                    void toggleAnthem();
-                  }}
-                />
-              </>
-            ) : null
-          }
+          disabled={[]}
         />
       ) : null}
 
@@ -788,6 +741,9 @@ export function ChatComposer({
             onClose={() => setShare(null)}
             onPick={sendAfterglow}
           />
+          {GIPHY_ENABLED ? (
+            <GifPickerSheet visible={share === 'gif'} onClose={() => setShare(null)} onPick={sendGif} />
+          ) : null}
         </>
       ) : null}
     </View>
@@ -1003,5 +959,8 @@ const styles = StyleSheet.create({
   },
   roundOn: {
     borderColor: Colors.navEmber,
+  },
+  trayDark: {
+    opacity: 0.4,
   },
 });

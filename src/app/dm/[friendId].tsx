@@ -18,6 +18,7 @@ import { ChatComposer } from '@/components/chat/chat-composer';
 import { ChatMessageSheet } from '@/components/chat/chat-message-sheet';
 import { ChatMuteButton } from '@/components/chat/chat-mute-button';
 import { CosmeticAvatar } from '@/components/economy/public-identity';
+import { ChatGif } from '@/components/gif/chat-gif';
 import { ReportBlockSheet } from '@/components/report-block-sheet';
 import { EmberFill } from '@/components/ui/ember-fill';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -51,6 +52,7 @@ import { fetchProfileById } from '@/lib/api/profile';
 import { useAuth } from '@/lib/auth/auth-context';
 import { blockUser } from '@/lib/api/agora';
 import { getErrorMessage } from '@/lib/errors';
+import { parseGifBody } from '@/lib/giphy';
 import type { Profile } from '@/types/database';
 
 /**
@@ -416,7 +418,9 @@ export default function DmThreadScreen() {
                   // The tray's card shares (live location, cheer, session, poll, vote, Afterglow)
                   // are text bodies an old build shows as a sentence; this build draws the card.
                   const card = UI_V2 && attachments.length === 0 && !sharedPlace ? parseDmCard(item.body) : null;
-                  const hasText = Boolean(item.body?.trim()) && !sharedPlace && !card;
+                  // spec 24 §8 · a GIPHY GIF, the same kind of text body (lib/giphy.ts).
+                  const gif = attachments.length === 0 && !sharedPlace && !card ? parseGifBody(item.body) : null;
+                  const hasText = Boolean(item.body?.trim()) && !sharedPlace && !card && !gif;
                   const isOwn = item.sender_id === myUserId;
                   // The joined author, with the header profile as the fallback: a row fetched
                   // before `friend` landed still has its own `profiles`, and `friend` still covers
@@ -458,10 +462,17 @@ export default function DmThreadScreen() {
                               onOpenMap={() => router.navigate('/map' as never)}
                               onOpenPost={(postId) => router.push({ pathname: '/agora/[id]', params: { id: postId } })}
                               onLongPress={() => handleMore(item)}
+                              loadout={loadouts[item.sender_id]}
                             />
                             {card.type !== 'vote' ? (
                               <Text style={styles.time}>{formatRelativeTime(item.created_at)}</Text>
                             ) : null}
+                          </View>
+                        ) : null}
+                        {gif ? (
+                          <View style={isOwn && styles.attachmentsOwn}>
+                            <ChatGif gif={gif} onLongPress={() => handleMore(item)} />
+                            <Text style={styles.time}>{formatRelativeTime(item.created_at)}</Text>
                           </View>
                         ) : null}
                         {hasText ? (

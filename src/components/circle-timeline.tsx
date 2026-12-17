@@ -5,10 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { ActiveChallengeStrip } from '@/components/campfire/active-challenge-strip';
-import { ChatAttachSheet } from '@/components/v2/chat/attach-sheet';
+import { ChatAttachSheet, ChatAttachTray, type ChatAttachOption } from '@/components/v2/chat/attach-sheet';
 import { ChallengeProgressBanner } from '@/components/v2/chat/challenge-progress-banner';
 import { parseSharedLocation, sharedLocationBody, SharedLocationCard } from '@/components/v2/chat/shared-location';
-import type { AttachOption } from '@/components/v2/composer-blocks';
+import { DmCardView, parseDmCard, pollBody, tallyPolls, voteBody, type PollTally } from '@/components/v2/chat/dm-cards';
+import { PollSheet } from '@/components/v2/chat/dm-share-sheets';
+import { ChatGif } from '@/components/gif/chat-gif';
+import { GifPickerSheet } from '@/components/gif/gif-picker-sheet';
 import { CampfireFab, type CampfireFabAction } from '@/components/campfire/campfire-fab';
 import { ChallengeAcceptRow } from '@/components/campfire/challenge-accept-row';
 import { TeamMatchChatCard } from '@/components/campfire/team-match-chat-card';
@@ -59,6 +62,7 @@ import {
 import { fetchMySocialChallenges } from '@/lib/api/social-challenges';
 import { blockUser } from '@/lib/api/agora';
 import { getErrorMessage } from '@/lib/errors';
+import { gifBody, GIPHY_ENABLED, parseGifBody, type GiphyGif } from '@/lib/giphy';
 import { activeMentionQuery, applyMention, splitMentions } from '@/lib/mentions';
 import type { CampfireMember, SocialChallenge } from '@/types/database';
 
@@ -83,8 +87,17 @@ import type { CampfireMember, SocialChallenge } from '@/types/database';
 //   · ACTIVE CHALLENGES are injected into the chain as embeds carrying Accept/Decline (§7). They
 //     used to live only in the Challenges tab, which no longer exists.
 //   · @MENTIONS: an autocomplete over the composer, and highlighted tokens in delivered messages.
-//   · THE + FAB and its four actions.
+//   · THE + FAB and its four actions (v1 only).
 //   · AUTOSCROLL to the newest message.
+//
+// spec 24 §8–10 (mock F), v2:
+//   · NO "+". The composer carries ChatAttachTray — the DMs' own tray component, so the two can't
+//     drift — with what a campfire can send: Camera · Photos · GIF · Poll · Log · Spot · Challenge,
+//     plus Ping. GIF and Poll are text bodies (lib/giphy.ts, dm-cards.tsx), so the messages table
+//     needs nothing new and an installed build shows them as a sentence.
+//   · EVERY POST IS ONE CARD: avatar, name and time, the words, then what it carries INSIDE the
+//     card (lock-in, photos, GIF, poll, spot, challenge), then reactions and Reply under it.
+//     Presentation only: same rows, same reactions model (0171), same long-press tray.
 
 type StreakSystemRow = { kind: 'streak_system'; id: 'streak-system'; days: number };
 type LiveSessionRow = { kind: 'live_session'; id: string; created_at: string; data: ActiveCircleLockIn };
@@ -103,6 +116,16 @@ function formatRelativeTime(isoDate: string) {
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.round(hours / 24)}d ago`;
+}
+
+/** Mock F's header time: "now", "5m", "2h", "3d". */
+function shortAgo(isoDate: string) {
+  const minutes = Math.round((Date.now() - new Date(isoDate).getTime()) / 60000);
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.round(hours / 24)}d`;
 }
 
 /** "Today" / "Yesterday" / a date. Compared on the local calendar day, not on elapsed hours —
@@ -155,7 +178,8 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
   const [challenges, setChallenges] = useState<SocialChallenge[]>([]);
   const [busyChallengeId, setBusyChallengeId] = useState<string | null>(null);
   const [fabOpen, setFabOpen] = useState(false);
-  const [attachOpen, setAttachOpen] = useState(false);
+  // v2 · the tray's follow-ups: the Spot picker, the GIF picker, the poll sheet.
+  const [v2Sheet, setV2Sheet] = useState<'spot' | 'gif' | 'poll' | null>(null);
   const [pingOpen, setPingOpen] = useState(false);
   const [lockInPickerOpen, setLockInPickerOpen] = useState(false);
   /** D3 · which post's photos are open full-screen and on which one, or null. A whole set rather
@@ -303,6 +327,21 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
   // highest-traffic places a title or a halo can actually be seen. One call for every author on
   // screen — see the batching note in economy/public-identity.tsx.
   const authorLoadouts = usePublicLoadouts(timeline.rows.map((r) => (r.kind === 'message' ? r.data.user_id : null)));
+
+  // v2 · every poll's votes, from the vote bodies after it (dm-cards.tsx). timeline.rows is
+  // oldest-first, which is the order tallyPolls needs.
+  const pollTallies = useMemo(
+    () =>
+      v2
+        ? tallyPolls(
+            timeline.rows.flatMap((r) =>
+              r.kind === 'message' ? [{ id: r.data.id, sender_id: r.data.user_id, body: r.data.body }] : []
+            ),
+            myUserId
+          )
+        : new Map<string, PollTally>(),
+    [v2, timeline.rows, myUserId]
+  );
 
   // Newest at the bottom, so the chain has to be pinned there. `onContentSizeChange` rather than a
   // rows-length effect: the list has to have LAID OUT before scrollToEnd means anything, and a
@@ -462,15 +501,61 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
     }
   }
 
-  // The campfire's messages table carries photos, a lock-in and a challenge card, nothing else:
-  // video and files are 0284's DM/forest kinds, and no chat has cheer/poll/gif/voice/afterglow yet.
-  const v2Disabled: AttachOption[] = ['video', 'file', 'cheer', 'poll', 'gif', 'voice', 'afterglow'];
+  // The campfire's messages table carries photos, a lock-in and a challenge card; GIF and Poll ride
+  // as text bodies. Video and files are 0284's DM/forest kinds, voice needs chat-media, and Cheer /
+  // Afterglow / Live location are one-to-one shares — none of those is drawn here.
+  const v2Hidden: ChatAttachOption[] = [
+    'video',
+    'file',
+    'cheer',
+    'voice',
+    'afterglow',
+    ...(GIPHY_ENABLED ? [] : (['gif'] as const)),
+  ];
+  const v2Disabled: ChatAttachOption[] = sending ? ['gif', 'poll'] : [];
 
-  function pickV2(key: Exclude<AttachOption, 'location'>) {
+  function pickV2(key: Exclude<ChatAttachOption, 'location' | 'live_location'>) {
     if (key === 'camera') void takePhoto();
     else if (key === 'photos') void pickPhotos();
     else if (key === 'from_log') setLockInPickerOpen(true);
     else if (key === 'challenge') handleFabAction('challenge');
+    else if (key === 'gif') setV2Sheet('gif');
+    else if (key === 'poll') setV2Sheet('poll');
+  }
+
+  /** v2 · one text body (a GIF, a poll, a vote). Throws after saying why, so a sheet can stay open. */
+  async function sendBodyMessage(body: string, failTitle: string) {
+    try {
+      await sendMessage(groupId, myUserId, body);
+    } catch (e) {
+      Alert.alert(failTitle, getErrorMessage(e, 'Try again.'));
+      throw e;
+    }
+    timeline.chat.refetch();
+  }
+
+  async function sendGif(gif: GiphyGif) {
+    await sendBodyMessage(gifBody(gif), 'Could not send the GIF');
+  }
+
+  async function sendPoll(question: string, options: string[]) {
+    await sendBodyMessage(pollBody(question, options), 'Could not send the poll');
+    setV2Sheet(null);
+  }
+
+  function sendVote(option: string, question: string) {
+    void sendBodyMessage(voteBody(option, question), 'Could not vote').catch(() => {});
+  }
+
+  /** v2 · Reply: address the author in the composer (the mention notifies, 0152). */
+  function replyTo(message: ChatMessage) {
+    const handle = message.profiles.handle;
+    if (!handle || message.user_id === myUserId) return;
+    const token = `@${handle} `;
+    if (draft.includes(token)) return;
+    const next = draft.length > 0 && !draft.endsWith(' ') ? `${draft} ${token}` : `${draft}${token}`;
+    setDraft(next);
+    setCaret(next.length);
   }
 
   /** D2 · remove one staged photo before it is ever uploaded. */
@@ -538,6 +623,172 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
     const next = applyMention(draft, mention.start, caret, handle);
     setDraft(next.text);
     setCaret(next.caret);
+  }
+
+  /**
+   * spec 24 §10 (mock F) · ONE CARD PER POST. Avatar, then the card: name · time, the words, then
+   * whatever the post carries inside it (photos, a lock-in, a GIF, a poll, a spot, a challenge),
+   * then the reactions and Reply under it. Your own posts drop the avatar and wear an ember edge.
+   * Long-press anywhere on the card is still the reaction tray (mock 178), with delete / report /
+   * block one tap further in.
+   */
+  function renderPost(message: ChatMessage) {
+    const isOwn = message.user_id === myUserId;
+    const body = message.body ?? '';
+    const kind = message.attach_kind;
+    // Text-body shares (lib/giphy.ts, dm-cards.tsx, shared-location.tsx): a plain message whose
+    // body is one of those exact shapes draws the card instead of the sentence.
+    const gif = !kind ? parseGifBody(body) : null;
+    const card = !kind && !gif ? parseDmCard(body) : null;
+    const spot = !kind && !gif && !card ? parseSharedLocation(body) : null;
+    const name = isOwn ? 'You' : message.profiles.display_name;
+
+    // A vote is a line, not a post: "Aisha voted Library".
+    if (card?.type === 'vote') {
+      return (
+        <View style={styles.voteRow}>
+          <DmCardView
+            card={card}
+            own={isOwn}
+            senderName={message.profiles.display_name}
+            createdAt={message.created_at}
+            onLongPress={() => handleMoreMessage(message)}
+          />
+        </View>
+      );
+    }
+
+    const pieces = splitMentions(body);
+    const mentionsMe =
+      !isOwn &&
+      pieces.some((p) => p.mention && (p.text.toLowerCase() === '@all' || p.text.toLowerCase() === `@${myHandle}`));
+    // The words: never for a challenge (its card owns the headline) or a body that IS a card.
+    const showText = body.trim().length > 0 && kind !== 'challenge' && !gif && !card && !spot;
+    const hasAttachment =
+      kind === 'photo' ||
+      (kind === 'lockin' && Boolean(message.attach_ref_id)) ||
+      (kind === 'challenge' && Boolean(message.attach_ref_id)) ||
+      Boolean(gif || card || spot);
+    const postReactions = reactions.get(message.id) ?? [];
+    // Grouped per emoji with a count (mock F's "fire 4"); one reaction per person is still the
+    // server's rule (0171), so a count is a count of people.
+    const grouped: { emoji: string; count: number; mine: boolean }[] = [];
+    for (const r of postReactions) {
+      const g = grouped.find((x) => x.emoji === r.emoji);
+      if (g) {
+        g.count += 1;
+        g.mine = g.mine || r.user_id === myUserId;
+      } else grouped.push({ emoji: r.emoji, count: 1, mine: r.user_id === myUserId });
+    }
+    const canReply = !isOwn && Boolean(message.profiles.handle);
+
+    return (
+      <View style={[styles.postRow, isOwn && styles.postRowOwn]}>
+        {!isOwn ? (
+          <View style={styles.postAvatar}>
+            <CosmeticAvatar
+              userId={message.user_id}
+              name={message.profiles.display_name}
+              avatarUrl={message.profiles.avatar_url}
+              size={30}
+              loadout={authorLoadouts[message.user_id]}
+              motion="reduced"
+            />
+          </View>
+        ) : null}
+        <Pressable
+          ref={(node) => {
+            if (node) bubbleNodes.set(message.id, node as unknown as View);
+            else bubbleNodes.delete(message.id);
+          }}
+          onLongPress={() => openTray(message)}
+          delayLongPress={160}
+          style={[styles.post, isOwn && styles.postOwn, mentionsMe && styles.postMentioned]}>
+          <View style={styles.postHead}>
+            <Text style={styles.postText} numberOfLines={showText ? undefined : 1}>
+              <Text style={styles.postName}>{name}</Text>
+              <Text style={styles.postTime}> · {shortAgo(message.created_at)}</Text>
+            </Text>
+            {showText ? (
+              <Text style={[styles.body, styles.postBody]}>
+                {pieces.map((piece, i) =>
+                  piece.mention ? (
+                    <Text key={i} style={styles.mention}>
+                      {piece.text}
+                    </Text>
+                  ) : (
+                    <Text key={i}>{piece.text}</Text>
+                  )
+                )}
+              </Text>
+            ) : null}
+          </View>
+
+          {hasAttachment ? (
+            <View style={styles.postAttach}>
+              {kind === 'photo' ? (
+                <PhotoGrid paths={messagePhotoPaths(message)} onOpen={(uris, index) => setViewer({ uris, index })} />
+              ) : null}
+              {kind === 'lockin' && message.attach_ref_id ? (
+                <SharedLockIn
+                  key={message.attach_ref_id}
+                  checkInId={message.attach_ref_id}
+                  onReactionChanged={timeline.feed.refetch}
+                  inCard
+                />
+              ) : null}
+              {kind === 'challenge' && message.attach_ref_id ? (
+                <TeamMatchChatCard challengeId={message.attach_ref_id} headline={message.body} isOwn={isOwn} />
+              ) : null}
+              {gif ? <ChatGif gif={gif} width="100%" onLongPress={() => openTray(message)} /> : null}
+              {spot ? <SharedLocationCard placeName={spot} own={isOwn} /> : null}
+              {card ? (
+                <DmCardView
+                  card={card}
+                  own={isOwn}
+                  senderName={message.profiles.display_name}
+                  createdAt={message.created_at}
+                  tally={pollTallies.get(message.id)}
+                  onVote={sendVote}
+                  onOpenMap={() => router.navigate('/map' as never)}
+                  onOpenPost={(postId) => router.push({ pathname: '/agora/[id]', params: { id: postId } })}
+                  onLongPress={() => openTray(message)}
+                />
+              ) : null}
+            </View>
+          ) : null}
+
+          {grouped.length > 0 || canReply ? (
+            <View style={styles.postFoot}>
+              {grouped.map((g) => (
+                <Pressable
+                  key={g.emoji}
+                  onPress={() => react(message.id, g.emoji)}
+                  style={[styles.reactPill, g.mine && styles.reactPillMine]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: g.mine }}
+                  accessibilityLabel={
+                    g.mine ? `Remove your ${g.emoji} reaction, ${g.count} in all` : `React ${g.emoji}, ${g.count} so far`
+                  }>
+                  <Text style={styles.reactGlyph}>{g.emoji}</Text>
+                  <Text style={styles.reactCount}>{g.count}</Text>
+                </Pressable>
+              ))}
+              {canReply ? (
+                <Pressable
+                  onPress={() => replyTo(message)}
+                  hitSlop={6}
+                  style={styles.replyPill}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Reply to ${message.profiles.display_name}`}>
+                  <Text style={styles.replyText}>Reply</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </Pressable>
+      </View>
+    );
   }
 
   function renderRow({ item: row }: { item: Row }) {
@@ -643,6 +894,9 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
         </View>
       );
     }
+
+    // ── spec 24 §10 · v2: every post is one card (mock F) ────────────────────────────────────
+    if (v2) return renderPost(row.data);
 
     // ── a plain message ───────────────────────────────────────────────────────────────────────
     const message = row.data;
@@ -883,7 +1137,7 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
                 </View>
               }
               title="Nothing here yet"
-              body="Say something, or tap + to start a challenge."
+              body={v2 ? 'Say something to get it going.' : 'Say something, or tap + to start a challenge.'}
             />
           ) : null
         }
@@ -901,33 +1155,31 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
 
       {/* First visit to a campfire — the tour's own line for this screen was "See the ＋ in the
           corner? Tap it", and this is that line on the real ＋. */}
-      <CampfireFab
-        open={v2 ? false : fabOpen}
-        onToggle={v2 ? () => setAttachOpen(true) : () => setFabOpen((v) => !v)}
-        onAction={handleFabAction}
-        bottom={composerHeight}
-        anchorRef={fabCoachRef}
-      />
-      {v2 ? (
-        <ChatAttachSheet
-          visible={attachOpen}
-          onClose={() => setAttachOpen(false)}
-          onPick={pickV2}
-          onShareLocation={(place) => shareSpot(place.name)}
-          disabled={v2Disabled}
-          extras={
-            <Pressable
-              onPress={() => {
-                setAttachOpen(false);
-                setPingOpen(true);
-              }}
-              style={styles.v2Extra}
-              accessibilityRole="button"
-              accessibilityLabel="Ping a member">
-              <Text style={styles.v2ExtraText}>Ping a member</Text>
-            </Pressable>
-          }
+      {/* spec 24 §9 · v2 has no "+": the composer's tray (below) is the whole attach surface. */}
+      {!v2 ? (
+        <CampfireFab
+          open={fabOpen}
+          onToggle={() => setFabOpen((v) => !v)}
+          onAction={handleFabAction}
+          bottom={composerHeight}
+          anchorRef={fabCoachRef}
         />
+      ) : null}
+      {v2 ? (
+        <>
+          <ChatAttachSheet
+            visible={v2Sheet === 'spot'}
+            startAt="location"
+            onClose={() => setV2Sheet(null)}
+            onPick={pickV2}
+            onShareLocation={(place) => shareSpot(place.name)}
+            disabled={[]}
+          />
+          {GIPHY_ENABLED ? (
+            <GifPickerSheet visible={v2Sheet === 'gif'} onClose={() => setV2Sheet(null)} onPick={sendGif} />
+          ) : null}
+          <PollSheet visible={v2Sheet === 'poll'} onClose={() => setV2Sheet(null)} onSend={sendPoll} />
+        </>
       ) : null}
 
       {CHAT_ENABLED && (
@@ -968,6 +1220,19 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
               )}
             </View>
           )}
+
+          {v2 ? (
+            // spec 24 §9 · the DMs' tray, the same component (attach-sheet.tsx), no "+".
+            <View style={styles.trayWrap}>
+              <ChatAttachTray
+                onPick={pickV2}
+                onSpot={() => setV2Sheet('spot')}
+                hidden={v2Hidden}
+                disabled={v2Disabled}
+                extras={[{ key: 'ping', label: 'Ping', icon: 'bell', onPress: () => setPingOpen(true) }]}
+              />
+            </View>
+          ) : null}
 
           <View style={styles.inputRow}>
           <TextInput
@@ -1071,6 +1336,12 @@ const STARS: { x: number; y: number; lg?: boolean }[] = [
 function Embed({ accent, children }: { accent: string; children: React.ReactNode }) {
   return <View style={[styles.embed, { borderLeftColor: accent }]}>{children}</View>;
 }
+const EmbedFrame = Embed;
+
+/** spec 24 §10 · an attachment inside a post card (mock F's inner panel): no rail, no shadow. */
+function CardAttach({ children }: { accent: string; children: React.ReactNode }) {
+  return <View style={styles.cardAttach}>{children}</View>;
+}
 
 // ── D4 · A SHARED LOCK-IN IS THE REAL CARD, AND IT OPENS THE REAL LOCK-IN ─────────────────────
 //
@@ -1172,8 +1443,18 @@ type SharedLockInState =
   | { phase: 'gone' }
   | { phase: 'failed' };
 
-function SharedLockIn({ checkInId, onReactionChanged }: { checkInId: string; onReactionChanged: () => void }) {
+function SharedLockIn({
+  checkInId,
+  onReactionChanged,
+  inCard = false,
+}: {
+  checkInId: string;
+  onReactionChanged: () => void;
+  /** spec 24 §10 · inside a post card: the card is the frame, so no embed rail of its own. */
+  inCard?: boolean;
+}) {
   const router = useRouter();
+  const Embed = inCard ? CardAttach : EmbedFrame;
   const [state, setState] = useState<SharedLockInState>({ phase: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
@@ -1265,17 +1546,121 @@ function SharedLockIn({ checkInId, onReactionChanged }: { checkInId: string; onR
 }
 
 const styles = StyleSheet.create({
-  // v2 · the "Ping a member" extra under the (+) grid.
-  v2Extra: {
-    paddingHorizontal: 14,
-    height: 36,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#2E2348',
-    backgroundColor: 'rgba(26,18,48,0.5)',
+  // ── spec 24 §9/§10 · mock F ──
+  trayWrap: {
+    paddingHorizontal: 16,
+    paddingTop: Spacing.two,
+  },
+  postRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    width: '100%',
+  },
+  // No avatar on your own: the card lines up with everyone else's.
+  postRowOwn: {
+    paddingLeft: 38,
+  },
+  postAvatar: {
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  v2ExtraText: { color: '#f4f0ff', fontSize: 13, fontWeight: '700' },
+  post: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: 'rgba(26,18,48,0.92)',
+    borderWidth: 1,
+    borderColor: Colors.spaceLine,
+    borderTopLeftRadius: 4,
+    borderTopRightRadius: 16,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    overflow: 'hidden',
+  },
+  postOwn: {
+    borderColor: 'rgba(255,122,47,0.45)',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 4,
+  },
+  postMentioned: {
+    borderLeftWidth: 3,
+    borderLeftColor: Colors.navEmber,
+  },
+  postHead: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+  },
+  postText: {
+    fontFamily: Fonts.body,
+    fontSize: 13,
+    color: Colors.ink,
+  },
+  postName: {
+    fontFamily: Fonts.bodyBold,
+    color: Colors.ink,
+  },
+  postTime: {
+    color: Colors.spaceDim,
+    fontSize: 11.5,
+  },
+  postBody: {
+    marginTop: 3,
+  },
+  postAttach: {
+    marginHorizontal: 8,
+    marginBottom: 8,
+    gap: 6,
+  },
+  // Mock F's inner panel for a lock-in: card2 on card.
+  cardAttach: {
+    backgroundColor: '#231b33',
+    borderRadius: 12,
+    padding: 4,
+  },
+  postFoot: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingBottom: 8,
+  },
+  reactPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 24,
+    paddingHorizontal: 9,
+    borderRadius: 12,
+    backgroundColor: '#231b33',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  reactPillMine: {
+    borderColor: Colors.navEmber,
+    backgroundColor: 'rgba(58,30,24,0.98)',
+  },
+  reactGlyph: {
+    fontSize: 12,
+  },
+  reactCount: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 11,
+    color: Colors.ink,
+  },
+  replyPill: {
+    height: 24,
+    paddingHorizontal: 6,
+    justifyContent: 'center',
+  },
+  replyText: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 11,
+    color: Colors.spaceDim,
+  },
+  voteRow: {
+    alignItems: 'center',
+  },
   // Transparent throughout — group/[groupId]/index.tsx paints the animated banner as an
   // absolutely-filled sibling BEHIND this, so an opaque fill here is a lid over it. That is what
   // made the banner stop at the header before: the feed was painting the ground the banner was

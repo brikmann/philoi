@@ -1,7 +1,10 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { resolveCosmetics } from '@/components/identity-v2/equipped';
+import { CardThemeBackdrop } from '@/components/identity-v2/renderers';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { V2 } from '@/components/v2/tokens';
+import type { PublicLoadout } from '@/hooks/use-public-loadouts';
 import { sharingMinutesLabel, type SharingMinutes } from '@/lib/api/live-location';
 
 // DM CARDS (21_FIX_map_nav_v4 §C.2 / §D) — the attach-tray shares that travel as a TEXT body.
@@ -177,6 +180,24 @@ export function liveShareActive(createdAt: string, minutes: SharingMinutes, now 
 
 // ── render ──
 
+/** The starter card is the plain surface everywhere (log-post-card's rule), so it draws nothing. */
+const STARTER_CARD = 'card-base-hearth';
+
+/**
+ * Spec 24 #12 — a SHARE (a session or an Afterglow moment from the sender's Log) sits on the
+ * sender's equipped card style, the same faint wash their post wears in the Log feed. Resolved only
+ * from the loadout handed in: an unloaded sender wears nothing, never the viewer's card.
+ */
+function SenderCardWash({ loadout }: { loadout?: PublicLoadout }) {
+  const card = loadout?.card;
+  if (!card || card.id === STARTER_CARD) return null;
+  return (
+    <View pointerEvents="none" collapsable={false} style={[StyleSheet.absoluteFill, styles.wash]}>
+      <CardThemeBackdrop theme={resolveCosmetics({ card }).cardTheme} radius={16} />
+    </View>
+  );
+}
+
 export function DmCardView({
   card,
   own,
@@ -187,6 +208,7 @@ export function DmCardView({
   onOpenMap,
   onOpenPost,
   onLongPress,
+  loadout,
 }: {
   card: DmCard;
   own: boolean;
@@ -197,6 +219,8 @@ export function DmCardView({
   onOpenMap?: () => void;
   onOpenPost?: (postId: string) => void;
   onLongPress?: () => void;
+  /** The SENDER's public loadout (usePublicLoadouts, batched by the thread). Shares wear its card. */
+  loadout?: PublicLoadout;
 }) {
   if (card.type === 'vote') {
     return (
@@ -290,6 +314,7 @@ export function DmCardView({
   if (card.type === 'session') {
     return (
       <Pressable onLongPress={onLongPress} style={[styles.card, own && styles.cardOwn]} accessibilityRole="text">
+        <SenderCardWash loadout={loadout} />
         <View style={styles.headRow}>
           <Tile icon="session" tint={V2.legend} />
           <View style={styles.text}>
@@ -311,6 +336,7 @@ export function DmCardView({
       accessibilityRole="button"
       accessibilityLabel="Open Afterglow moment"
       style={[styles.card, styles.afterglowCard, own && styles.cardOwn]}>
+      <SenderCardWash loadout={loadout} />
       <View style={styles.headRow}>
         <Tile icon="moon" tint="#b98bff" />
         <View style={styles.text}>
@@ -346,6 +372,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   cardOwn: { borderColor: 'rgba(255,122,47,0.45)' },
+  wash: { opacity: 0.45, borderRadius: 16, overflow: 'hidden' },
   pollCard: { minWidth: 230 },
   afterglowCard: { backgroundColor: '#1d1036' },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },

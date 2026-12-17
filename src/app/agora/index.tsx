@@ -424,8 +424,8 @@ export function AgoraFeed({
               <Ionicons name="chevron-back" size={22} color={Colors.muted} />
             </Pressable>
             <View style={styles.headerText}>
-              <Text style={styles.title}>The Agora</Text>
-              <Text style={styles.subtitle}>where students gather, as did the Greeks</Text>
+              {/* spec 24 §10 · the stale "The Agora · where students gather" banner is gone. */}
+              <Text style={styles.title}>Posts</Text>
             </View>
           </View>
         )}
@@ -694,13 +694,6 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.bodyBold,
     fontSize: 19,
     color: Colors.ink,
-  },
-  subtitle: {
-    fontFamily: Fonts.body,
-    fontSize: 10.5,
-    fontStyle: 'italic',
-    color: Colors.textTertiary,
-    marginTop: 2,
   },
   // A two-way segmented control — the mock's "Feed · Forests" — above the feed's own scope chips.
   tabs: {

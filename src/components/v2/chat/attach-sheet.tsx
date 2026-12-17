@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '@/components/ui/icon';
@@ -22,6 +22,11 @@ import type { LivePlace } from '@/lib/api/presence';
 // "Spot" is the one option this sheet finishes itself: it swaps to the live-place picker, and
 // "Share this spot" hands the chosen place back. It is venue-level: a registered campus place, never
 // coordinates. Live location is the coordinates one, and it is the caller's (a duration sheet).
+//
+// spec 24 §9 (mock F): DMs and campfires now draw ChatAttachTray below, the SAME tiles as a row of
+// pills above the message field, with no (+) at all. Both chats render this one component, so the
+// two trays can't drift apart. The sheet survives as the Spot step (`startAt="location"`). Anthem is
+// not a tray option anywhere; it lives on the identity card.
 
 export type ChatAttachOption =
   | 'camera'
@@ -40,18 +45,19 @@ export type ChatAttachOption =
 
 type Tile = { key: ChatAttachOption; label: string; icon: IconName | null; tint: string; bg?: string };
 
+// Mock F's order (spec 24 §9): Camera · Photos · GIF · Poll · Voice, then the rest.
 const TILES: Tile[] = [
   { key: 'camera', label: 'Camera', icon: 'camera', tint: V2.ember },
   { key: 'photos', label: 'Photos', icon: 'photo', tint: '#4f9bff' },
+  // No GIF glyph in icon.tsx: the mock draws the word itself.
+  { key: 'gif', label: 'GIF', icon: null, tint: V2.gold },
+  { key: 'poll', label: 'Poll', icon: 'chart', tint: '#7ad0ff' },
+  // No microphone glyph in icon.tsx yet; megaphone is the nearest "your voice" mark.
+  { key: 'voice', label: 'Voice', icon: 'megaphone', tint: '#ff8fc4' },
   { key: 'video', label: 'Video', icon: 'video', tint: '#ff5fa2' },
   { key: 'live_location', label: 'Live location', icon: 'pin', tint: '#35d07f', bg: '#123d2a' },
   { key: 'from_log', label: 'Log', icon: 'session', tint: V2.legend },
   { key: 'cheer', label: 'Cheer', icon: 'cheer', tint: V2.ember },
-  { key: 'poll', label: 'Poll', icon: 'chart', tint: '#7ad0ff' },
-  // No GIF glyph in icon.tsx: the mock draws the word itself.
-  { key: 'gif', label: 'GIF', icon: null, tint: V2.gold },
-  // No microphone glyph in icon.tsx yet; megaphone is the nearest "your voice" mark.
-  { key: 'voice', label: 'Voice', icon: 'megaphone', tint: '#ff8fc4' },
   { key: 'file', label: 'File', icon: 'notes', tint: V2.dim },
   { key: 'afterglow', label: 'Afterglow clip', icon: 'moon', tint: '#f4f0ff', bg: '#7a3fd0' },
   { key: 'location', label: 'Spot', icon: 'campus', tint: '#4f9bff' },
@@ -68,7 +74,10 @@ export function ChatAttachSheet({
   disabled,
   hidden = [],
   extras,
+  startAt = 'grid',
 }: {
+  /** 'location' opens straight on the Spot picker (the tray's Spot pill); Back then closes. */
+  startAt?: 'grid' | 'location';
   visible: boolean;
   onClose: () => void;
   /** Every option except 'location' / 'live_location'. The sheet closes first, then this fires. */
@@ -86,7 +95,7 @@ export function ChatAttachSheet({
   extras?: React.ReactNode;
 }) {
   const insets = useSafeAreaInsets();
-  const [step, setStep] = useState<'grid' | 'location'>('grid');
+  const [step, setStep] = useState<'grid' | 'location'>(startAt);
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [place, setPlace] = useState<LivePlace | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -101,7 +110,7 @@ export function ChatAttachSheet({
   ];
 
   function close() {
-    setStep('grid');
+    setStep(startAt);
     setPlaceId(null);
     setPlace(null);
     onClose();
@@ -185,7 +194,11 @@ export function ChatAttachSheet({
         ) : (
           <>
             <View style={styles.headRow}>
-              <Pressable onPress={() => setStep('grid')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+              <Pressable
+                onPress={() => (startAt === 'location' ? close() : setStep('grid'))}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Back">
                 <Icon name="back" size={18} color={V2.ink} />
               </Pressable>
               <Text style={[styles.title, styles.titleCenter]}>Share a live spot</Text>
@@ -229,8 +242,103 @@ export function ChatAttachSheet({
   );
 }
 
+/** A caller-specific pill after the shared ones (the campfire's Ping, the forest's Reward). */
+export type ChatTrayExtra = { key: string; label: string; icon?: IconName; on?: boolean; onPress: () => void };
+
+/**
+ * THE CHAT ATTACH TRAY (spec 24 §9, mock F) — one row of pills above the message field, the same
+ * component in DMs and campfires. Same tiles and rules as the sheet above: `hidden` options aren't
+ * drawn (the chat can't send them), `disabled` ones are dimmed (not right now, e.g. ten photos
+ * already staged). Live location needs `onLiveLocation`, Afterglow clip needs `night`, Spot needs
+ * `onSpot` (the caller opens ChatAttachSheet on its Spot step).
+ */
+export function ChatAttachTray({
+  onPick,
+  onLiveLocation,
+  onSpot,
+  night = false,
+  disabled = [],
+  hidden = [],
+  extras = [],
+}: {
+  onPick: (key: Exclude<ChatAttachOption, 'location' | 'live_location'>) => void;
+  onLiveLocation?: () => void;
+  onSpot?: () => void;
+  night?: boolean;
+  disabled?: ChatAttachOption[];
+  hidden?: ChatAttachOption[];
+  extras?: ChatTrayExtra[];
+}) {
+  const allHidden: ChatAttachOption[] = [
+    ...hidden,
+    ...(onLiveLocation ? [] : (['live_location'] as const)),
+    ...(night ? [] : (['afterglow'] as const)),
+    ...(onSpot ? [] : (['location'] as const)),
+  ];
+
+  function pick(key: ChatAttachOption) {
+    if (key === 'location') onSpot?.();
+    else if (key === 'live_location') onLiveLocation?.();
+    else onPick(key);
+  }
+
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.trayRow}>
+      {TILES.filter((t) => !allHidden.includes(t.key)).map((t) => {
+        const off = disabled.includes(t.key);
+        return (
+          <Pressable
+            key={t.key}
+            disabled={off}
+            onPress={() => pick(t.key)}
+            accessibilityRole="button"
+            accessibilityLabel={t.label}
+            accessibilityState={{ disabled: off }}
+            style={[styles.pill, off && styles.pillOff]}>
+            {t.icon ? (
+              <Icon name={t.icon} size={13} color={t.tint} />
+            ) : null}
+            <Text style={[styles.pillText, !t.icon && { color: t.tint }]}>{t.label}</Text>
+          </Pressable>
+        );
+      })}
+      {extras.map((x) => (
+        <Pressable
+          key={x.key}
+          onPress={x.onPress}
+          accessibilityRole="button"
+          accessibilityLabel={x.label}
+          accessibilityState={{ selected: Boolean(x.on) }}
+          style={[styles.pill, x.on && styles.pillOn]}>
+          {x.icon ? <Icon name={x.icon} size={13} color={V2.ember2} /> : null}
+          <Text style={styles.pillText}>{x.label}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: 'rgba(5,3,12,0.55)' },
+  trayRow: { gap: 8, paddingVertical: 2, paddingRight: 4 },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 30,
+    paddingHorizontal: 11,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: V2.line,
+    backgroundColor: V2.cardSolid,
+  },
+  pillOn: { borderColor: V2.ember },
+  pillOff: { opacity: 0.4 },
+  pillText: { color: V2.ink, fontSize: 12, fontWeight: '700' },
+  scrim:{ flex: 1, backgroundColor: 'rgba(5,3,12,0.55)' },
   sheet: {
     backgroundColor: V2.bg,
     borderTopLeftRadius: 22,

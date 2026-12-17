@@ -93,9 +93,8 @@ import type { Anthem, FeedChannel } from '@/types/social';
 // sharedUri + sharedMime / pick prefill the slots; nothing else about the sheet changes. The link
 // goes up as {kind: 'link', key: url}, and the server checks its shape and freezes the provider.
 //
-// ANTHEM IS TEXT, NOT AN ATTACHMENT. There is no `anthem` attach kind server-side and this pass is
-// client-only, so the anthem rides in the body as one closing line ("♪ Title — Artist" + link) —
-// what you would type yourself, built from the anthem already on your identity card.
+// ANTHEM POSTS AS ITS ALBUM-ART CARD ONLY (spec 24 §9). The old fallback, a closing "♪ Title —
+// Artist" line appended to the body, is gone: an anthem the art lookup can't find isn't attached.
 
 // SHARESPOT (mock 346, ss3). Posting is the app's centerpiece: the raised + in the bottom bar opens
 // this from every screen. What changed on the sheet above, and nothing else:
@@ -111,10 +110,6 @@ import type { Anthem, FeedChannel } from '@/types/social';
 //   - POSTED, then the live post (mock 353) instead of dropping you back where you were.
 
 const MAX = 1000;
-
-function anthemLine(a: Anthem): string {
-  return `♪ ${a.title}${a.artist ? ` — ${a.artist}` : ''}${a.url ? `\n${a.url}` : ''}`;
-}
 
 /**
  * The two non-photo slots. A slot holds at most one thing, and re-picking replaces what is in it.
@@ -391,15 +386,22 @@ export default function AgoraComposeScreen() {
       if (best && (!art || artFromAnthem)) {
         setArt(best);
         setArtFromAnthem(true);
+      } else if (!best) {
+        // spec 24 §9 · no text-line fallback any more: nothing found means nothing attached.
+        setWithAnthem(false);
+        Alert.alert('Couldn’t attach your anthem', 'We couldn’t find that song. It’s still on your identity card.');
       }
     } catch {
-      // The anthem still posts, as its text line.
+      setWithAnthem(false);
+      Alert.alert('Couldn’t attach your anthem', 'Check your connection and try again.');
     } finally {
       setAnthemResolving(false);
     }
   }
 
   function pickArt(entity: ArtEntity) {
+    // A tag replaces the anthem's card; there is no text line for the anthem to fall back to.
+    if (artFromAnthem) setWithAnthem(false);
     setArt(entity);
     setArtFromAnthem(false);
   }
@@ -450,13 +452,8 @@ export default function AgoraComposeScreen() {
         (sharedUri !== null && photoUri === sharedUri) ||
         (video !== null && sharedVideoRun.current !== null && sharedVideoRun.current === videoRun.current);
       let postId: string;
-      // The anthem line goes last and the typed text gives way to it, so the post still fits 1000.
-      const typed = body.trim();
-      // An anthem that resolved to its album art posts as that card; only an unresolved one needs the line.
-      const tail = withAnthem && anthem && !(art && artFromAnthem) ? anthemLine(anthem) : '';
-      const text = tail
-        ? `${typed.slice(0, Math.max(0, MAX - tail.length - 2))}${typed ? '\n\n' : ''}${tail}`
-        : body;
+      // spec 24 §9 · the body is what was typed; an anthem only ever posts as its album-art card.
+      const text = body;
       if (lane?.kind === 'campfire') {
         postId = await createCampfirePost({ campfireId: lane.id, userId: profile.id, body: text, photoUri, attachments });
         // Lands on top only if the feed underneath is showing this campfire's channel.
@@ -562,14 +559,6 @@ export default function AgoraComposeScreen() {
               {link ? <LinkPreview url={link} onRemove={() => setLink(null)} /> : null}
 
               {art ? <ArtPreview entity={art} onRemove={removeArt} /> : null}
-
-              {withAnthem && anthem && !(art && artFromAnthem) ? (
-                <AttachedChip
-                  icon="anthem"
-                  label={`${anthem.title}${anthem.artist ? ` — ${anthem.artist}` : ''}`}
-                  onRemove={() => setWithAnthem(false)}
-                />
-              ) : null}
 
               {photoUri ? (
                 <View style={styles.preview}>
