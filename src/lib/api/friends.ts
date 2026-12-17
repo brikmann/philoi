@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { track } from '@/lib/analytics';
 import { supabase } from '@/lib/supabase';
 import type { PingResult, RankTierName } from '@/types/database';
@@ -84,4 +86,15 @@ export async function nudgeToLockIn(userId: string): Promise<PingResult> {
   // dashboards reading it should not have to learn about a field that went missing.
   track('friend_nudged', { friend_id: userId, kind: 'nudge', result });
   return result;
+}
+
+/**
+ * Unfriend (0337 remove_friend). Either side can; the other isn't told. Live-location shares between
+ * you end with it. False when there was no friendship to remove. remove_friend is newer than the
+ * generated Database types, hence the untyped handle.
+ */
+export async function removeFriend(userId: string): Promise<boolean> {
+  const { data, error } = await (supabase as unknown as SupabaseClient).rpc('remove_friend', { p_friend: userId });
+  if (error) throw error;
+  return data === true;
 }

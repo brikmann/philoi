@@ -8,17 +8,30 @@ type ReportBlockSheetProps = {
   onClose: () => void;
   onReport: () => void;
   onBlock: () => void;
+  /** Only for an accepted friend: shows "Remove friend" above Report (0337). */
+  onRemoveFriend?: () => void;
 };
 
 // An on-brand bottom sheet for "report or block" (punchlist 2, §1) — replaces the raw OS
 // Alert.alert dialog the leaderboard's ⋯ menu was showing, matching settings.tsx's existing
 // backdrop/sheet visual language rather than a third distinct modal style.
-export function ReportBlockSheet({ visible, onClose, onReport, onBlock }: ReportBlockSheetProps) {
+export function ReportBlockSheet({ visible, onClose, onReport, onBlock, onRemoveFriend }: ReportBlockSheetProps) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={styles.sheet} onPress={() => {}}>
           <View style={styles.grabber} />
+          {onRemoveFriend ? (
+            <Pressable
+              style={styles.row}
+              onPress={() => {
+                onClose();
+                onRemoveFriend();
+              }}>
+              <Ionicons name="person-remove-outline" size={19} color={Colors.ink} />
+              <Text style={styles.rowLabel}>Remove friend</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             style={styles.row}
             onPress={() => {

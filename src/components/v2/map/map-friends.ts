@@ -77,7 +77,8 @@ export function buildMapFriends(venue: readonly FriendOnMap[], live: readonly Fr
       programId: v.program_id,
       patronKey: v.patron_key,
       place: { id: v.place_id, name: v.place_name, short: v.place_short ?? null, category: v.category, lat: v.lat, lng: v.lng },
-      checkedInAt: v.updated_at,
+      // 0338 · arrival, not the last refresh (which made a 35-min stay read "checked in 2m ago").
+      checkedInAt: v.place_since ?? v.updated_at,
       live: livePoint,
       lockin: v.active_lockin ?? null,
       companions,

@@ -24,6 +24,7 @@ import { usePublicLoadout } from '@/hooks/use-public-loadouts';
 import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth/auth-context';
 import { respondFriendRequest, sendFriendRequest } from '@/lib/api/friend-requests';
+import { removeFriend } from '@/lib/api/friends';
 import { fetchRelationshipWith } from '@/lib/api/leaderboard-social';
 import { fetchProfileById } from '@/lib/api/profile';
 import { blockUser } from '@/lib/api/agora';
@@ -174,6 +175,29 @@ export function FriendProfileView({ userId }: { userId: string }) {
     );
   }
 
+  // spec 24 N3: there was no way to unfriend. Quiet on purpose: they aren't told.
+  function handleRemoveFriend() {
+    const name = profile?.display_name?.split(' ')[0] ?? 'them';
+    Alert.alert(
+      `Remove ${name} as a friend?`,
+      "They won't be told. You'll stop seeing each other on the map, and live location sharing between you ends.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: () => void confirmRemoveFriend() },
+      ],
+    );
+  }
+
+  async function confirmRemoveFriend() {
+    try {
+      await removeFriend(userId);
+    } catch (e) {
+      Alert.alert('Could not remove', getErrorMessage(e, 'Try again.'));
+      return;
+    }
+    setRelationship('none');
+  }
+
   async function confirmBlock() {
     if (!myProfile) return;
     try {
@@ -288,6 +312,7 @@ export function FriendProfileView({ userId }: { userId: string }) {
         onClose={() => setMoreOpen(false)}
         onReport={() => router.push({ pathname: '/report', params: { userId } })}
         onBlock={handleBlock}
+        onRemoveFriend={relationship === 'friends' ? handleRemoveFriend : undefined}
       />
     </SafeAreaView>
   );

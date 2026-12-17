@@ -43,7 +43,8 @@ type ActionState = 'idle' | 'busy' | 'sent' | 'error';
 
 function minutesAgo(iso: string): string {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
-  return m < 1 ? 'just now' : `${m}m ago`;
+  if (m < 1) return 'just now';
+  return m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ago`;
 }
 
 // patrons / programs are not in the generated Database types; read them through an untyped handle.

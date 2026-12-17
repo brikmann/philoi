@@ -91,6 +91,8 @@ export type FriendOnMap = {
   co_present_count?: number;
   /** The venue's one-word label ("AC"), or null. */
   place_short?: string | null;
+  /** 0338 · when they arrived at this place (updated_at only says when presence last refreshed). */
+  place_since?: string | null;
 };
 
 export type MyPresence = { place_id: string | null; visibility: PresenceVisibility; updated_at: string } | null;

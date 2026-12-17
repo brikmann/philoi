@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, View, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { STICKER_INKS, TimelapseStorySticker, type StickerInk, type TimelapseStickerData } from '@/components/timelapse/timelapse-sticker';
@@ -87,6 +87,8 @@ export function TimelapseClipScreen(props: Props) {
   // Bumped by Retry after a failed encode, to run it again.
   const [encodeTry, setEncodeTry] = useState(0);
   const [posted, setPosted] = useState(false);
+  // Noah, 2026-12-16: a story also goes to your Log, and posting is the default. Off = story only.
+  const [alsoPost, setAlsoPost] = useState(true);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [stickerSize, setStickerSize] = useState({ width: 0, height: 0 });
   const stickerRef = useRef<View>(null);
@@ -223,6 +225,16 @@ export function TimelapseClipScreen(props: Props) {
     setStatus(null);
     try {
       const file = await exportFile();
+      // Into the Log first: the upload would stall while Instagram has the foreground. A failed post
+      // says so and the story still goes.
+      let postErr: unknown = null;
+      if (alsoPost && !posted) {
+        try {
+          await postToLog(file);
+        } catch (e) {
+          postErr = e ?? new Error('post failed');
+        }
+      }
       const route = await shareClipToStory({
         clipUri: file.uri,
         // SHARE-1: the card with its final values as a 1080-wide transparent PNG, at its own aspect.
@@ -231,11 +243,27 @@ export function TimelapseClipScreen(props: Props) {
       shared.current.add(file.key);
       // No Part B in this build: Instagram got the card alone; the clip comes from the camera roll.
       if (route === 'sticker') setStatus({ text: 'Add it over your video in Instagram — Save puts the clip in your camera roll.' });
+      else if (postErr) setStatus(failed('post', postErr, 'Couldn’t post it to your Log. Your story still went.', () => void onPost()));
     } catch (e) {
       setStatus(failed('story', e, 'Couldn’t share the clip.', () => void onStory()));
     } finally {
       setBusy(null);
     }
+  }
+
+  /** The Log post itself, shared by Post and by Story (which posts first while alsoPost is on). */
+  async function postToLog(file: { uri: string; key: string }) {
+    setStatus({ text: 'Posting…' });
+    await postClip({
+      uri: file.uri,
+      userId,
+      checkInId,
+      body: `Locked in ${duration} · ${label}`,
+      onProgress: (p) => setStatus({ text: `Posting… ${Math.round(p * 100)}%` }),
+    });
+    shared.current.add(file.key);
+    setPosted(true);
+    setStatus({ text: 'Posted to your friends' });
   }
 
   async function onPost() {
@@ -244,16 +272,7 @@ export function TimelapseClipScreen(props: Props) {
     setStatus({ text: 'Posting…' });
     try {
       const file = await exportFile();
-      await postClip({
-        uri: file.uri,
-        userId,
-        checkInId,
-        body: `Locked in ${duration} · ${label}`,
-        onProgress: (p) => setStatus({ text: `Posting… ${Math.round(p * 100)}%` }),
-      });
-      shared.current.add(file.key);
-      setPosted(true);
-      setStatus({ text: 'Posted to your friends' });
+      await postToLog(file);
     } catch (e) {
       setStatus(failed('post', e, 'Couldn’t post the clip. Check your connection.', () => void onPost()));
     } finally {
@@ -419,6 +438,17 @@ export function TimelapseClipScreen(props: Props) {
           </View>
         ) : null}
 
+        <View style={styles.alsoRow} collapsable={false}>
+          <Text style={styles.alsoText}>{posted ? 'Posted to your Log' : 'Story also posts to your Log'}</Text>
+          <Switch
+            value={alsoPost || posted}
+            onValueChange={setAlsoPost}
+            disabled={posted || Boolean(busy)}
+            trackColor={{ false: 'rgba(255,255,255,0.25)', true: Colors.navEmber }}
+            thumbColor="#FFFFFF"
+            accessibilityLabel="Story also posts to your Log"
+          />
+        </View>
         <View style={styles.actions}>
           <ActionButton icon="share" label="Story" primary busy={busy === 'story'} disabled={!clean || leaving} onPress={onStory} />
           <ActionButton
@@ -529,6 +559,8 @@ const styles = StyleSheet.create({
   statusError: { color: '#FFB4A8' },
   retry: { fontFamily: Fonts.black, fontSize: 12, color: '#FFB05A' },
   actions: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  alsoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12 },
+  alsoText: { flexShrink: 1, fontFamily: Fonts.bodyBold, fontSize: 12, color: '#FFFFFF' },
   action: { flex: 1, height: 50, borderRadius: 25, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
   actionPrimary: { backgroundColor: Colors.navEmber },
   actionGhost: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)', backgroundColor: 'rgba(255,255,255,0.14)' },

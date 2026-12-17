@@ -11,12 +11,16 @@
 //   • your people                    — fetchPeopleWeek (0288)
 //   • cheers                         — optional `cheers` prop (see CheersRow)
 // Posting reuses v1's consent exactly: postSessionToAgora with the audience the user picked, once
-// per screen, awaited, and the caption saved on BOTH exits.
+// per screen, awaited, and the caption saved on every exit.
+//
+// Noah, 2026-12-16: posting to the Log is the DEFAULT. "Post to your Log" is a switch, on unless you
+// turn it off; the one button finishes (posting first when it's on), and "Share to your story" posts
+// to the Log first too, so a story never goes out without the session being in your feed.
 
 import { router } from 'expo-router';
 import { LinearGradient } from '@/components/ui/linear-gradient';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Icon } from '@/components/ui/icon';
@@ -135,6 +139,8 @@ export function SessionDoneV2({
   const [captionOpen, setCaptionOpen] = useState(false);
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toLog, setToLog] = useState(true);
+  const [postedToLog, setPostedToLog] = useState(false);
   const agoraFired = useRef(false);
 
   const goalLabel = `${sessionLabel(goalType, category)}${goalDetail ? ` · ${goalDetail}` : ''}`;
@@ -160,54 +166,70 @@ export function SessionDoneV2({
 
   // Same post as v1's "Share to your people": awaited, once per screen, never widened past the
   // audience picked.
-  async function addToLog() {
+  async function postOnce() {
+    await saveNote();
+    if (!agoraFired.current && profile) {
+      await postSessionToAgora({
+        checkInId,
+        userId: profile.id,
+        caption: note.trim() || null,
+        photoUris: photos.map((p) => p.uri),
+        visibility: audience.kind === 'everyone' ? 'public' : 'friends',
+        target:
+          audience.kind === 'campfire' || audience.kind === 'forest'
+            ? { kind: audience.kind, id: audience.id }
+            : { kind: 'everyone' },
+      });
+      agoraFired.current = true;
+      setPostedToLog(true);
+    }
+  }
+
+  /** The one finish button: posts first while "Post to your Log" is on, then leaves. */
+  async function finish() {
     if (posting) return;
     setPosting(true);
     setError(null);
     try {
-      await saveNote();
-      if (!agoraFired.current && profile) {
-        await postSessionToAgora({
-          checkInId,
-          userId: profile.id,
-          caption: note.trim() || null,
-          photoUris: photos.map((p) => p.uri),
-          visibility: audience.kind === 'everyone' ? 'public' : 'friends',
-          target:
-            audience.kind === 'campfire' || audience.kind === 'forest'
-              ? { kind: audience.kind, id: audience.id }
-              : { kind: 'everyone' },
-        });
-        agoraFired.current = true;
+      if (toLog && !agoraFired.current) {
+        await postOnce();
+        fireConfirm();
+      } else {
+        await saveNote();
       }
-      fireConfirm();
       // B2.2: leave through onDone (the lock-in screen's exitToHome, which DISMISSES the
       // fullScreenModal back to the tabs beneath). A router.navigate('/') from inside the modal
       // mounted a second Home inside the presentation: a white sheet over a frozen stack, every tap
       // dead until a relaunch. That was the QA "freeze after turning Afterglow off".
       onDone();
     } catch (e) {
-      setError(getErrorMessage(e, 'Could not add it — try again.'));
+      setError(getErrorMessage(e, toLog ? 'Could not add it — try again.' : 'Could not save your caption — try again.'));
     } finally {
       setPosting(false);
     }
   }
 
-  async function done() {
-    if (posting) return;
-    setPosting(true);
-    setError(null);
-    try {
-      await saveNote();
-      onDone();
-    } catch (e) {
-      setError(getErrorMessage(e, 'Could not save your caption — try again.'));
-    } finally {
-      setPosting(false);
+  /** Story: into the Log first (unless they switched it off), then the share sheet. A failed post
+   *  says so but doesn't block the story. */
+  async function shareToStory() {
+    if (posting || sharing || !onShare) return;
+    if (toLog && !agoraFired.current) {
+      setPosting(true);
+      setError(null);
+      try {
+        await postOnce();
+        fireConfirm();
+      } catch (e) {
+        setError(getErrorMessage(e, 'Could not add it to your Log. Your story still works.'));
+      } finally {
+        setPosting(false);
+      }
     }
+    onShare();
   }
 
   const headline = myWeek ? weekHeadline(myWeek) : null;
+  const finishLabel = toLog && !postedToLog ? 'Add to your Log' : 'Done';
   const enter = reduceMotion ? undefined : FadeIn.duration(600);
 
   return (
@@ -288,6 +310,17 @@ export function SessionDoneV2({
               </Text>
             </Pressable>
           </View>
+          <View style={styles.toLogRow} collapsable={false}>
+            <Text style={styles.toLogText}>{postedToLog ? 'Posted to your Log' : 'Post to your Log'}</Text>
+            <Switch
+              value={toLog || postedToLog}
+              onValueChange={setToLog}
+              disabled={posting || postedToLog}
+              trackColor={{ false: V2.line, true: V2.ember }}
+              thumbColor={V2.ink}
+              accessibilityLabel="Post to your Log"
+            />
+          </View>
           {captionOpen || note ? (
             <TextInput
               style={styles.note}
@@ -327,21 +360,18 @@ export function SessionDoneV2({
             flattened view un-flattenable, so `posting && styles.dim` on the gradient re-parented
             its children mid-commit and hit the same Android crash (re-test, same night). */}
         <Pressable
-          onPress={() => void addToLog()}
+          onPress={() => void finish()}
           disabled={posting}
           collapsable={false}
           style={posting ? styles.dim : undefined}
           accessibilityRole="button"
-          accessibilityLabel="Add to your Log">
+          accessibilityLabel={finishLabel}>
           <LinearGradient collapsable={false} colors={V2_EMBER_GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.cta}>
-            {posting ? <ActivityIndicator color={V2.onEmber} /> : <Text style={styles.ctaText}>Add to your Log</Text>}
+            {posting ? <ActivityIndicator color={V2.onEmber} /> : <Text style={styles.ctaText}>{finishLabel}</Text>}
           </LinearGradient>
         </Pressable>
-        <Pressable onPress={() => void done()} disabled={posting} collapsable={false} style={styles.secondary} accessibilityRole="button">
-          <Text style={styles.secondaryText}>Done</Text>
-        </Pressable>
         {onShare ? (
-          <Pressable onPress={onShare} disabled={sharing || posting} collapsable={false} style={styles.storyLink} accessibilityRole="button">
+          <Pressable onPress={() => void shareToStory()} disabled={sharing || posting} collapsable={false} style={styles.storyLink} accessibilityRole="button">
             <Text style={styles.storyText}>{sharing ? 'Preparing…' : 'Share to your story'}</Text>
           </Pressable>
         ) : null}
@@ -455,6 +485,8 @@ const styles = StyleSheet.create({
   face: { marginRight: -8 },
   peopleText: { flex: 1, color: V2.ink, fontFamily: Fonts.bodySemiBold, fontSize: 13, marginLeft: 8 },
   postCard: { gap: 10 },
+  toLogRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  toLogText: { color: V2.ink, fontFamily: Fonts.bodySemiBold, fontSize: 13 },
   postRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   thumb: {
     width: 40,
@@ -498,8 +530,6 @@ const styles = StyleSheet.create({
   cta: { height: 52, borderRadius: V2_RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
   dim: { opacity: 0.7 },
   ctaText: { color: V2.onEmber, fontFamily: Fonts.black, fontSize: 16 },
-  secondary: { height: 44, alignItems: 'center', justifyContent: 'center' },
-  secondaryText: { color: V2.ink, fontFamily: Fonts.bodyBold, fontSize: 15 },
   storyLink: { alignItems: 'center', paddingVertical: 4 },
   storyText: { color: V2.dim, fontFamily: Fonts.bodySemiBold, fontSize: 12.5 },
 });
