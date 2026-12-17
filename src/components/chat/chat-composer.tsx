@@ -7,7 +7,12 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 import { AgoraAchievementPicker, AgoraLockInPicker, type AchievementChoice } from '@/components/agora/agora-pickers';
 import { formatBytes } from '@/components/chat/chat-attachments';
 import { GifPickerSheet } from '@/components/gif/gif-picker-sheet';
-import { ChatAttachSheet, ChatAttachTray, type ChatAttachOption } from '@/components/v2/chat/attach-sheet';
+import {
+  ChatAttachButton,
+  ChatAttachSheet,
+  type ChatAttachExtra,
+  type ChatAttachOption,
+} from '@/components/v2/chat/attach-sheet';
 import { afterglowBody, cheerBody, liveLocationBody, pollBody, sessionBody } from '@/components/v2/chat/dm-cards';
 import { AfterglowPickerSheet, LiveLocationSheet, PollSheet, VoiceSheet } from '@/components/v2/chat/dm-share-sheets';
 import { sharedLocationBody } from '@/components/v2/chat/shared-location';
@@ -74,9 +79,10 @@ import type { AgoraItem } from '@/types/database';
 // chat-media; Video also needs CHAT_VIDEO_ENABLED; Voice needs the voice migration
 // (supabase/pending/chat_voice_messages.sql — asked once via chatVoiceSupported).
 //
-// spec 24 §8/§9 (mock F): the v2 (+) and its sheet are gone. The tray is ChatAttachTray, a row of
-// pills over the field, the same component the campfire draws. GIF is GIPHY (lib/giphy.ts), sent as
-// a text body like the cards above, so it needs no server change and an old build shows a link.
+// spec 24 §8/§9: the v2 (+) in the message bar opens the attach grid (ChatAttachButton +
+// ChatAttachSheet, attach-sheet.tsx) — the same two components the campfire draws. GIF is GIPHY
+// (lib/giphy.ts), a grid tile sent as a text body like the cards above, so it needs no server change
+// and an old build shows a link.
 
 /** A tray tile the composer finishes itself (the sheet finishes the venue Spot). */
 type PickKey = Exclude<ChatAttachOption, 'location'>;
@@ -118,9 +124,9 @@ export function ChatComposer({
   /** After a send landed — the caller refetches so the bubble shows even if the socket is asleep. */
   onSent: () => Promise<void> | void;
   /**
-   * v2 (UI_V2 · agent 10, spec 24 §9): the clip gives way to ChatAttachTray, the pill row over the
-   * field (components/v2/chat/attach-sheet.tsx) — no (+). Absent = the v1 composer,
-   * unchanged. `onChallenge` wires the Challenge tile; without it that tile is disabled. `friend`
+   * v2 (UI_V2 · agent 10): the clip becomes a (+) that opens the full attachment picker
+   * (components/v2/chat/attach-sheet.tsx) instead of the horizontal tray. Absent = the v1 composer,
+   * unchanged. `onChallenge` wires the Challenge tile; without it that tile isn't drawn. `friend`
    * (a DM) is who Live location shares with; without it that tile isn't drawn.
    */
   v2?: { onChallenge?: () => void; friend?: { id: string; name: string } };
@@ -128,14 +134,12 @@ export function ChatComposer({
   const [draft, setDraft] = useState(initialDraft ?? '');
   const [staged, setStaged] = useState<Staged[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
-  // The tray's Spot pill opens the attach sheet straight on its place picker.
-  const [spotOpen, setSpotOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [picker, setPicker] = useState<'lockin' | 'achievement' | null>(null);
   // The DM tray's follow-up sheets (dm-share-sheets.tsx) and the one-line notice above the shelf.
   const [share, setShare] = useState<'live' | 'poll' | 'afterglow' | 'voice' | 'gif' | null>(null);
-  // Sampled once when the composer mounts, not per render: Afterglow clip exists only inside
-  // nightlife hours.
-  const [night] = useState(isNightlifeHours);
+  // Sampled when the (+) opens, not per render: Afterglow clip exists only inside nightlife hours.
+  const [night, setNight] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -446,9 +450,14 @@ export function ChatComposer({
     await sendBody(gifBody(gif), 'Could not send the GIF');
   }
 
+  function openSheet() {
+    setNight(isNightlifeHours());
+    setSheetOpen(true);
+  }
+
   /**
-   * What the v2 tray can actually send on this server. Hidden = this chat can't send it at all, so
-   * the pill isn't drawn; disabled = not right now (dimmed).
+   * What the v2 grid can actually send on this server. Hidden = this chat can't send it at all, so
+   * the tile isn't drawn; disabled = not right now (dimmed).
    *   · camera / photos / file need 0284's private chat-media bucket.
    *   · video also needs chat-video-playback-url deployed and CHAT_VIDEO_ENABLED.
    *   · voice needs audio/mp4 on chat-media + the freeze's 'voice' arm (chatVoiceSupported).
@@ -558,6 +567,10 @@ export function ChatComposer({
   const hasPhoto = staged.some((s) => s.kind === 'image');
   const hasFile = staged.some((s) => s.kind === 'file');
   const hasVideo = staged.some((s) => s.kind === 'video') || preparing !== null;
+  // Under the v2 grid: the forest room's Reward (rewardsOn is never true in a DM).
+  const v2Extras: ChatAttachExtra[] = rewardsOn
+    ? [{ key: 'reward', label: 'Reward', icon: 'reward', on: hasReward, onPress: () => setPicker('achievement') }]
+    : [];
 
   return (
     <View style={[styles.shelf, { paddingBottom: Spacing.two + bottomInset }]}>
@@ -646,28 +659,11 @@ export function ChatComposer({
         </View>
       ) : null}
 
-      {v2 ? (
-        // spec 24 §9 · the tray IS the composer's attach row now: no (+). Dark until the room resolves.
-        <View pointerEvents={roomId ? 'auto' : 'none'} style={!roomId && styles.trayDark}>
-          <ChatAttachTray
-            onPick={runPick}
-            onLiveLocation={v2.friend ? () => runPick('live_location') : undefined}
-            onSpot={rich || onSendText ? () => setSpotOpen(true) : undefined}
-            night={night}
-            hidden={v2Hidden}
-            disabled={v2Disabled}
-            extras={
-              rewardsOn
-                ? [{ key: 'reward', label: 'Reward', icon: 'reward', on: hasReward, onPress: () => setPicker('achievement') }]
-                : []
-            }
-          />
-        </View>
-      ) : null}
-
       <View style={styles.inputRow}>
         {leading}
-        {!v2 && rich ? (
+        {v2 ? (
+          <ChatAttachButton onPress={openSheet} disabled={!roomId} />
+        ) : rich ? (
           <Pressable
             onPress={() => setTrayOpen((v) => !v)}
             hitSlop={6}
@@ -705,12 +701,15 @@ export function ChatComposer({
 
       {v2 ? (
         <ChatAttachSheet
-          visible={spotOpen}
-          startAt="location"
-          onClose={() => setSpotOpen(false)}
+          visible={sheetOpen}
+          onClose={() => setSheetOpen(false)}
           onPick={runPick}
           onShareLocation={roomId && (rich || onSendText) ? sendLocation : undefined}
-          disabled={[]}
+          hidden={v2Hidden}
+          disabled={v2Disabled}
+          night={night}
+          onLiveLocation={v2.friend ? () => runPick('live_location') : undefined}
+          extras={v2Extras}
         />
       ) : null}
 
@@ -959,8 +958,5 @@ const styles = StyleSheet.create({
   },
   roundOn: {
     borderColor: Colors.navEmber,
-  },
-  trayDark: {
-    opacity: 0.4,
   },
 });

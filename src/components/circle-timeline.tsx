@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { ActiveChallengeStrip } from '@/components/campfire/active-challenge-strip';
-import { ChatAttachSheet, ChatAttachTray, type ChatAttachOption } from '@/components/v2/chat/attach-sheet';
+import { ChatAttachButton, ChatAttachSheet, type ChatAttachOption } from '@/components/v2/chat/attach-sheet';
 import { ChallengeProgressBanner } from '@/components/v2/chat/challenge-progress-banner';
 import { parseSharedLocation, sharedLocationBody, SharedLocationCard } from '@/components/v2/chat/shared-location';
 import { DmCardView, parseDmCard, pollBody, tallyPolls, voteBody, type PollTally } from '@/components/v2/chat/dm-cards';
@@ -91,10 +91,11 @@ import type { CampfireMember, SocialChallenge } from '@/types/database';
 //   · AUTOSCROLL to the newest message.
 //
 // spec 24 §8–10 (mock F), v2:
-//   · NO "+". The composer carries ChatAttachTray — the DMs' own tray component, so the two can't
-//     drift — with what a campfire can send: Camera · Photos · GIF · Poll · Log · Spot · Challenge,
-//     plus Ping. GIF and Poll are text bodies (lib/giphy.ts, dm-cards.tsx), so the messages table
-//     needs nothing new and an installed build shows them as a sentence.
+//   · NO FLOATING "+". The (+) sits in the message bar and opens the attach grid — the DMs' own
+//     ChatAttachButton + ChatAttachSheet, so the two can't drift — with what a campfire can send:
+//     Camera · Photos · GIF · Poll · Log · Spot · Challenge, plus Ping under the grid. GIF and Poll
+//     are text bodies (lib/giphy.ts, dm-cards.tsx), so the messages table needs nothing new and an
+//     installed build shows them as a sentence.
 //   · EVERY POST IS ONE CARD: avatar, name and time, the words, then what it carries INSIDE the
 //     card (lock-in, photos, GIF, poll, spot, challenge), then reactions and Reply under it.
 //     Presentation only: same rows, same reactions model (0171), same long-press tray.
@@ -178,8 +179,8 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
   const [challenges, setChallenges] = useState<SocialChallenge[]>([]);
   const [busyChallengeId, setBusyChallengeId] = useState<string | null>(null);
   const [fabOpen, setFabOpen] = useState(false);
-  // v2 · the tray's follow-ups: the Spot picker, the GIF picker, the poll sheet.
-  const [v2Sheet, setV2Sheet] = useState<'spot' | 'gif' | 'poll' | null>(null);
+  // v2 · the (+)'s attach grid (Spot finishes inside it), then its follow-ups: GIF picker, poll sheet.
+  const [v2Sheet, setV2Sheet] = useState<'attach' | 'gif' | 'poll' | null>(null);
   const [pingOpen, setPingOpen] = useState(false);
   const [lockInPickerOpen, setLockInPickerOpen] = useState(false);
   /** D3 · which post's photos are open full-screen and on which one, or null. A whole set rather
@@ -1155,7 +1156,8 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
 
       {/* First visit to a campfire — the tour's own line for this screen was "See the ＋ in the
           corner? Tap it", and this is that line on the real ＋. */}
-      {/* spec 24 §9 · v2 has no "+": the composer's tray (below) is the whole attach surface. */}
+      {/* spec 24 §9 · v2 has no floating "+": its (+) is in the message bar (below), and the
+          coach mark points at that one. */}
       {!v2 ? (
         <CampfireFab
           open={fabOpen}
@@ -1168,12 +1170,13 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
       {v2 ? (
         <>
           <ChatAttachSheet
-            visible={v2Sheet === 'spot'}
-            startAt="location"
-            onClose={() => setV2Sheet(null)}
+            visible={v2Sheet === 'attach'}
+            onClose={() => setV2Sheet((s) => (s === 'attach' ? null : s))}
             onPick={pickV2}
             onShareLocation={(place) => shareSpot(place.name)}
-            disabled={[]}
+            hidden={v2Hidden}
+            disabled={v2Disabled}
+            extras={[{ key: 'ping', label: 'Ping a member', icon: 'bell', onPress: () => setPingOpen(true) }]}
           />
           {GIPHY_ENABLED ? (
             <GifPickerSheet visible={v2Sheet === 'gif'} onClose={() => setV2Sheet(null)} onPick={sendGif} />
@@ -1221,20 +1224,11 @@ export function CircleTimeline({ groupId, myUserId, members, bottomInset, v2 = f
             </View>
           )}
 
-          {v2 ? (
-            // spec 24 §9 · the DMs' tray, the same component (attach-sheet.tsx), no "+".
-            <View style={styles.trayWrap}>
-              <ChatAttachTray
-                onPick={pickV2}
-                onSpot={() => setV2Sheet('spot')}
-                hidden={v2Hidden}
-                disabled={v2Disabled}
-                extras={[{ key: 'ping', label: 'Ping', icon: 'bell', onPress: () => setPingOpen(true) }]}
-              />
-            </View>
-          ) : null}
-
           <View style={styles.inputRow}>
+          {v2 ? (
+            // spec 24 §9 · the DMs' (+), the same component (attach-sheet.tsx): it opens the grid.
+            <ChatAttachButton onPress={() => setV2Sheet('attach')} anchorRef={fabCoachRef} />
+          ) : null}
           <TextInput
             style={styles.input}
             placeholder="Message the campfire…"
@@ -1546,11 +1540,7 @@ function SharedLockIn({
 }
 
 const styles = StyleSheet.create({
-  // ── spec 24 §9/§10 · mock F ──
-  trayWrap: {
-    paddingHorizontal: 16,
-    paddingTop: Spacing.two,
-  },
+  // ── spec 24 §10 · mock F ──
   postRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

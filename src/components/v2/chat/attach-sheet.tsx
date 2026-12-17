@@ -1,32 +1,37 @@
 import { useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '@/components/ui/icon';
 import { PlacePicker, placeLiveLabel, useLivePlaces, V2Section } from '@/components/v2/composer-blocks';
 import { V2, V2_CATEGORY } from '@/components/v2/tokens';
+import { Colors } from '@/constants/theme';
 import type { LivePlace } from '@/lib/api/presence';
 
 // THE CHAT (+) ATTACHMENT PICKER — the DM attach tray (21_FIX_map_nav_v4 §D, MAP_NAV_V4_MOCKS
-// "DMs"): Camera · Photos · Video · Live location · Log · Cheer · Poll · GIF · Voice · File ·
-// Afterglow clip, then the older Spot (venue share) and Challenge. The place picker is 07's block
-// (composer-blocks.tsx); the grid is drawn here so its glyphs come from icon.tsx.
+// "DMs"), and since spec 24 §9 the campfire's too. ChatAttachButton is the (+) inside the message
+// bar; it opens ChatAttachSheet, a grid of tiles. DMs and campfires render these SAME two
+// components, so the two can't drift apart, and the campfire has no floating (+) any more.
+// Grid order: Camera · Photos · GIF · Poll · Voice · Video · Live location · Log · Cheer · File ·
+// Afterglow clip · Spot · Challenge. The place picker is 07's block (composer-blocks.tsx); the grid
+// is drawn here so its glyphs come from icon.tsx. Anthem is not an option anywhere; it lives on the
+// identity card.
 //
 // The caller decides which options it can actually send:
-//   · `disabled` — drawn dimmed with a "soon" tag (the server can't take it yet). Never faked.
-//   · not drawn at all: Live location unless `onLiveLocation` is given (a DM), and Afterglow clip
-//     unless `night` is true (§G: "they don't render at all; they aren't just disabled"). The
-//     caller samples isNightlifeHours() when it opens the sheet; a caller that doesn't pass `night`
-//     never shows the tile. `hidden` hides anything else.
+//   · `hidden` — not drawn at all: this chat can't send it (a campfire has no Video / File / Voice;
+//     GIF without EXPO_PUBLIC_GIPHY_KEY). Never faked.
+//   · `disabled` — drawn dimmed: not right now (ten photos already staged, a send in flight).
+//   · also not drawn: Live location unless `onLiveLocation` is given (a DM), Afterglow clip unless
+//     `night` is true (§G: "they don't render at all; they aren't just disabled" — the caller
+//     samples isNightlifeHours() when it opens the sheet), and Spot unless `onShareLocation` is given.
 //
 // "Spot" is the one option this sheet finishes itself: it swaps to the live-place picker, and
 // "Share this spot" hands the chosen place back. It is venue-level: a registered campus place, never
 // coordinates. Live location is the coordinates one, and it is the caller's (a duration sheet).
 //
-// spec 24 §9 (mock F): DMs and campfires now draw ChatAttachTray below, the SAME tiles as a row of
-// pills above the message field, with no (+) at all. Both chats render this one component, so the
-// two trays can't drift apart. The sheet survives as the Spot step (`startAt="location"`). Anthem is
-// not a tray option anywhere; it lives on the identity card.
+// Every other tile closes the sheet and THEN fires. On iOS a second Modal (or the native image /
+// document picker) presented while this one is still animating out is silently dropped, so the
+// follow-up waits for the dismiss there. Android doesn't need it.
 
 export type ChatAttachOption =
   | 'camera'
@@ -64,6 +69,36 @@ const TILES: Tile[] = [
   { key: 'challenge', label: 'Challenge', icon: 'challenge', tint: V2.gold },
 ];
 
+/** A caller-specific share under the grid (the campfire's Ping, the forest room's Reward). */
+export type ChatAttachExtra = { key: string; label: string; icon?: IconName; on?: boolean; onPress: () => void };
+
+/**
+ * THE (+) IN THE MESSAGE BAR — left of the field, opens ChatAttachSheet. One component for DMs and
+ * campfires. `anchorRef` lets the campfire's first-visit coach mark ("Tap ＋ …") point at it.
+ */
+export function ChatAttachButton({
+  onPress,
+  disabled,
+  anchorRef,
+}: {
+  onPress: () => void;
+  disabled?: boolean;
+  anchorRef?: React.Ref<View>;
+}) {
+  return (
+    <Pressable
+      ref={anchorRef}
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel="Attach"
+      style={styles.plus}>
+      <Icon name="plus" size={18} color={Colors.ink} />
+    </Pressable>
+  );
+}
+
 export function ChatAttachSheet({
   visible,
   onClose,
@@ -71,13 +106,10 @@ export function ChatAttachSheet({
   onShareLocation,
   onLiveLocation,
   night = false,
-  disabled,
+  disabled = [],
   hidden = [],
-  extras,
-  startAt = 'grid',
+  extras = [],
 }: {
-  /** 'location' opens straight on the Spot picker (the tray's Spot pill); Back then closes. */
-  startAt?: 'grid' | 'location';
   visible: boolean;
   onClose: () => void;
   /** Every option except 'location' / 'live_location'. The sheet closes first, then this fires. */
@@ -86,34 +118,41 @@ export function ChatAttachSheet({
   onLiveLocation?: () => void;
   /** Inside nightlife hours (isNightlifeHours) — the only time Afterglow clip is drawn. */
   night?: boolean;
-  /** Absent = Spot is disabled. */
+  /** Absent = Spot isn't drawn. */
   onShareLocation?: (place: LivePlace) => Promise<void> | void;
-  disabled: ChatAttachOption[];
-  /** Not rendered at all. */
+  /** Dimmed: not right now. */
+  disabled?: ChatAttachOption[];
+  /** Not rendered at all: this chat can't send it. */
   hidden?: ChatAttachOption[];
-  /** Extra caller-specific shares (e.g. Reward / Anthem) drawn under the grid. */
-  extras?: React.ReactNode;
+  /** Caller-specific shares drawn under the grid ("Also from you"). Close first, then fire. */
+  extras?: ChatAttachExtra[];
 }) {
   const insets = useSafeAreaInsets();
-  const [step, setStep] = useState<'grid' | 'location'>(startAt);
+  const [step, setStep] = useState<'grid' | 'location'>('grid');
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [place, setPlace] = useState<LivePlace | null>(null);
   const [sharing, setSharing] = useState(false);
   const { places, loading } = useLivePlaces(visible && step === 'location');
 
-  const locationOff = !onShareLocation;
-  const allDisabled: ChatAttachOption[] = locationOff ? [...disabled, 'location'] : disabled;
   const allHidden: ChatAttachOption[] = [
     ...hidden,
     ...(onLiveLocation ? [] : (['live_location'] as const)),
     ...(night ? [] : (['afterglow'] as const)),
+    ...(onShareLocation ? [] : (['location'] as const)),
   ];
 
   function close() {
-    setStep(startAt);
+    setStep('grid');
     setPlaceId(null);
     setPlace(null);
     onClose();
+  }
+
+  /** Close, then run the follow-up once the sheet is out of the way (see the header). */
+  function closeThen(run: () => void) {
+    close();
+    if (Platform.OS === 'ios') setTimeout(run, 450);
+    else run();
   }
 
   function pick(key: ChatAttachOption) {
@@ -122,12 +161,10 @@ export function ChatAttachSheet({
       return;
     }
     if (key === 'live_location') {
-      close();
-      onLiveLocation?.();
+      if (onLiveLocation) closeThen(onLiveLocation);
       return;
     }
-    close();
-    onPick(key);
+    closeThen(() => onPick(key));
   }
 
   async function share() {
@@ -156,13 +193,14 @@ export function ChatAttachSheet({
             </View>
             <View style={styles.grid}>
               {TILES.filter((t) => !allHidden.includes(t.key)).map((t) => {
-                const off = allDisabled.includes(t.key);
+                const off = disabled.includes(t.key);
                 return (
                   <Pressable
                     key={t.key}
                     disabled={off}
                     accessibilityRole="button"
-                    accessibilityLabel={off ? `${t.label}, coming soon` : t.label}
+                    accessibilityLabel={t.label}
+                    accessibilityState={{ disabled: off }}
                     onPress={() => pick(t.key)}
                     style={[styles.tile, off && styles.tileOff]}>
                     <View
@@ -179,26 +217,34 @@ export function ChatAttachSheet({
                     <Text style={styles.tileText} numberOfLines={1}>
                       {t.label}
                     </Text>
-                    {off ? <Text style={styles.tileSoon}>soon</Text> : null}
                   </Pressable>
                 );
               })}
             </View>
-            {extras ? (
+            {extras.length > 0 ? (
               <>
                 <V2Section>Also from you</V2Section>
-                <View style={styles.extras}>{extras}</View>
+                <View style={styles.extras}>
+                  {extras.map((x) => (
+                    <Pressable
+                      key={x.key}
+                      onPress={() => closeThen(x.onPress)}
+                      accessibilityRole="button"
+                      accessibilityLabel={x.label}
+                      accessibilityState={{ selected: Boolean(x.on) }}
+                      style={[styles.extra, x.on && styles.extraOn]}>
+                      {x.icon ? <Icon name={x.icon} size={14} color={V2.ember2} /> : null}
+                      <Text style={styles.extraText}>{x.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
               </>
             ) : null}
           </>
         ) : (
           <>
             <View style={styles.headRow}>
-              <Pressable
-                onPress={() => (startAt === 'location' ? close() : setStep('grid'))}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Back">
+              <Pressable onPress={() => setStep('grid')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
                 <Icon name="back" size={18} color={V2.ink} />
               </Pressable>
               <Text style={[styles.title, styles.titleCenter]}>Share a live spot</Text>
@@ -242,103 +288,32 @@ export function ChatAttachSheet({
   );
 }
 
-/** A caller-specific pill after the shared ones (the campfire's Ping, the forest's Reward). */
-export type ChatTrayExtra = { key: string; label: string; icon?: IconName; on?: boolean; onPress: () => void };
-
-/**
- * THE CHAT ATTACH TRAY (spec 24 §9, mock F) — one row of pills above the message field, the same
- * component in DMs and campfires. Same tiles and rules as the sheet above: `hidden` options aren't
- * drawn (the chat can't send them), `disabled` ones are dimmed (not right now, e.g. ten photos
- * already staged). Live location needs `onLiveLocation`, Afterglow clip needs `night`, Spot needs
- * `onSpot` (the caller opens ChatAttachSheet on its Spot step).
- */
-export function ChatAttachTray({
-  onPick,
-  onLiveLocation,
-  onSpot,
-  night = false,
-  disabled = [],
-  hidden = [],
-  extras = [],
-}: {
-  onPick: (key: Exclude<ChatAttachOption, 'location' | 'live_location'>) => void;
-  onLiveLocation?: () => void;
-  onSpot?: () => void;
-  night?: boolean;
-  disabled?: ChatAttachOption[];
-  hidden?: ChatAttachOption[];
-  extras?: ChatTrayExtra[];
-}) {
-  const allHidden: ChatAttachOption[] = [
-    ...hidden,
-    ...(onLiveLocation ? [] : (['live_location'] as const)),
-    ...(night ? [] : (['afterglow'] as const)),
-    ...(onSpot ? [] : (['location'] as const)),
-  ];
-
-  function pick(key: ChatAttachOption) {
-    if (key === 'location') onSpot?.();
-    else if (key === 'live_location') onLiveLocation?.();
-    else onPick(key);
-  }
-
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.trayRow}>
-      {TILES.filter((t) => !allHidden.includes(t.key)).map((t) => {
-        const off = disabled.includes(t.key);
-        return (
-          <Pressable
-            key={t.key}
-            disabled={off}
-            onPress={() => pick(t.key)}
-            accessibilityRole="button"
-            accessibilityLabel={t.label}
-            accessibilityState={{ disabled: off }}
-            style={[styles.pill, off && styles.pillOff]}>
-            {t.icon ? (
-              <Icon name={t.icon} size={13} color={t.tint} />
-            ) : null}
-            <Text style={[styles.pillText, !t.icon && { color: t.tint }]}>{t.label}</Text>
-          </Pressable>
-        );
-      })}
-      {extras.map((x) => (
-        <Pressable
-          key={x.key}
-          onPress={x.onPress}
-          accessibilityRole="button"
-          accessibilityLabel={x.label}
-          accessibilityState={{ selected: Boolean(x.on) }}
-          style={[styles.pill, x.on && styles.pillOn]}>
-          {x.icon ? <Icon name={x.icon} size={13} color={V2.ember2} /> : null}
-          <Text style={styles.pillText}>{x.label}</Text>
-        </Pressable>
-      ))}
-    </ScrollView>
-  );
-}
-
 const styles = StyleSheet.create({
-  trayRow: { gap: 8, paddingVertical: 2, paddingRight: 4 },
-  pill: {
+  // The message bar's (+): the DM composer's 40pt round, quiet ground.
+  plus: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.spacePanel2,
+    borderWidth: 1,
+    borderColor: Colors.spaceLine,
+  },
+  extra: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    height: 30,
-    paddingHorizontal: 11,
-    borderRadius: 15,
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: V2.line,
     backgroundColor: V2.cardSolid,
   },
-  pillOn: { borderColor: V2.ember },
-  pillOff: { opacity: 0.4 },
-  pillText: { color: V2.ink, fontSize: 12, fontWeight: '700' },
-  scrim:{ flex: 1, backgroundColor: 'rgba(5,3,12,0.55)' },
+  extraOn: { borderColor: V2.ember },
+  extraText: { color: V2.ink, fontSize: 13, fontWeight: '700' },
+  scrim: { flex: 1, backgroundColor: 'rgba(5,3,12,0.55)' },
   sheet: {
     backgroundColor: V2.bg,
     borderTopLeftRadius: 22,
@@ -360,7 +335,6 @@ const styles = StyleSheet.create({
   tileIcon: { width: 52, height: 52, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   tileWord: { fontSize: 13, fontWeight: '900', letterSpacing: 0.5 },
   tileText: { color: V2.ink, fontSize: 11.5, fontWeight: '600' },
-  tileSoon: { color: V2.dim, fontSize: 9, fontWeight: '800', textTransform: 'uppercase', marginTop: -4 },
   preview: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
   previewDot: { width: 8, height: 8, borderRadius: 4 },
   previewText: { color: V2.ink, fontSize: 13, fontWeight: '600', flexShrink: 1 },
