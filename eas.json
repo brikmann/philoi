@@ -126,7 +126,8 @@
   "submit": {
     "production": {
       "ios": {
-        "ascAppId": "6790697786"
+        "ascAppId": "6790697786",
+        "appleTeamId": "WA73L5743X"
       }
     },
     "play-internal": {
