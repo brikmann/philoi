@@ -339,9 +339,14 @@ export function DirectionsScreen() {
   // ── the camera ──
   const mapRef = useRef<MapView>(null);
   const [cardH, setCardH] = useState(220);
+  // react-native-maps 1.27 (Android) calls GoogleMap.setPadding on every mapPadding change once the
+  // view has a size, even before the GoogleMap exists: the card's onLayout changed cardH in that
+  // window and the NPE took down the whole React host (blank screen, app restart). So mapPadding is
+  // only passed after onMapReady.
+  const [mapReady, setMapReady] = useState(false);
   const routeAt = routeState?.at ?? 0;
   useEffect(() => {
-    if (navigating || !routeAt) return;
+    if (navigating || !routeAt || !mapReady) return;
     const { origin: o, target: t } = latest.current;
     const pts = routeRef.current?.kind === 'route' ? routeRef.current.route.points : [];
     const coords = [...pts, ...(o ? [o] : []), ...(t ? [t] : [])].map((p) => ({ latitude: p.lat, longitude: p.lng }));
@@ -351,11 +356,11 @@ export function DirectionsScreen() {
       animated: true,
     });
     // per new route, when Start ends, and when the card changes height
-  }, [routeAt, navigating, insets.top, cardH]);
+  }, [routeAt, navigating, insets.top, cardH, mapReady]);
   useEffect(() => {
-    if (!navigating || oLat == null || oLng == null) return;
+    if (!navigating || !mapReady || oLat == null || oLng == null) return;
     mapRef.current?.animateCamera({ center: { latitude: oLat, longitude: oLng }, zoom: 18 }, { duration: 500 });
-  }, [navigating, oLat, oLng]);
+  }, [navigating, mapReady, oLat, oLng]);
 
   // ── the banner (Start only) ──
   let banner: { icon: keyof typeof Ionicons.glyphMap; main: string; sub: string | null } | null = null;
@@ -429,7 +434,8 @@ export function DirectionsScreen() {
         customMapStyle={MAP_STYLE}
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}
-        mapPadding={{ top: insets.top + 60, bottom: cardH, left: 0, right: 0 }}
+        onMapReady={() => setMapReady(true)}
+        mapPadding={mapReady ? { top: insets.top + 60, bottom: cardH, left: 0, right: 0 } : undefined}
         showsUserLocation={false}
         showsMyLocationButton={false}
         showsPointsOfInterests={false}

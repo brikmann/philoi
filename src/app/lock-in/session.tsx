@@ -1685,6 +1685,10 @@ const styles = StyleSheet.create({
   // it — the focal moment of the screen, not packed up against the header.
   stage: {
     flex: 1,
+    // The container centres its children, which shrinks the stage to its widest child (the
+    // clock). The Spotify row stretches to the stage, so the stage has to span the screen or
+    // "Connect Spotify" wraps onto two lines (spec 24 device QA).
+    alignSelf: 'stretch',
     alignItems: 'center',
     justifyContent: 'center',
     // Mock 51's `.center{gap:2px}` — the flame, label and timer read as ONE stacked object, so
