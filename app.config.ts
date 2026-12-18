@@ -78,20 +78,11 @@ const config: ExpoConfig = {
       // than failing at build time. No push entitlement: the timer self-counts via
       // Text(timerInterval:), so we never push a tick (see modules/philoi-live-activity).
       NSSupportsLiveActivities: true,
-      // Background audio (#147). The equipped ambient loop is the whole point of the Audio
-      // cosmetics, and without this iOS tears the session down the moment the screen locks — so
-      // the one time people most want a bonfire crackle running, a locked phone on a desk during
-      // a study session, is exactly when it stopped.
-      //
-      // 'audio' ONLY. Not 'fetch', not 'processing', not 'remote-notification': each background
-      // mode is separately justified at review, and the only thing that needs to survive
-      // backgrounding is playback that the user started and can hear.
-      //
-      // expo-audio's config plugin adds this too when enableBackgroundPlayback is on (set
-      // explicitly below). Declared here as well because it is a review-visible capability and it
-      // should be readable in this file rather than inferred from a plugin default.
-      // 'location': background auto check-in (src/lib/location/background-checkin.ts).
-      UIBackgroundModes: ['audio', 'location'],
+      // 'location' ONLY: background auto check-in (src/lib/location/background-checkin.ts). Each
+      // background mode is justified separately at review. 'audio' left with the Audio cosmetics
+      // (deleted 2026-12-17): nothing plays once the app is backgrounded, and a declared mode with
+      // no feature behind it is a 2.5.4 rejection. expo-task-manager's plugin adds 'fetch' itself.
+      UIBackgroundModes: ['location'],
       // The story-share sticker (modules/philoi-story-share). canOpenURL answers false for any
       // scheme not declared here, so without it "Share to Instagram Stories" always falls back to
       // the share sheet even with Instagram installed. `snapchat` is the same rule for Snap's
@@ -107,6 +98,15 @@ const config: ExpoConfig = {
         'Philoi checks you in to campus spots you visit and lets you share your live location with friends you choose. Everyone else only sees how busy a spot is.',
       NSLocationAlwaysAndWhenInUseUsageDescription:
         'Philoi checks you in to campus spots as you arrive, even when the app is closed, so you never have to open it to show up. Your exact location is never shown to anyone you have not chosen. Turn it off any time with Ghost mode.',
+      // The legacy Always key, Face ID and Motion are written by plugins (expo-location,
+      // expo-secure-store) with "Allow $(PRODUCT_NAME) to…" defaults whether or not the app uses
+      // them. Those plugins keep a value already set here, so the review-visible text is ours.
+      NSLocationAlwaysUsageDescription:
+        'Philoi checks you in to campus spots as you arrive, even when the app is closed, so you never have to open it to show up. Your exact location is never shown to anyone you have not chosen. Turn it off any time with Ghost mode.',
+      NSFaceIDUsageDescription:
+        'Philoi does not use Face ID. This text is required by the component that keeps you signed in securely on this device.',
+      NSMotionUsageDescription:
+        'Philoi does not read your motion data. This text is required by the location component behind automatic check-in.',
     },
     // Google Maps client keys: see the react-native-maps plugin entry in `plugins` below.
   },
@@ -169,11 +169,10 @@ const config: ExpoConfig = {
       // setRequestPromotedOngoing(true) is silently ignored and you get a plain notification
       // with no error. Harmless on older versions (unknown permissions are dropped).
       'android.permission.POST_PROMOTED_NOTIFICATIONS',
-      // Background audio (#147). Android will not let a process keep playing once it is no
-      // longer foreground unless a foreground service is holding it up, so the ambient loop needs
-      // these two. expo-audio's plugin declares the AudioControlsService that uses them.
+      // FOREGROUND_SERVICE backs the location service below. FOREGROUND_SERVICE_MEDIA_PLAYBACK
+      // left with the Audio cosmetics (2026-12-17): nothing plays in the background any more, and
+      // Play asks for a foreground-service declaration for every type the manifest names.
       'android.permission.FOREGROUND_SERVICE',
-      'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
       // NOTE ON PATH A vs PATH B (NATIVE_BUILD_CONFIG.md). Path A was chosen for the SESSION
       // NOTIFICATION and that reasoning still holds untouched: a chronometer anchored to a start
       // timestamp ticks in the OS, so nothing of ours needs to run for the timer to stay right.
@@ -221,14 +220,14 @@ const config: ExpoConfig = {
     'expo-image',
     'expo-status-bar',
     'expo-web-browser',
-    // Background playback is opt-in territory and the default is not something this build should
-    // depend on — it decides whether the plugin writes UIBackgroundModes and the Android
-    // foreground-service permissions at all (#147). Stated, not inherited.
+    // Background playback OFF, stated rather than inherited: it decides whether the plugin writes
+    // UIBackgroundModes 'audio' and the Android media foreground service. It was on for the
+    // ambient Audio cosmetics (#147), which are gone; nothing plays once the app is backgrounded.
     //
     // microphonePermission is left alone on purpose: expo-speech-recognition sets the mic string
     // later in this array and therefore wins, which is the arrangement Cindy's copy already
     // depends on. Touching it here is how that regression comes back.
-    ['expo-audio', { enableBackgroundPlayback: true }],
+    ['expo-audio', { enableBackgroundPlayback: false }],
     'expo-sharing',
     'expo-updates',
     // Cindy's voice (CINDY_SPEC "STT-only architecture"). ON-DEVICE speech-to-text — the platform
