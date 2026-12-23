@@ -315,8 +315,9 @@ const config: ExpoConfig = {
         // true background delivery is left for later, not something to declare-and-not-use.
         NSHealthShareUsageDescription:
           'Philoi reads only the activity your challenge needs — e.g. steps — to verify it automatically. Your health data stays on your device.',
+        // Describes nothing real any more ("can save your lock-in workouts"): nothing writes to Health.
         NSHealthUpdateUsageDescription:
-          'Philoi can save your completed lock-in workouts to Apple Health when you choose to.',
+          'Philoi does not write to Apple Health. This text is required by the Health component that reads your steps.',
         background: false,
       },
     ],

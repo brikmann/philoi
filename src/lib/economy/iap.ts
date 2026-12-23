@@ -86,6 +86,7 @@ export function isPhiloiPlusProduct(productId: string): boolean {
 }
 
 /** Every product id this app expects in the offering. Used to sanity-check an offering against what
- *  we expect. The Pass id stays so an owned Pass still diagnoses cleanly; nothing sells it.
+ *  we expect. Philoi+ only: the Forge Pass is off sale in both stores (2.0.2), so expecting it would
+ *  make the sanity check warn on every correct offering.
  *  Declared after PHILOI_PLUS_PLANS on purpose: it reads it at module load. */
-export const ALL_PRODUCT_IDS: string[] = [FORGE_PASS_PRODUCT_ID, ...PHILOI_PLUS_PLANS.map((p) => p.productId)];
+export const ALL_PRODUCT_IDS: string[] = PHILOI_PLUS_PLANS.map((p) => p.productId);

@@ -81,8 +81,9 @@ export function CindyConsent({ onDone }: { onDone: () => void }) {
         </View>
 
         <Text style={styles.fine}>
-          Your data is sent to an AI model on our servers to write her replies — it&apos;s never used to
-          train anything, and never shown to another user. Cindy can start sessions and post milestones for
+          Your messages are sent to Anthropic (Claude), a third-party AI provider, to write her replies;
+          voice replies use ElevenLabs. It&apos;s never used to train anything, and never shown to another
+          user. Cindy can start sessions and post milestones for
           you, but she asks first, and she can never give you XP. Turn her off any time in
           Settings.
         </Text>

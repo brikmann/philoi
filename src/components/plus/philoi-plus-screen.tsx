@@ -319,7 +319,12 @@ export function PhiloiPlusScreen() {
           </Text>
         </View>
         {!active ? (
-          <Text style={styles.renew}>Every plan renews automatically until cancelled in your store account settings.</Text>
+          // Semester is a NON-RENEWING 4-month pass (revenuecat-webhook SEMESTER_PASS_MS), so "every
+          // plan renews" was untrue — and inaccurate subscription terms are a 3.1.2 rejection.
+          <Text style={styles.renew}>
+            Monthly and Annual renew automatically until cancelled in your App Store / Google Play settings.
+            Semester is a one-time 4-month pass and does not renew.
+          </Text>
         ) : null}
       </View>
 
