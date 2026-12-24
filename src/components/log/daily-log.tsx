@@ -17,11 +17,14 @@ import { Icon } from '@/components/ui/icon';
 import { V2 } from '@/components/v2/tokens';
 import { VerifyCampusCard } from '@/components/identity-v2/verify-campus-card';
 import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
+import { LIVE_GREEN, pulseLine, pulseParts, pulseServed, pulseTopics } from '@/components/v2/map/liveliness';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { usePostDwell, type DwellTarget } from '@/hooks/use-post-dwell';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
 import { onAgoraRemoved } from '@/lib/agora-just-posted';
 import { blockAgoraUser, deleteAgoraPost, fetchAgoraFeed, reportAgora, setMilestoneInAgora } from '@/lib/api/agora';
 import { fetchMyFriends } from '@/lib/api/friends';
+import { fetchCampusFeed, fetchCampusPulse, type CampusPulse } from '@/lib/api/live26';
 import { fetchPlaceFeed, fetchPlaceTiles, type PlaceTile } from '@/lib/api/place-feed';
 import { useAuth } from '@/lib/auth/auth-context';
 import { fetchFriendsOnMap } from '@/lib/api/presence';
@@ -61,8 +64,40 @@ import type { AgoraItem, AgoraScope } from '@/types/database';
 // narrowed by the your-campus rule above, the place already is your campus) with a "Library · n here
 // now" line that opens the place. Tapping it again, or going back to People, restores the feed and
 // the scroll position it had. Without 0327 on the server the filter shows a quiet empty state.
+//
+// THREE TABS (spec 26 §I, 27 §3 Agent 4): For campus (the default) · Friends · Latest.
+//   · Latest is the feed described above, unchanged: same scope chain, same keyset paging, same
+//     your-campus filter, same display tweaks (lead with media, Afterglow's tonight-first). It also
+//     always loads, because the story rail, Afterglow and the For campus cold start read it.
+//   · Friends is get_agora_feed's 'friends' scope (friends + you), keyset paging, same display tweaks.
+//   · For campus is get_campus_feed (0346): ranked server-side (freshness × quality + community +
+//     place, with diversity), paged by OFFSET over the server's snapshot, painted in the server's
+//     order exactly (no client reordering, or the ranking means nothing). The your-campus filter
+//     still applies to every row. A "Campus right now" pulse card (get_campus_pulse) sits on top.
+//   · COLD START: when the server has no ranked feed (pre-0346: fetchCampusFeed → null) or its first
+//     page has fewer than 15 rows (fewer than 15 scored posts in 72 h), For campus shows the Latest
+//     feed instead, with the pulse card still on top. Deliberately not said in the UI.
+//
+// DWELL (use-post-dwell): every post card in the list reports ≥60% / ≥1 s on-screen time to
+// log_post_views, batched (never your own posts, never study moments).
 
 const PAGE = 30;
+/** Fewer ranked rows than this on page one = a cold campus: For campus falls back to Latest. */
+const COLD_START_MIN = 15;
+
+type LogTab = 'campus' | 'friends' | 'latest';
+const TABS: { key: LogTab; label: string }[] = [
+  { key: 'campus', label: 'For campus' },
+  { key: 'friends', label: 'Friends' },
+  { key: 'latest', label: 'Latest' },
+];
+type RankedFeed = { items: AgoraItem[]; offset: number; done: boolean };
+type FriendsFeed = { items: AgoraItem[]; done: boolean };
+
+/** Posts are dwell targets; study moments (milestones) are not. */
+function dwellTarget(i: AgoraItem): DwellTarget | null {
+  return i.item_type === 'post' ? { postId: i.id, authorId: i.user_id } : null;
+}
 
 const norm = (u: string | null | undefined) => (u ?? '').trim().toLowerCase();
 
@@ -133,6 +168,18 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
   // The friend set the last load filtered with, so paging filters the same way.
   const friendsRef = useRef<Set<string>>(new Set());
   const { isSaved, toggle } = useLogSaves();
+  const { viewabilityConfig, onViewableItemsChanged } = usePostDwell<AgoraItem>(dwellTarget);
+
+  // ── Tabs (26 §I) ──
+  const [tab, setTab] = useState<LogTab>('campus');
+  // null = loading; 'cold' = For campus shows Latest (see the header's COLD START).
+  const [ranked, setRanked] = useState<RankedFeed | 'cold' | null>(null);
+  const [rankedLoadingMore, setRankedLoadingMore] = useState(false);
+  const rankedReq = useRef(0);
+  const [friendsFeed, setFriendsFeed] = useState<FriendsFeed | null>(null);
+  const [friendsLoadingMore, setFriendsLoadingMore] = useState(false);
+  const friendsReq = useRef(0);
+  const [pulse, setPulse] = useState<CampusPulse | null>(null);
 
   // ── Places (§E2) ──
   const listRef = useRef<FlatList<AgoraItem>>(null);
@@ -282,6 +329,106 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
     }, [load])
   );
 
+  // For campus: page one decides ranked vs cold start; the pulse card loads beside it.
+  const loadRanked = useCallback(async () => {
+    const req = ++rankedReq.current;
+    fetchCampusPulse().then(
+      (p) => {
+        if (req === rankedReq.current) setPulse(p);
+      },
+      () => {}
+    );
+    try {
+      const raw = await fetchCampusFeed(0, PAGE);
+      if (req !== rankedReq.current) return;
+      if (raw === null || raw.length < COLD_START_MIN) {
+        setRanked('cold');
+        return;
+      }
+      const shownRows = await withPostMeta(raw.filter((i) => inMyWorld(i, myId, friendsRef.current, myUni)));
+      if (req === rankedReq.current) setRanked({ items: shownRows, offset: raw.length, done: raw.length < PAGE });
+    } catch {
+      // a failed ranked read is a cold start (Latest), never an error screen; keep a good page
+      if (req === rankedReq.current) setRanked((prev) => prev ?? 'cold');
+    }
+  }, [myId, myUni]);
+
+  const loadMoreRanked = useCallback(async () => {
+    if (!ranked || ranked === 'cold' || ranked.done || rankedLoadingMore) return;
+    const req = rankedReq.current;
+    setRankedLoadingMore(true);
+    try {
+      const raw = await fetchCampusFeed(ranked.offset, PAGE);
+      if (req !== rankedReq.current) return;
+      if (raw === null) {
+        setRanked((prev) => (prev && prev !== 'cold' ? { ...prev, done: true } : prev));
+        return;
+      }
+      const more = await withPostMeta(raw.filter((i) => inMyWorld(i, myId, friendsRef.current, myUni)));
+      if (req !== rankedReq.current) return;
+      setRanked((prev) => {
+        if (!prev || prev === 'cold') return prev;
+        const seen = new Set(prev.items.map(logItemKey));
+        return {
+          items: [...prev.items, ...more.filter((m) => !seen.has(logItemKey(m)))],
+          offset: prev.offset + raw.length,
+          done: raw.length < PAGE,
+        };
+      });
+    } catch {
+      // retried by the next end-reached
+    } finally {
+      setRankedLoadingMore(false);
+    }
+  }, [ranked, rankedLoadingMore, myId, myUni]);
+
+  // Friends: get_agora_feed 'friends', keyset paging, as the v1 feed paged it.
+  const loadFriendsTab = useCallback(async () => {
+    const req = ++friendsReq.current;
+    try {
+      const raw = await fetchAgoraFeed('friends', null, PAGE);
+      if (req !== friendsReq.current) return;
+      const rows = await withPostMeta(raw.filter((i) => inMyWorld(i, myId, friendsRef.current, myUni)));
+      if (req === friendsReq.current) setFriendsFeed({ items: rows, done: raw.length < PAGE });
+    } catch {
+      if (req === friendsReq.current) setFriendsFeed((prev) => prev ?? { items: [], done: true });
+    }
+  }, [myId, myUni]);
+
+  const loadMoreFriends = useCallback(async () => {
+    if (!friendsFeed || friendsFeed.done || !friendsFeed.items.length || friendsLoadingMore) return;
+    const req = friendsReq.current;
+    setFriendsLoadingMore(true);
+    try {
+      const last = friendsFeed.items[friendsFeed.items.length - 1];
+      const raw = await fetchAgoraFeed('friends', { created_at: last.created_at, id: last.id }, PAGE);
+      if (req !== friendsReq.current) return;
+      const more = await withPostMeta(raw.filter((i) => inMyWorld(i, myId, friendsRef.current, myUni)));
+      if (req !== friendsReq.current) return;
+      setFriendsFeed((prev) => {
+        if (!prev) return prev;
+        const seen = new Set(prev.items.map(logItemKey));
+        return { items: [...prev.items, ...more.filter((m) => !seen.has(logItemKey(m)))], done: raw.length < PAGE };
+      });
+    } catch {
+      // retried by the next end-reached
+    } finally {
+      setFriendsLoadingMore(false);
+    }
+  }, [friendsFeed, friendsLoadingMore, myId, myUni]);
+
+  // The active tab refreshes on every focus and on every switch to it (the last page stays on screen
+  // meanwhile, so a switch never flashes empty once a tab has loaded).
+  const loadTab = useCallback(
+    (t: LogTab) => (t === 'campus' ? loadRanked() : t === 'friends' ? loadFriendsTab() : Promise.resolve()),
+    [loadRanked, loadFriendsTab]
+  );
+  useFocusEffect(
+    useCallback(() => {
+      void loadTab(tab);
+    }, [loadTab, tab])
+  );
+
   const loadMore = useCallback(async () => {
     if (!items?.length || done.current || loadingMore) return;
     setLoadingMore(true);
@@ -308,6 +455,26 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
     const ordered = leadWithMedia(items ?? []);
     return night ? tonightFirst(ordered) : ordered;
   }, [items, night]);
+  const friendsShown = useMemo(() => {
+    if (!friendsFeed) return null;
+    const ordered = leadWithMedia(friendsFeed.items);
+    return night ? tonightFirst(ordered) : ordered;
+  }, [friendsFeed, night]);
+  // What the list is painting: the Latest feed (its own tab, or For campus' cold start), the ranked
+  // page in the server's order, or the Friends feed.
+  const view: 'latest' | 'ranked' | 'friends' =
+    tab === 'latest' || (tab === 'campus' && ranked === 'cold') ? 'latest' : tab === 'campus' ? 'ranked' : 'friends';
+  // null = still loading (the loader shows, never another tab's posts flashing first)
+  const tabItems: AgoraItem[] | null =
+    view === 'latest'
+      ? items === null
+        ? null
+        : shown
+      : view === 'ranked'
+        ? ranked && ranked !== 'cold'
+          ? ranked.items
+          : null
+        : friendsShown;
   // Until the friend list loads (or if it fails), only a scope that is friends-only by construction
   // feeds the rail unfiltered.
   const friendItems = useMemo(() => {
@@ -317,23 +484,34 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
   }, [items, friendIds, usedScope]);
   // One batched read of every author's public loadout (FIX-J: flare/flame/card on feed posts).
   const authorIds = useMemo(
-    () => [...(items ?? []), ...(Array.isArray(placeItems) ? placeItems : [])].map((i) => i.user_id),
-    [items, placeItems]
+    () =>
+      [
+        ...(items ?? []),
+        ...(Array.isArray(placeItems) ? placeItems : []),
+        ...(ranked && ranked !== 'cold' ? ranked.items : []),
+        ...(friendsFeed?.items ?? []),
+      ].map((i) => i.user_id),
+    [items, placeItems, ranked, friendsFeed]
   );
   const loadouts = usePublicLoadouts(authorIds);
   useRefreshPublicLoadoutsOnFocus(authorIds);
 
   const onToggleSave = useCallback((item: AgoraItem) => toggle(logItemKey(item)), [toggle]);
   const onComment = useCallback((item: AgoraItem) => setCommenting(item), []);
-  const onCountChange = useCallback((itemId: string, count: number) => {
-    setItems((prev) => prev?.map((i) => (i.id === itemId ? { ...i, comments: count } : i)) ?? prev);
-    setPlaceItems((prev) => (Array.isArray(prev) ? prev.map((i) => (i.id === itemId ? { ...i, comments: count } : i)) : prev));
+  // One edit applied to every list the Log holds (Latest, the place filter, For campus, Friends).
+  const editLists = useCallback((fn: (list: AgoraItem[]) => AgoraItem[]) => {
+    setItems((prev) => (prev ? fn(prev) : prev));
+    setPlaceItems((prev) => (Array.isArray(prev) ? fn(prev) : prev));
+    setRanked((prev) => (prev && prev !== 'cold' ? { ...prev, items: fn(prev.items) } : prev));
+    setFriendsFeed((prev) => (prev ? { ...prev, items: fn(prev.items) } : prev));
   }, []);
 
-  const dropItem = useCallback((id: string) => {
-    setItems((prev) => prev?.filter((i) => i.id !== id) ?? prev);
-    setPlaceItems((prev) => (Array.isArray(prev) ? prev.filter((i) => i.id !== id) : prev));
-  }, []);
+  const onCountChange = useCallback(
+    (itemId: string, count: number) => editLists((list) => list.map((i) => (i.id === itemId ? { ...i, comments: count } : i))),
+    [editLists]
+  );
+
+  const dropItem = useCallback((id: string) => editLists((list) => list.filter((i) => i.id !== id)), [editLists]);
 
   // A post deleted on its own screen leaves this feed too, not at the next refresh.
   useEffect(() => onAgoraRemoved(dropItem), [dropItem]);
@@ -368,8 +546,7 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
     const target = moreFor;
     try {
       await blockAgoraUser(myId, target.user_id);
-      setItems((prev) => prev?.filter((i) => i.user_id !== target.user_id) ?? prev);
-      setPlaceItems((prev) => (Array.isArray(prev) ? prev.filter((i) => i.user_id !== target.user_id) : prev));
+      editLists((list) => list.filter((i) => i.user_id !== target.user_id));
     } catch (e) {
       Alert.alert('Could not block', getErrorMessage(e, 'Something went wrong.'));
     }
@@ -393,13 +570,28 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
   }
 
   const placeList = Array.isArray(placeItems) ? placeItems : [];
+  const listLoadingMore = filtered
+    ? placeLoadingMore
+    : view === 'ranked'
+      ? rankedLoadingMore
+      : view === 'friends'
+        ? friendsLoadingMore
+        : loadingMore;
+  const onEnd = () => {
+    if (filtered) void loadMorePlace();
+    else if (view === 'ranked') void loadMoreRanked();
+    else if (view === 'friends') void loadMoreFriends();
+    else void loadMore();
+  };
 
   return (
     <>
       <FlatList
         ref={listRef}
-        data={filtered ? placeList : shown}
+        data={filtered ? placeList : (tabItems ?? [])}
         keyExtractor={logItemKey}
+        viewabilityConfig={viewabilityConfig}
+        onViewableItemsChanged={onViewableItemsChanged}
         onScroll={(e) => {
           scrollY.current = e.nativeEvent.contentOffset.y;
         }}
@@ -433,9 +625,11 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
                 <Icon name="forward" size={14} color={V2.dim} />
               </Pressable>
             ) : null}
+            {filtered ? null : <LogTabs tab={tab} onChange={setTab} />}
+            {!filtered && tab === 'campus' && pulseServed(pulse) ? <CampusPulseCard pulse={pulse} /> : null}
             {filtered ? null : <AfterglowSection items={items ?? []} />}
             {filtered ? null : <ClubEventsStrip />}
-            {!filtered && items && items.length > 0 && (usedScope === 'all' || usedScope === 'everyone') ? (
+            {!filtered && view === 'latest' && items && items.length > 0 && (usedScope === 'all' || usedScope === 'everyone') ? (
               <Text style={styles.fallback}>
                 {usedScope === 'all' ? 'Nothing from friends yet, so here’s your campfires.' : 'Nothing from friends yet, so here’s your campus.'}
               </Text>
@@ -459,11 +653,11 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
                 </Text>
               </View>
             )
-          ) : items === null ? (
+          ) : tabItems === null ? (
             <ActivityIndicator color={Colors.navEmber} style={styles.loader} />
           ) : (
             <View style={styles.empty}>
-              <Text style={styles.emptyTitle}>{error ?? 'Your Log is waiting'}</Text>
+              <Text style={styles.emptyTitle}>{(view === 'latest' ? error : null) ?? 'Your Log is waiting'}</Text>
               <Text style={styles.emptyBody}>Bring your friends in, or post a photo from campus. It all lands here.</Text>
               <Pressable style={styles.emptyBtn} onPress={() => router.push('/invite')} accessibilityRole="button">
                 <Text style={styles.emptyBtnText}>Invite friends</Text>
@@ -474,10 +668,8 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
             </View>
           )
         }
-        ListFooterComponent={
-          (filtered ? placeLoadingMore : loadingMore) ? <ActivityIndicator color={Colors.navEmber} style={styles.more} /> : null
-        }
-        onEndReached={() => void (filtered ? loadMorePlace() : loadMore())}
+        ListFooterComponent={listLoadingMore ? <ActivityIndicator color={Colors.navEmber} style={styles.more} /> : null}
+        onEndReached={onEnd}
         onEndReachedThreshold={0.6}
         refreshControl={
           <RefreshControl
@@ -486,6 +678,7 @@ export function DailyLog({ mode = 'people' }: { mode?: HomeMode }) {
               setRefreshing(true);
               await Promise.all([
                 load(),
+                loadTab(tab),
                 mode === 'places' ? loadTiles() : null,
                 place ? loadPlace(place.place_id) : null,
               ]);
@@ -514,6 +707,61 @@ function Separator() {
   return <View style={styles.sep} />;
 }
 
+/** For campus · Friends · Latest (26 §I). The user picks; nobody is kept in the ranked one. */
+function LogTabs({ tab, onChange }: { tab: LogTab; onChange: (t: LogTab) => void }) {
+  return (
+    <View style={styles.tabs} accessibilityRole="tablist">
+      {TABS.map((t) => {
+        const on = t.key === tab;
+        return (
+          <Pressable
+            key={t.key}
+            onPress={() => onChange(t.key)}
+            style={[styles.tab, on && styles.tabOn]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            hitSlop={4}>
+            <Text style={[styles.tabText, on && styles.tabTextOn]}>{t.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * "Campus right now" (26 §I, mock §4): people active in 24 h and locked in now, only at the server's
+ * 25 floor ("Campus waking up" under it), and the topics most distinct people posted about.
+ */
+function CampusPulseCard({ pulse }: { pulse: CampusPulse }) {
+  const awake = pulseParts(pulse) != null;
+  const line = pulseLine(pulse, true);
+  const topics = pulseTopics(pulse);
+  return (
+    <View style={styles.pulse} accessible accessibilityLabel={`Campus right now, last 24 hours: ${line}`}>
+      <View style={styles.pulseHead}>
+        <Text style={styles.pulseTitle}>Campus right now</Text>
+        <Text style={styles.pulseMeta}>last 24h</Text>
+      </View>
+      <View style={styles.pulseRow}>
+        <View style={[styles.pulseDot, !awake && styles.pulseDotQuiet]} />
+        <Text style={[styles.pulseLine, awake && styles.pulseLineLive]} numberOfLines={1}>
+          {line}
+        </Text>
+      </View>
+      {topics.length > 0 ? (
+        <View style={styles.pulseTopics}>
+          {topics.map((t) => (
+            <View key={t.tag} style={styles.pulseTopic}>
+              <Text style={styles.pulseTopicText}>{`${t.tag} ${t.people}`}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   list: { paddingBottom: 120 },
   sep: { height: 12 },
@@ -538,4 +786,28 @@ const styles = StyleSheet.create({
   placeLineText: { flexShrink: 1, fontFamily: Fonts.bodySemiBold, fontSize: 13, color: V2.dim },
   placeLineName: { fontFamily: Fonts.bodyBold, color: V2.ink },
   placeEmpty: { fontFamily: Fonts.body, fontSize: 13, color: Colors.spaceDim, textAlign: 'center' },
+  tabs: { flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingBottom: 10 },
+  tab: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: V2.cardSolid,
+    borderWidth: 1,
+    borderColor: V2.line,
+  },
+  tabOn: { backgroundColor: V2.ink, borderColor: V2.ink },
+  tabText: { fontFamily: Fonts.bodyBold, fontSize: 12.5, color: V2.dim },
+  tabTextOn: { color: V2.bg },
+  pulse: { marginHorizontal: 16, marginBottom: 12, padding: 12, borderRadius: 14, backgroundColor: V2.cardSolid, gap: 4 },
+  pulseHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  pulseTitle: { fontFamily: Fonts.bodyBold, fontSize: 13, color: V2.ink },
+  pulseMeta: { fontFamily: Fonts.body, fontSize: 11.5, color: V2.dim },
+  pulseRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pulseDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIVE_GREEN },
+  pulseDotQuiet: { backgroundColor: V2.dim },
+  pulseLine: { flexShrink: 1, fontFamily: Fonts.bodySemiBold, fontSize: 12.5, color: V2.dim, fontVariant: ['tabular-nums'] },
+  pulseLineLive: { color: V2.ink },
+  pulseTopics: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
+  pulseTopic: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: V2.line },
+  pulseTopicText: { fontFamily: Fonts.bodySemiBold, fontSize: 12, color: V2.ink, fontVariant: ['tabular-nums'] },
 });

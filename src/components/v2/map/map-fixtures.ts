@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import type { FriendNowPlaying } from '@/lib/api/friend-activity';
+import type { BusyLevel, CampusPulse, PlaceLiveliness } from '@/lib/api/live26';
 import type { FriendLiveLocation } from '@/lib/api/live-location';
 import type { FriendOnMap, LivePlace } from '@/lib/api/presence';
 
@@ -208,4 +209,52 @@ export function fixtureLiveFriends(): FriendLiveLocation[] {
 /** friend_activity(...).now_playing for the fixture friends who are listening. */
 export function fixtureNowPlaying(): Map<string, FriendNowPlaying> {
   return new Map(Object.entries(LISTENING).map(([n, t]) => [fid(Number(n)), t]));
+}
+
+// ── spec 27 §2: the liveliness layer, in memory ─────────────────────────────────────────────────
+//
+// Same gate as everything above (useMapFixtures): the halo, the sheet's busy / today / usual lines and
+// the header's pulse chip, painted from these instead of place_liveliness / get_campus_pulse. Levels
+// follow the server's buckets from the fixture counts (0 · 1–7 · 8–24 · 25+), so every fixture venue
+// with a count is Packed; Dana Porter (no count, under 8) is "A few", and every other real venue is
+// Quiet with a coarse last-active, so all four sheet states are on screen.
+
+const bucketOf = (n: number | null): BusyLevel => (n == null || n <= 0 ? 0 : n < 8 ? 1 : n < 25 ? 2 : 3);
+
+const FIXTURE_LIVELINESS: Record<string, Omit<PlaceLiveliness, 'place_id' | 'busy_level' | 'friends_here'> & { busy?: BusyLevel }> = {
+  library: { checkins_today: 412, last_active_bucket: '5m', usual_peak: '2–4 pm' },
+  concourse: { checkins_today: 268, last_active_bucket: '5m', usual_peak: '12–2 pm' },
+  ac: { checkins_today: 190, last_active_bucket: '5m', usual_peak: '4–7 pm' },
+  fnc: { checkins_today: 77, last_active_bucket: '5m', usual_peak: '9–11 pm' },
+  phils: { checkins_today: 23, last_active_bucket: '5m', usual_peak: '10 pm–1 am' },
+  terrace: { checkins_today: 41, last_active_bucket: '5m', usual_peak: '11 am–1 pm' },
+  // under 8 here: "A few", today's count under the 5 floor (null), no peak yet
+  dp: { busy: 1, checkins_today: null, last_active_bucket: '5m', usual_peak: null },
+};
+
+/** place_liveliness rows for the fixture map (every venue in `places`, which fixturePlaces built). */
+export function fixtureLiveliness(places: readonly LivePlace[]): PlaceLiveliness[] {
+  const fixtureById = new Map(VENUES.map((v) => [v.place_id, v]));
+  return places.map((p) => {
+    const v = fixtureById.get(p.place_id);
+    const extra = v ? FIXTURE_LIVELINESS[v.key] : undefined;
+    if (!v || !extra) {
+      return { place_id: p.place_id, busy_level: 0, checkins_today: null, last_active_bucket: '15m', usual_peak: null, friends_here: p.friends_here };
+    }
+    const { busy, ...rest } = extra;
+    return { place_id: p.place_id, busy_level: busy ?? bucketOf(v.count), friends_here: p.friends_here, ...rest };
+  });
+}
+
+/** get_campus_pulse for the fixture map's header chip. */
+export function fixtureCampusPulse(): CampusPulse {
+  return {
+    active_people_24h: 214,
+    locked_in_now: 61,
+    topics: [
+      { tag: 'finals', people: 41 },
+      { tag: 'runclub', people: 18 },
+      { tag: 'hoco', people: 12 },
+    ],
+  };
 }
