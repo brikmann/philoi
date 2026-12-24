@@ -11,11 +11,13 @@ import { MatchAvatar } from '@/components/matchmaking/match-avatar';
 import { agoraPhotoUrl } from '@/lib/api/agora';
 import { fetchPlaceFeed } from '@/lib/api/place-feed';
 import { fetchPlaceBusyNow, fetchPlaceUsualBusy, type BusyHour, type BusyNow } from '@/lib/api/places-faculty';
+import type { PlaceLiveliness } from '@/lib/api/live26';
 import type { FriendOnMap, LivePlace } from '@/lib/api/presence';
 import { supabase } from '@/lib/supabase';
 import type { AgoraItem } from '@/types/database';
 
 import { V2, V2_CATEGORY, V2_CATEGORY_LABEL, V2_EMBER_GRADIENT, type PlaceCategory } from '../tokens';
+import { BUSY_WORD, busyLine, busyOf, checkinsLine, lastActiveLine, liveCountShown, usualPeakLine } from './liveliness';
 
 // THE PLACE SCREEN (spec 24 item 4, mock B). Tap a pin or a live-places row → this, full screen.
 // Top to bottom:
@@ -36,6 +38,13 @@ import { V2, V2_CATEGORY, V2_CATEGORY_LABEL, V2_EMBER_GRADIENT, type PlaceCatego
 //
 // PRIVACY. Only friends are ever shown as people. Everyone else is place_live_counts' aggregate
 // (null under 8, never painted as a number) or a 0–3 busy level. No ranks.
+//
+// LIVELINESS (spec 27 §2, place_liveliness). When the server has the layer, a "right now" card sits
+// over the stats: "● A few people here now" (level 1+) or "Active 5 min ago" (level 0, a coarse
+// bucket, no identity), then "23 check-ins today" (only at the 5+ floor). "Here now" reads the busy
+// word ("A few") instead of "Under 8", and the usual peak ("Usually busiest 2–4 pm") captions the
+// hourly bars, or fills the Usually card before 0317 has 8 weeks. Without the layer (liveliness
+// null) every line here is exactly as it was.
 
 const db = supabase as unknown as SupabaseClient;
 
@@ -141,6 +150,7 @@ export function PlaceSheet({
   friends,
   verified,
   here: imHere = false,
+  liveliness = null,
   onClose,
   onFriendPress,
 }: {
@@ -150,6 +160,8 @@ export function PlaceSheet({
   verified: boolean;
   /** Auto check-in has me at this venue: "● You're here". */
   here?: boolean;
+  /** place_liveliness' row for this venue, or null when the server has no liveliness layer. */
+  liveliness?: PlaceLiveliness | null;
   onClose: () => void;
   onFriendPress: (f: FriendOnMap, here: FriendOnMap[]) => void;
 }) {
@@ -187,14 +199,24 @@ export function PlaceSheet({
   const nowHour = clock.getHours();
   const busyWin = busyWindow(hours);
 
+  // The live count only at the 8+ floor (the server's; liveCountShown repeats it client-side).
+  const liveCount = liveCountShown(place.live_count);
+  const busy = liveliness ? busyOf(liveliness) : null;
   const hereSub =
-    place.live_count == null
-      ? 'Quiet right now'
+    liveCount == null
+      ? busy != null && busy >= 1
+        ? 'Under 8 here'
+        : 'Quiet right now'
       : d?.now
         ? NOW_SHORT[d.now]
         : place.level === 'busy'
           ? 'Busy right now'
           : 'Right now';
+  const hereValue = liveCount != null ? liveCount.toLocaleString() : busy != null ? BUSY_WORD[busy] : 'Under 8';
+  // The "right now" card's lines (none without the layer).
+  const nowLine = busy == null ? null : busy >= 1 ? busyLine(busy) : lastActiveLine(liveliness?.last_active_bucket);
+  const todayLine = liveliness ? checkinsLine(liveliness.checkins_today) : null;
+  const peakLine = liveliness ? usualPeakLine(liveliness.usual_peak) : null;
 
   const byHour = new Map(hours.map((h) => [h.hour, h.level]));
   const first = hours.length ? Math.min(8, ...hours.map((h) => h.hour)) : 0;
@@ -271,12 +293,34 @@ export function PlaceSheet({
           </View>
 
           <View style={styles.body}>
+            {/* right now (27 §2): busy level / last active, and today's check-ins */}
+            {nowLine || todayLine ? (
+              <View
+                style={styles.nowCard}
+                accessible
+                accessibilityLabel={[nowLine, todayLine].filter(Boolean).join('. ')}>
+                {nowLine ? (
+                  <View style={styles.nowRow}>
+                    <View style={[styles.liveDot, busy === 0 && styles.liveDotQuiet]} />
+                    <Text style={[styles.nowText, busy === 0 && styles.nowTextQuiet]} numberOfLines={1}>
+                      {nowLine}
+                    </Text>
+                  </View>
+                ) : null}
+                {todayLine ? (
+                  <Text style={styles.nowSub} numberOfLines={1}>
+                    {todayLine}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
             {/* the two stat cards */}
             <View style={styles.stats}>
-              <View style={styles.stat} accessible accessibilityLabel={`Here now: ${place.live_count ?? 'under 8'}. ${hereSub}`}>
+              <View style={styles.stat} accessible accessibilityLabel={`Here now: ${hereValue.toLowerCase()}. ${hereSub}`}>
                 <Text style={styles.statLabel}>Here now</Text>
                 <Text style={styles.statValue} numberOfLines={1}>
-                  {place.live_count != null ? place.live_count.toLocaleString() : 'Under 8'}
+                  {hereValue}
                 </Text>
                 <Text style={styles.statLabel} numberOfLines={1}>
                   {hereSub}
@@ -285,10 +329,10 @@ export function PlaceSheet({
               <View style={styles.stat}>
                 <Text style={styles.statLabel}>Usually</Text>
                 <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
-                  {hours.length === 0 ? 'Not enough data' : (busyWin ?? 'Quiet all day')}
+                  {hours.length === 0 ? (liveliness?.usual_peak?.trim() || 'Not enough data') : (busyWin ?? 'Quiet all day')}
                 </Text>
                 <Text style={styles.statLabel} numberOfLines={1}>
-                  {hours.length === 0 ? 'Shows after 8 weeks' : `On ${DAY_PLURAL[clock.getDay()]}`}
+                  {hours.length === 0 ? (peakLine ? 'Usually busiest' : 'Shows after 8 weeks') : `On ${DAY_PLURAL[clock.getDay()]}`}
                 </Text>
               </View>
             </View>
@@ -330,6 +374,11 @@ export function PlaceSheet({
                     );
                   })}
                 </View>
+                {peakLine ? (
+                  <Text style={styles.peak} numberOfLines={1}>
+                    {peakLine}
+                  </Text>
+                ) : null}
               </View>
             ) : null}
 
@@ -461,6 +510,13 @@ const styles = StyleSheet.create({
   liveRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: LIVE },
   liveText: { color: LIVE, fontSize: 12, fontWeight: '700' },
+  liveDotQuiet: { backgroundColor: V2.dim },
+  nowCard: { backgroundColor: V2.cardSolid, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 8, gap: 3 },
+  nowRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  nowText: { color: LIVE, fontSize: 14, fontWeight: '800', flexShrink: 1 },
+  nowTextQuiet: { color: V2.ink },
+  nowSub: { color: V2.dim, fontSize: 12.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  peak: { color: V2.dim, fontSize: 12, fontWeight: '600', marginTop: 6 },
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: BAR_H, marginTop: 8 },
   col: { flex: 1, justifyContent: 'flex-end', height: BAR_H },
   bar: { borderRadius: 3, minHeight: 3 },

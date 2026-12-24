@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type { PlaceCategory } from '@/components/v2/tokens';
+import { fetchPlaceLiveliness, type PlaceLiveliness } from '@/lib/api/live26';
 import { supabase } from '@/lib/supabase';
 import type { PresenceRow } from '@/types/database';
 
@@ -127,6 +128,17 @@ export async function fetchFriendsOnMap(): Promise<FriendOnMap[]> {
   if (isMissingServer(error)) return [];
   if (error) throw error;
   return (data ?? []) as FriendOnMap[];
+}
+
+/**
+ * place_liveliness (27 §2, migration 0348) keyed by place: busy level 0–3, check-ins today (null under
+ * 5), coarse last-active, the usual peak, friends here. Never throws: an empty map is "no liveliness
+ * layer" and every pin and sheet then looks exactly as it did before it existed. The 8-person floor
+ * on place_live_counts is untouched; this layer never carries a small exact count.
+ */
+export async function fetchPlaceLivelinessById(): Promise<Map<string, PlaceLiveliness>> {
+  const rows = await fetchPlaceLiveliness().catch(() => [] as PlaceLiveliness[]);
+  return new Map((Array.isArray(rows) ? rows : []).filter((r) => r && r.place_id).map((r) => [r.place_id, r]));
 }
 
 /** Own row via RLS. null = never checked in (visibility defaults to 'campus' on first write). */

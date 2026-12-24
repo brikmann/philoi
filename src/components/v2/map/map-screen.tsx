@@ -16,10 +16,12 @@ import {
   stopLiveLocationSharing,
   type FriendLiveLocation,
 } from '@/lib/api/live-location';
+import { fetchCampusPulse, type CampusPulse, type PlaceLiveliness } from '@/lib/api/live26';
 import {
   fetchFriendAlertMutes,
   fetchFriendsOnMap,
   fetchPlaceLiveCounts,
+  fetchPlaceLivelinessById,
   PresenceUnavailableError,
   setFriendAlertMuted,
   type FriendOnMap,
@@ -46,8 +48,17 @@ import { groupOf, MAP_FILTER_LABEL, MAP_FILTERS, showsGroup, toggleFilter, type 
 import { FriendQuickCard } from './friend-card';
 import { buildMapFriends, nearestPlaceName, sortFriendsOut, type MapFriend } from './map-friends';
 import { FriendsOutStrip } from './friends-out-strip';
-import { MapHeader } from './map-header';
-import { fixtureFriendsOnMap, fixtureLiveFriends, fixtureNowPlaying, fixturePlaces, isFixtureUser, useMapFixtures } from './map-fixtures';
+import { MapHeader, MapPulseChip } from './map-header';
+import {
+  fixtureCampusPulse,
+  fixtureFriendsOnMap,
+  fixtureLiveFriends,
+  fixtureLiveliness,
+  fixtureNowPlaying,
+  fixturePlaces,
+  isFixtureUser,
+  useMapFixtures,
+} from './map-fixtures';
 import { MapGhostIcon, MapGhostOnIcon, MapRecenterActiveIcon, MapRecenterIcon } from './map-icons';
 import { MAP_CHROME } from './map-style';
 import { PlaceSheet } from './place-sheet';
@@ -80,6 +91,7 @@ const NO_LIVE: FriendLiveLocation[] = [];
 const NO_VENUE: FriendOnMap[] = [];
 /** Within this of the venues' centre, the map frames and follows my fix. */
 const ON_CAMPUS_FOLLOW_M = 3000;
+const NO_LIVELINESS: ReadonlyMap<string, PlaceLiveliness> = new Map();
 
 function untilLabel(iso: string | null): string {
   if (!iso) return 'until you stop';
@@ -104,6 +116,10 @@ export function MapScreenV2() {
   const [places, setPlaces] = useState<LivePlace[]>([]);
   const [friends, setFriends] = useState<FriendOnMap[]>([]);
   const [liveFriends, setLiveFriends] = useState<FriendLiveLocation[]>([]);
+  // 27 §2: busy levels / today / usual / last-active per place, and the campus pulse. Empty and null
+  // on a server without 0346/0348: the map then looks exactly as it did.
+  const [liveliness, setLiveliness] = useState<ReadonlyMap<string, PlaceLiveliness>>(NO_LIVELINESS);
+  const [pulse, setPulse] = useState<CampusPulse | null>(null);
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -154,6 +170,14 @@ export function MapScreenV2() {
       setPlaces(p);
       setFriends(f);
       setUnavailable(p.length === 0);
+      // Liveliness + pulse never block or blank the map: each failure is just "no layer".
+      if (fixtures) {
+        setLiveliness(new Map(fixtureLiveliness(p).map((r) => [r.place_id, r])));
+        setPulse(fixtureCampusPulse());
+      } else {
+        void fetchPlaceLivelinessById().then(setLiveliness);
+        fetchCampusPulse().then(setPulse, () => {});
+      }
       if (verified) void syncLocationEnginePresence();
     } catch {
       // keep the last good frame; a blip should not blank the map
@@ -393,6 +417,8 @@ export function MapScreenV2() {
           listening={listening}
           focus={focus}
           onDragChange={setDragging}
+          liveliness={liveliness}
+          animateHalos={focused}
         />
       )}
 
@@ -403,6 +429,7 @@ export function MapScreenV2() {
         onLayout={(e) => setHeaderH(Math.round(e.nativeEvent.layout.height))}>
         <MapHeader topInset={safe.top} university={university} />
         <View style={{ height: safe.top + 50 }} pointerEvents="none" />
+        {places.length > 0 ? <MapPulseChip pulse={pulse} /> : null}
         {myPlaceName ? (
           <View style={styles.hereRow} pointerEvents="none">
             <View style={styles.hereChip} accessibilityRole="text" accessibilityLiveRegion="polite">
@@ -539,6 +566,7 @@ export function MapScreenV2() {
         friends={ghost ? [] : friends}
         verified={verified}
         here={openPlace != null && openPlace.place_id === myPlaceId}
+        liveliness={openPlace ? (liveliness.get(openPlace.place_id) ?? null) : null}
         onClose={() => {
           setSheetPlace(null);
           setSelected(null);
