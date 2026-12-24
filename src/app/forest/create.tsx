@@ -78,7 +78,7 @@ export default function CreateForestScreen() {
       });
       router.replace({ pathname: '/forest/[id]', params: { id } });
     } catch (e) {
-      setError(getErrorMessage(e, 'Could not create the forest.'));
+      setError(getErrorMessage(e, 'Could not create the circle.'));
     } finally {
       setBusy(false);
     }
@@ -93,13 +93,13 @@ export default function CreateForestScreen() {
           <SpaceIconButton onPress={() => router.back()} label="Cancel">
             <UiGlyph name="close" size={16} color={Colors.ink} />
           </SpaceIconButton>
-          <Text style={styles.topTitle}>New forest</Text>
+          <Text style={styles.topTitle}>New circle</Text>
           <Pressable
             onPress={() => void create()}
             disabled={!canCreate}
             style={[styles.createBtn, !canCreate && styles.createBtnOff]}
             accessibilityRole="button"
-            accessibilityLabel="Create forest">
+            accessibilityLabel="Create circle">
             {busy ? (
               <ActivityIndicator size="small" color="#2A0F05" />
             ) : (
@@ -110,7 +110,7 @@ export default function CreateForestScreen() {
 
         <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-            <Text style={styles.lede}>Find your forest. Gather at the fire.</Text>
+            <Text style={styles.lede}>Find your people. Gather at the fire.</Text>
 
             <View style={styles.preview}>
               <Text style={styles.previewEmoji}>{emoji}</Text>
@@ -137,7 +137,7 @@ export default function CreateForestScreen() {
               placeholderTextColor={Colors.spaceFaint}
               maxLength={NAME_MAX}
               editable={!busy}
-              accessibilityLabel="Forest name"
+              accessibilityLabel="Circle name"
             />
             <Text style={styles.count}>
               {trimmed.length > 0 && trimmed.length < NAME_MIN ? `At least ${NAME_MIN} characters · ` : ''}
@@ -154,7 +154,7 @@ export default function CreateForestScreen() {
               maxLength={PURPOSE_MAX}
               multiline
               editable={!busy}
-              accessibilityLabel="Forest purpose"
+              accessibilityLabel="Circle purpose"
             />
             <Text style={styles.count}>
               {purpose.length}/{PURPOSE_MAX}

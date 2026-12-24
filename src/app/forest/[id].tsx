@@ -1,25 +1,38 @@
+import { Image } from 'expo-image';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AgoraCard } from '@/components/agora/agora-card';
 import { AgoraCommentsSheet } from '@/components/agora/agora-comments-sheet';
 import { ClubWeekCard } from '@/components/club/club-week-card';
 import { ForestBrandingSheet } from '@/components/discover/branding-editor';
 import { ForestAvatar, ForestSheet, SheetRow } from '@/components/forests/forest-bits';
 import { ForestCampfireSheet } from '@/components/forests/forest-campfire-sheet';
 import { ForestReportSheet } from '@/components/forests/forest-report-sheet';
+import {
+  CampfireTile,
+  CircleLogo,
+  KindPill,
+  LIVE_GREEN,
+  RoomLiveLine,
+  RoomTile,
+  circleStatLine,
+} from '@/components/forests/kinds';
+import { logKindOf, LogPostCard, StudyMoment } from '@/components/log/log-post-card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { ScreenBackground } from '@/components/ui/screen-background';
-import { SPACE_GUTTER, SpaceButton, SpaceEmpty, SpaceHeader, SpaceIconButton, SpaceSection } from '@/components/ui/space-kit';
+import { SPACE_GUTTER, SpaceButton, SpaceEmpty, SpaceHeader } from '@/components/ui/space-kit';
 import { UiGlyph } from '@/components/ui/ui-glyph';
-import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useChatSupport } from '@/hooks/use-chat-support';
 import { usePublicLoadouts } from '@/hooks/use-public-loadouts';
-import { blockAgoraUser, reportAgora } from '@/lib/api/agora';
+import { onAgoraPost } from '@/lib/agora-just-posted';
+import { blockAgoraUser, fetchAgoraItem, reportAgora } from '@/lib/api/agora';
+import { brandColorFor } from '@/lib/api/branding';
 import { fetchRoomWeek, type RoomWeek } from '@/lib/api/club';
+import { fetchDiscoverRooms } from '@/lib/api/discover';
 import {
   closeForest,
   fetchForest,
@@ -32,57 +45,71 @@ import {
 } from '@/lib/api/forests';
 import { joinGroupWithCode, requestToJoinGroup } from '@/lib/api/groups';
 import { useAuth } from '@/lib/auth/auth-context';
+import { openComposer } from '@/lib/compose/open-composer';
 import { getErrorMessage } from '@/lib/errors';
-import { shortSchoolName } from '@/lib/universities';
+import { withPostMeta } from '@/lib/log-meta';
+import { logItemKey, useLogSaves } from '@/lib/log-saves';
 import type { AgoraItem } from '@/types/database';
 import type { ForestCampfire, ForestDetail, ForestMember } from '@/types/social';
 
-// A FOREST (CODE_PROMPT_agora_forests.md §2, mock 283 §02 "Inside a forest → campfire").
+// A CIRCLE (spec 26 §C, mock §2; the DB still calls it a forest). A Circle answers WHO: your people,
+// persistent and async. So the page is the people and what they post, not a live dashboard.
 //
-// The forest is open discovery; the campfire is the commitment. So the order down the page is the
-// funnel: who's here and how many are locked in → the campfires you could step into (with their
-// join codes) → what people are posting → everyone in it.
+//   Header  cover · purple logo square · name · ONE stat line ("412 members · 3 out now") · purpose ·
+//           Joined ✓ / Chat / ＋ Post. Nothing else: the club's weekly hours and the standings switch
+//           moved into ⋯ → Insights (members only; the switch is the owner's), and the
+//           "Start a campfire" row moved down into the Rooms tab.
+//   Tabs    Posts · Rooms · Members · Events.
+//           · Posts   the Log's own cards (LogPostCard / StudyMoment), so a circle post looks the same
+//                     everywhere it shows up.
+//           · Rooms   the commitment funnel: rooms in this circle someone is locked in at right now
+//                     (green dot), then its campfires (ember flame, Ask / Join), then one dashed
+//                     "＋ Start a campfire".
+//           · Members everyone, with the owner's waiting-to-join list on top.
+//           · Events  no model yet; it says so and points at the chat.
 //
-// Moderation is on the page from day one (the spec's "time-bomb"): owners approve requests,
-// remove members and posts and can close the forest; anyone can report it. Every menu is a sheet —
-// Android drops the fourth button of an Alert without saying so.
+// "＋ Post" opens the one composer (/compose) with Posting to = this circle (openComposer, spec 26 §E).
 //
-// A request-only forest you haven't been let into returns can_read=false: header and the request
+// Moderation is unchanged: owners approve requests, remove members and posts, close the circle;
+// anyone can report it. Every menu is a sheet (Android drops an Alert's fourth button silently).
+//
+// A request-only circle you haven't been let into returns can_read=false: the header and the request
 // button only, nothing of what's inside.
-//
-// THE CLUB PAGE (Phase 8.2, mock 335) — this is also the screen you show a club. Under the header:
-// the club's week ("312 hrs locked in together this week", members only, nobody ranked in it) and
-// the standings badge ("✓ Leaderboard off · this club's choice", 0292, off by default; the owner's
-// switch sits beside it). Then the campfires funnel, then Feed · Chat · Members · Events tabs.
-// Events has no model yet — the tab says so rather than inventing a backend.
 
-type ClubTab = 'feed' | 'chat' | 'members' | 'events';
-const CLUB_TABS: { key: ClubTab; label: string }[] = [
-  { key: 'feed', label: 'Feed' },
-  { key: 'chat', label: 'Chat' },
+type Tab = 'posts' | 'rooms' | 'members' | 'events';
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'posts', label: 'Posts' },
+  { key: 'rooms', label: 'Rooms' },
   { key: 'members', label: 'Members' },
   { key: 'events', label: 'Events' },
 ];
 
 const FEED_PAGE = 20;
 
-export default function ForestScreen() {
+type ForestBrand = ForestDetail & { logo_url?: string | null; brand_color?: string | null };
+
+export default function CircleScreen() {
   const router = useRouter();
   // `open=chat` is what 0284's forest_message push carries: an installed build without the room
-  // chat lands here (the forest page), a build with it goes on into the chat.
+  // chat lands here, a build with it goes on into the chat.
   const { id, open } = useLocalSearchParams<{ id: string; open?: string }>();
   const { profile } = useAuth();
   const chatSupported = useChatSupport() === true;
+  const { isSaved, toggle: toggleSave } = useLogSaves();
 
-  const [forest, setForest] = useState<ForestDetail | null>(null);
+  const [forest, setForest] = useState<ForestBrand | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading');
   const [feed, setFeed] = useState<AgoraItem[]>([]);
+  const [feedLoaded, setFeedLoaded] = useState(false);
   const [feedDone, setFeedDone] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** Live lock-ins per room/campfire id (get_discoverable_rooms' online_count). Absent = not listed. */
+  const [liveById, setLiveById] = useState<Record<string, { online: number; last: string | null }>>({});
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [insightsOpen, setInsightsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [brandingOpen, setBrandingOpen] = useState(false);
   const [campfireOpen, setCampfireOpen] = useState(false);
@@ -93,7 +120,7 @@ export default function ForestScreen() {
   const [memberFor, setMemberFor] = useState<ForestMember | null>(null);
   const [removeMemberFor, setRemoveMemberFor] = useState<ForestMember | null>(null);
   const [roomWeek, setRoomWeek] = useState<RoomWeek | null>(null);
-  const [tab, setTab] = useState<ClubTab>('feed');
+  const [tab, setTab] = useState<Tab>('posts');
 
   const runId = useRef(0);
 
@@ -101,7 +128,7 @@ export default function ForestScreen() {
     if (!id) return;
     const run = (runId.current += 1);
     try {
-      const f = await fetchForest(id);
+      const f = (await fetchForest(id)) as ForestBrand | null;
       if (run !== runId.current) return;
       if (!f) {
         setState('missing');
@@ -109,30 +136,44 @@ export default function ForestScreen() {
       }
       setForest(f);
       setState('ready');
-      // The club's week + standings flag; failing alone just leaves the card out.
+      // Insights (⋯): the club's week + standings flag. Failing alone just leaves the row out.
       fetchRoomWeek('forest', id)
         .then((w) => {
           if (run === runId.current) setRoomWeek(w);
         })
         .catch(() => {});
+      if (f.can_read && (f.campfires ?? []).length > 0) {
+        // Who's locked in where, for the Rooms tab. A private campfire isn't listed; it stays a campfire.
+        fetchDiscoverRooms(undefined, 100)
+          .then((rows) => {
+            if (run !== runId.current) return;
+            const next: Record<string, { online: number; last: string | null }> = {};
+            for (const r of rows) next[r.id] = { online: r.online_count, last: r.last_activity_at };
+            setLiveById(next);
+          })
+          .catch(() => {});
+      }
       if (f.can_read) {
-        // The feed failing alone leaves the rest of the forest usable — but it says it failed. Read
-        // as "Nothing posted yet", a failed load looked exactly like a post that never went out.
+        // The feed failing alone leaves the rest of the circle usable, but it says it failed: read as
+        // "Nothing posted yet", a failed load looked exactly like a post that never went out.
         let rows: AgoraItem[];
         try {
-          rows = await fetchForestFeed(id, null, FEED_PAGE);
+          rows = await withPostMeta(await fetchForestFeed(id, null, FEED_PAGE));
         } catch (e) {
           if (run !== runId.current) return;
-          console.warn('[forest] feed failed to load', e);
-          setFeedError(getErrorMessage(e, 'Could not load the feed.'));
+          console.warn('[circle] feed failed to load', e);
+          setFeedError(getErrorMessage(e, 'Could not load the posts.'));
+          setFeedLoaded(true);
           return;
         }
         if (run !== runId.current) return;
         setFeedError(null);
         setFeed(rows);
         setFeedDone(rows.length < FEED_PAGE);
+        setFeedLoaded(true);
       } else {
         setFeed([]);
+        setFeedLoaded(true);
       }
     } catch {
       if (run === runId.current) setState((s) => (s === 'ready' ? s : 'failed'));
@@ -146,6 +187,27 @@ export default function ForestScreen() {
     }, [load])
   );
 
+  // A post made from "＋ Post" (openComposer, lane = this circle) lands on top the moment the
+  // composer announces it — the focus refetch above may run before its upload has finished.
+  useEffect(
+    () =>
+      onAgoraPost(({ id: postId, itemType, channel }) => {
+        if (!id || channel !== `forest:${id}`) return;
+        setTab('posts');
+        fetchAgoraItem(postId, itemType)
+          .then((item) => (item ? withPostMeta([item]) : []))
+          .then(([item]) => {
+            if (!item) return;
+            setFeed((prev) => [item, ...prev.filter((i) => i.id !== item.id)]);
+            setFeedLoaded(true);
+          })
+          .catch(() => {
+            // It posted; the next focus refetch shows it.
+          });
+      }),
+    [id]
+  );
+
   const authorIds = useMemo(() => feed.map((i) => i.user_id), [feed]);
   const loadouts = usePublicLoadouts(authorIds);
 
@@ -154,7 +216,7 @@ export default function ForestScreen() {
     setLoadingMore(true);
     try {
       const last = feed[feed.length - 1];
-      const rows = await fetchForestFeed(id, { created_at: last.created_at, id: last.id }, FEED_PAGE);
+      const rows = await withPostMeta(await fetchForestFeed(id, { created_at: last.created_at, id: last.id }, FEED_PAGE));
       const seen = new Set(feed.map((i) => i.id));
       setFeed((prev) => [...prev, ...rows.filter((r) => !seen.has(r.id))]);
       setFeedDone(rows.length < FEED_PAGE);
@@ -165,7 +227,7 @@ export default function ForestScreen() {
     }
   }
 
-  /** Every write here ends the same way: run it, say why if it failed, re-read the forest. */
+  /** Every write here ends the same way: run it, say why if it failed, re-read the circle. */
   async function act(fn: () => Promise<unknown>, failTitle: string) {
     if (busy) return;
     setBusy(true);
@@ -195,7 +257,7 @@ export default function ForestScreen() {
       router.back();
     } catch (e) {
       setCloseOpen(false);
-      Alert.alert('Could not close the forest', getErrorMessage(e, 'Something went wrong.'));
+      Alert.alert('Could not close the circle', getErrorMessage(e, 'Something went wrong.'));
     } finally {
       setBusy(false);
     }
@@ -210,7 +272,7 @@ export default function ForestScreen() {
     setBusy(true);
     try {
       if (c.join_code) {
-        // The forest's whole point: tap the code, land in the private chat.
+        // The circle's whole point: tap the code, land in the campfire.
         const group = await joinGroupWithCode(c.join_code);
         router.push(`/group/${group.id}`);
       } else if (c.privacy === 'gated') {
@@ -254,7 +316,7 @@ export default function ForestScreen() {
   async function reportPost(item: AgoraItem) {
     if (!profile) return;
     try {
-      await reportAgora({ reporterId: profile.id, reportedUserId: item.user_id, reason: 'Reported from a forest', postId: item.id });
+      await reportAgora({ reporterId: profile.id, reportedUserId: item.user_id, reason: 'Reported from a circle', postId: item.id });
       setFeed((prev) => prev.filter((i) => i.id !== item.id));
       Alert.alert('Reported', 'Thanks — we’ll take a look. You won’t see this post again.');
     } catch (e) {
@@ -274,13 +336,13 @@ export default function ForestScreen() {
 
   function compose() {
     if (!forest) return;
-    router.push({ pathname: '/agora/compose', params: { forestId: forest.id, forestName: forest.name } });
+    openComposer({ lane: { kind: 'forest', id: forest.id, name: forest.name } });
   }
 
   const isMember = forest?.my_status === 'active';
   const isPending = forest?.my_status === 'pending';
   const postMine = postFor?.user_id === profile?.id;
-  // 0284 · the room chat, for members, on a server that has it. Nothing is drawn otherwise.
+  // 0284 · the circle chat, for members, on a server that has it.
   const canChat = chatSupported && isMember;
 
   function openChat() {
@@ -288,7 +350,7 @@ export default function ForestScreen() {
     router.push({ pathname: '/forest-chat/[id]', params: { id: forest.id } } as never);
   }
 
-  // Once per forest, not per render: back from the chat must land on the forest, not bounce in again.
+  // Once per circle, not per render: back from the chat must land on the circle, not bounce in again.
   const chatOpenedFor = useRef<string | null>(null);
   useEffect(() => {
     if (open !== 'chat' || !canChat || !forest || chatOpenedFor.current === forest.id) return;
@@ -296,323 +358,387 @@ export default function ForestScreen() {
     router.push({ pathname: '/forest-chat/[id]', params: { id: forest.id } } as never);
   }, [open, canChat, forest, router]);
 
+  const onComment = useCallback((item: AgoraItem) => setCommentsFor(item), []);
+  const onToggleSave = useCallback((item: AgoraItem) => toggleSave(logItemKey(item)), [toggleSave]);
+  const onMore = useCallback((item: AgoraItem) => setPostFor(item), []);
+
+  const campfires = forest?.campfires ?? [];
+  const liveRooms = campfires
+    .filter((c) => (liveById[c.id]?.online ?? 0) > 0)
+    .sort((a, b) => (liveById[b.id]?.online ?? 0) - (liveById[a.id]?.online ?? 0));
+  const liveIds = new Set(liveRooms.map((c) => c.id));
+  const quietCampfires = campfires.filter((c) => !liveIds.has(c.id));
+  const pendingCount = forest?.is_owner ? (forest.pending ?? []).length : 0;
+  const showInsights = Boolean(isMember && roomWeek);
+
+  if (state === 'loading' || state !== 'ready' || !forest) {
+    return (
+      <ScreenBackground>
+        <SafeAreaView edges={['top']} style={styles.safeArea}>
+          <SpaceHeader title="Circle" />
+          {state === 'loading' ? (
+            <ActivityIndicator color={Colors.navEmber} style={styles.loader} />
+          ) : (
+            <View style={styles.emptyWrap}>
+              <Icon name="friends" size={32} color={Colors.spaceDim} />
+              <SpaceEmpty
+                title={state === 'missing' ? 'This circle isn’t here anymore.' : 'Couldn’t reach this circle just now.'}
+                action={
+                  state === 'failed' ? (
+                    <SpaceButton label="Try again" variant="secondary" onPress={() => void load()} style={styles.emptyBtn} />
+                  ) : undefined
+                }
+              />
+            </View>
+          )}
+        </SafeAreaView>
+      </ScreenBackground>
+    );
+  }
+
+  const coverColor = brandColorFor(forest.id, forest.brand_color);
+
   return (
     <ScreenBackground>
-      <SafeAreaView edges={['top']} style={styles.safeArea}>
-        <SpaceHeader
-          title="Forest"
-          right={
-            forest ? (
-              <View style={styles.headerActions}>
-                {canChat ? (
-                  <SpaceIconButton onPress={openChat} label="Forest chat">
-                    <Icon name="chat" size={18} color={Colors.ink} />
-                  </SpaceIconButton>
-                ) : null}
-                <SpaceIconButton onPress={() => setMenuOpen(true)} label="Forest options">
-                  <UiGlyph name="more" size={18} color={Colors.ink} />
-                </SpaceIconButton>
-              </View>
-            ) : undefined
-          }
-        />
+      <ScrollView contentContainerStyle={styles.scroll}>
+        {/* ── header: cover, logo, name, one stat line, purpose, three buttons ── */}
+        <View style={[styles.cover, { backgroundColor: coverColor }]}>
+          {forest.cover_url ? (
+            <Image source={{ uri: forest.cover_url }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} accessible={false} />
+          ) : null}
+          <SafeAreaView edges={['top']} style={styles.coverBar}>
+            <Chrome label="Back" onPress={() => (router.canGoBack() ? router.back() : router.navigate('/forests'))}>
+              <UiGlyph name="back" size={18} color={Colors.ink} />
+            </Chrome>
+            <Chrome label="Circle options" onPress={() => setMenuOpen(true)}>
+              <UiGlyph name="more" size={18} color={Colors.ink} />
+            </Chrome>
+          </SafeAreaView>
+        </View>
 
-        {state === 'loading' ? (
-          <ActivityIndicator color={Colors.navEmber} style={styles.loader} />
-        ) : state !== 'ready' || !forest ? (
-          <View style={styles.emptyWrap}>
-            <Icon name="forest" size={32} color={Colors.spaceDim} />
-            <SpaceEmpty
-              title={state === 'missing' ? 'This forest isn’t here anymore.' : 'Couldn’t reach this forest just now.'}
-              action={
-                state === 'failed' ? (
-                  <SpaceButton label="Try again" variant="secondary" onPress={() => void load()} style={styles.emptyBtn} />
-                ) : undefined
-              }
+        <View style={styles.head}>
+          <View style={styles.headTop}>
+            <CircleLogo
+              id={forest.id}
+              name={forest.name}
+              emoji={forest.emoji}
+              logoUrl={forest.logo_url}
+              brandColor={forest.brand_color}
+              size={62}
             />
-          </View>
-        ) : (
-          <ScrollView contentContainerStyle={styles.body}>
-            {/* ── header ── */}
-            <View style={styles.hero}>
-              <View style={styles.heroEmoji}>
-                <Text style={styles.heroEmojiText}>{forest.emoji}</Text>
-              </View>
-              <Text style={styles.name}>{forest.name}</Text>
-              {forest.purpose ? <Text style={styles.purpose}>{forest.purpose}</Text> : null}
-              <Text style={styles.presence}>
-                {forest.locked_in_now > 0 ? (
-                  <Text style={styles.presenceLive}>{forest.locked_in_now} locked in now · </Text>
-                ) : null}
-                {forest.member_count.toLocaleString()} {forest.member_count === 1 ? 'member' : 'members'}
-                {forest.university ? ` · ${shortSchoolName(forest.university)} only` : ''}
+            <View style={styles.headText}>
+              <Text style={styles.name} numberOfLines={2}>
+                {forest.name}
               </Text>
-              {forest.tags.length > 0 ? (
-                <View style={styles.tags}>
-                  {forest.tags.map((t) => (
-                    <Text key={t} style={styles.tag}>
-                      #{t}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
+              <Text style={styles.stat} numberOfLines={1}>
+                {circleStatLine(forest.member_count)}
+                {forest.locked_in_now > 0 ? <Text style={styles.statLive}>{` · ${forest.locked_in_now} out now`}</Text> : null}
+              </Text>
+            </View>
+          </View>
+          {forest.purpose ? <Text style={styles.purpose}>{forest.purpose}</Text> : null}
 
-              {forest.is_owner ? (
-                <Text style={styles.ownerNote}>You started this forest</Text>
-              ) : isMember ? (
-                <SpaceButton label="Leave" variant="secondary" onPress={() => setLeaveOpen(true)} disabled={busy} style={styles.heroBtn} />
-              ) : isPending ? (
-                <View style={[styles.ghostBtn, styles.btnOff]}>
-                  <Text style={styles.ghostText}>Requested</Text>
-                </View>
-              ) : (
-                <SpaceButton
-                  label={forest.visibility === 'request' ? 'Request to join' : 'Join forest'}
-                  onPress={() => void join()}
-                  loading={busy}
-                  style={styles.heroBtn}
-                />
-              )}
+          {isMember ? (
+            <View style={styles.btnRow}>
+              <HeadButton
+                label="Joined ✓"
+                onPress={forest.is_owner ? undefined : () => setLeaveOpen(true)}
+                accessibilityLabel={forest.is_owner ? 'You started this circle' : 'Joined. Tap to leave'}
+              />
+              <HeadButton
+                label="Chat"
+                icon="chat"
+                dim={!canChat}
+                onPress={canChat ? openChat : undefined}
+                accessibilityLabel={canChat ? 'Circle chat' : 'Circle chat is on its way'}
+              />
+              <HeadButton label="＋ Post" primary onPress={compose} accessibilityLabel="Post to this circle" />
+            </View>
+          ) : isPending ? (
+            <View style={styles.btnRow}>
+              <HeadButton label="Requested" accessibilityLabel="Your request is with the owner" />
+            </View>
+          ) : (
+            <View style={styles.btnRow}>
+              <HeadButton
+                label={forest.visibility === 'request' ? 'Request to join' : 'Join'}
+                primary
+                busy={busy}
+                onPress={() => void join()}
+                accessibilityLabel={forest.visibility === 'request' ? 'Request to join this circle' : 'Join this circle'}
+              />
+            </View>
+          )}
+
+          {pendingCount > 0 ? (
+            <Pressable onPress={() => setTab('members')} accessibilityRole="button" style={styles.pendingNote}>
+              <Text style={styles.pendingText}>
+                {pendingCount} waiting to join ›
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {!forest.can_read ? (
+          <Text style={styles.locked}>
+            {isPending
+              ? 'Your request is with the owner. Once you’re in, its posts, rooms and members open up.'
+              : 'This circle is request-to-join. Its posts, rooms and members open up once the owner lets you in.'}
+          </Text>
+        ) : (
+          <>
+            {/* ── Posts · Rooms · Members · Events ── */}
+            <View style={styles.tabs} accessibilityRole="tablist">
+              {TABS.map((t) => {
+                const on = tab === t.key;
+                return (
+                  <Pressable
+                    key={t.key}
+                    onPress={() => setTab(t.key)}
+                    style={styles.tab}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: on }}>
+                    <Text style={[styles.tabText, on && styles.tabTextOn]}>{t.label}</Text>
+                    <View style={[styles.underline, on && styles.underlineOn]} />
+                  </Pressable>
+                );
+              })}
             </View>
 
-            {roomWeek ? (
-              <View style={styles.clubWeek}>
-                <ClubWeekCard
-                  kind="forest"
-                  id={forest.id}
-                  week={roomWeek}
-                  canManage={forest.is_owner}
-                  onChanged={(enabled) => setRoomWeek((w) => (w ? { ...w, standingsEnabled: enabled } : w))}
-                />
+            {tab === 'posts' ? (
+              <View style={styles.posts}>
+                {!feedLoaded ? (
+                  <ActivityIndicator color={Colors.navEmber} style={styles.loader} />
+                ) : feedError && feed.length === 0 ? (
+                  <Pressable onPress={() => void load()} accessibilityRole="button" style={styles.pad}>
+                    <Text style={styles.quiet}>{`The posts didn’t load — ${feedError} Tap to retry.`}</Text>
+                  </Pressable>
+                ) : feed.length === 0 ? (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyTitle}>{isMember ? 'Nothing posted yet' : 'No posts yet'}</Text>
+                    <Text style={styles.quiet}>
+                      {isMember ? 'Be the first: a photo from a run, a page you’re on, a session you just finished.' : 'Join to post here.'}
+                    </Text>
+                    {isMember ? <KindPill label="＋ Post" onPress={compose} style={styles.emptyCta} /> : null}
+                  </View>
+                ) : (
+                  feed.map((item) => {
+                    const props = {
+                      item,
+                      saved: isSaved(logItemKey(item)),
+                      onComment,
+                      onToggleSave,
+                      onMore,
+                      loadout: loadouts[item.user_id],
+                    };
+                    return logKindOf(item) === 'moment' ? (
+                      <StudyMoment key={logItemKey(item)} {...props} />
+                    ) : (
+                      <LogPostCard key={logItemKey(item)} {...props} />
+                    );
+                  })
+                )}
+                {!feedDone && feed.length > 0 ? (
+                  <Pressable style={styles.moreBtn} onPress={() => void loadMore()} disabled={loadingMore} accessibilityRole="button">
+                    {loadingMore ? <ActivityIndicator color={Colors.spaceDim} /> : <Text style={styles.moreText}>Load more</Text>}
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
 
-            {!forest.can_read ? (
-              <Text style={styles.locked}>
-                {isPending
-                  ? 'Your request is with the owner. Once you’re in, its campfires and feed open up.'
-                  : 'This forest is request-to-join. Its campfires, feed and members open up once the owner lets you in.'}
-              </Text>
-            ) : (
-              <>
-                {/* ── owner: pending requests ── */}
-                {forest.is_owner && forest.pending && forest.pending.length > 0 ? (
-                  <>
-                    <SpaceSection>WAITING TO JOIN</SpaceSection>
-                    {forest.pending.map((p) => (
-                      <View key={p.user_id} style={styles.row}>
-                        <Pressable onPress={() => openProfile(p.user_id)} accessibilityRole="button">
-                          <ForestAvatar name={p.display_name} url={p.avatar_url} size={32} />
-                        </Pressable>
-                        <Text style={styles.rowName} numberOfLines={1}>
-                          {p.display_name}
-                        </Text>
-                        <Pressable
-                          style={styles.smallGhost}
-                          disabled={busy}
-                          onPress={() => void act(() => respondForestRequest(id, p.user_id, false), 'Could not decline')}
-                          accessibilityRole="button">
-                          <Text style={styles.smallGhostText}>Decline</Text>
-                        </Pressable>
-                        <Pressable
-                          style={styles.smallPrimary}
-                          disabled={busy}
-                          onPress={() => void act(() => respondForestRequest(id, p.user_id, true), 'Could not approve')}
-                          accessibilityRole="button">
-                          <Text style={styles.smallPrimaryText}>Approve</Text>
-                        </Pressable>
-                      </View>
-                    ))}
-                  </>
-                ) : null}
-
-                {/* ── campfires: the funnel ── */}
-                <SpaceSection>CAMPFIRES IN THIS FOREST</SpaceSection>
-                {(forest.campfires ?? []).length === 0 ? (
-                  <Text style={styles.quiet}>No campfires yet. Start the first — that’s where challenges and dares run.</Text>
+            {tab === 'rooms' ? (
+              <View style={styles.pad}>
+                <Text style={styles.sec}>Live now</Text>
+                {liveRooms.length === 0 ? (
+                  <Text style={styles.quiet}>Nobody in this circle is locked in together right now.</Text>
                 ) : (
-                  (forest.campfires ?? []).map((c) => (
-                    <Pressable
-                      key={c.id}
-                      style={styles.row}
-                      onPress={() => void openCampfire(c)}
-                      disabled={busy || (!c.is_member && !c.join_code && c.privacy !== 'gated')}
-                      accessibilityRole="button"
-                      accessibilityLabel={c.name}>
-                      {c.emoji ? (
-                        <Text style={styles.campfireEmoji}>{c.emoji}</Text>
-                      ) : (
-                        <Icon name="campfire" size={22} color={Colors.navEmber} />
-                      )}
-                      <View style={styles.rowText}>
-                        <Text style={styles.rowName} numberOfLines={1}>
-                          {c.name}
-                        </Text>
-                        <Text style={styles.rowSub} numberOfLines={1}>
-                          {c.member_count} {c.member_count === 1 ? 'member' : 'members'}
-                          {c.privacy === 'gated' ? ' · ask to join' : c.privacy === 'private' ? ' · invite only' : ''}
-                        </Text>
-                      </View>
-                      {c.is_member ? (
-                        <Text style={styles.inText}>You’re in</Text>
-                      ) : c.join_code ? (
-                        <View style={styles.codeChip}>
-                          <Text style={styles.codeText}>{c.join_code}</Text>
+                  liveRooms.map((c) => (
+                    <View key={c.id} style={styles.li}>
+                      <Pressable
+                        style={styles.liMain}
+                        onPress={() => router.push({ pathname: '/room/[id]', params: { id: c.id } } as never)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${c.name}, room`}>
+                        <RoomTile emoji={c.emoji} live />
+                        <View style={styles.liText}>
+                          <Text style={styles.liName} numberOfLines={1}>
+                            {c.name}
+                          </Text>
+                          <RoomLiveLine lockedIn={liveById[c.id]?.online ?? 0} lastActiveAt={liveById[c.id]?.last} />
                         </View>
-                      ) : c.privacy === 'gated' ? (
-                        <Text style={styles.inText}>Request</Text>
-                      ) : null}
-                    </Pressable>
+                      </Pressable>
+                      <KindPill
+                        label="Enter"
+                        onPress={() => router.push({ pathname: '/room/[id]', params: { id: c.id } } as never)}
+                        accessibilityLabel={`Enter ${c.name}`}
+                      />
+                    </View>
                   ))
                 )}
+
+                <Text style={styles.sec}>Campfires in this circle</Text>
+                {quietCampfires.length === 0 ? (
+                  <Text style={styles.quiet}>
+                    {liveRooms.length > 0 ? 'Every campfire here is live right now.' : 'No campfires yet. Start the first: that’s where challenges and dares run.'}
+                  </Text>
+                ) : (
+                  quietCampfires.map((c) => <CampfireRow key={c.id} campfire={c} busy={busy} onPress={() => void openCampfire(c)} />)
+                )}
+
                 {isMember ? (
-                  <Pressable style={styles.addRow} onPress={() => setCampfireOpen(true)} accessibilityRole="button">
-                    <UiGlyph name="add" size={14} color={Colors.navEmber2} />
-                    <Text style={styles.addText}>Start a campfire in this forest</Text>
+                  <Pressable style={styles.addRow} onPress={() => setCampfireOpen(true)} accessibilityRole="button" accessibilityLabel="Start a campfire">
+                    <UiGlyph name="add" size={14} color={Colors.spaceDim} />
+                    <Text style={styles.addText}>Start a campfire</Text>
                   </Pressable>
                 ) : null}
+              </View>
+            ) : null}
 
-                {/* ── Feed · Chat · Members · Events (mock 335) ── */}
-                <View style={styles.tabRow} accessibilityRole="tablist">
-                  {CLUB_TABS.map((t) => {
-                    const on = tab === t.key;
-                    return (
-                      <Pressable
-                        key={t.key}
-                        onPress={() => (t.key === 'chat' && canChat ? openChat() : setTab(t.key))}
-                        style={[styles.tabPill, on && styles.tabPillOn]}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected: on }}>
-                        <Text style={[styles.tabText, on && styles.tabTextOn]}>{t.label}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                {tab === 'feed' ? (
+            {tab === 'members' ? (
+              <View style={styles.pad}>
+                {forest.is_owner && forest.pending && forest.pending.length > 0 ? (
                   <>
-                    {isMember ? (
-                      <Pressable style={styles.composer} onPress={compose} accessibilityRole="button" accessibilityLabel="Post to this forest">
-                        <ForestAvatar name={profile?.display_name ?? ''} url={profile?.avatar_url ?? null} size={28} />
-                        <Text style={styles.composerHint}>Share something…</Text>
-                        <UiGlyph name="edit" size={16} color={Colors.navEmber2} />
-                      </Pressable>
-                    ) : null}
-                    {feedError && feed.length === 0 ? (
-                      <Pressable onPress={() => void load()} accessibilityRole="button">
-                        <Text style={styles.quiet}>{`The feed didn’t load — ${feedError} Tap to retry.`}</Text>
-                      </Pressable>
-                    ) : feed.length === 0 ? (
-                      <Text style={styles.quiet}>{isMember ? 'Nothing posted yet. Be the first.' : 'Join to post here.'}</Text>
-                    ) : (
-                      feed.map((item) => (
-                        <View key={item.id} style={styles.card}>
-                          <AgoraCard
-                            item={item}
-                            loadout={loadouts[item.user_id] ?? {}}
-                            onComment={setCommentsFor}
-                            onMore={setPostFor}
-                          />
-                        </View>
-                      ))
-                    )}
-                    {!feedDone && feed.length > 0 ? (
-                      <Pressable style={styles.moreBtn} onPress={() => void loadMore()} disabled={loadingMore} accessibilityRole="button">
-                        {loadingMore ? <ActivityIndicator color={Colors.spaceDim} /> : <Text style={styles.ghostText}>Load more</Text>}
-                      </Pressable>
-                    ) : null}
-
+                    <Text style={styles.sec}>Waiting to join</Text>
+                    {forest.pending.map((p) => (
+                      <View key={p.user_id} style={styles.li}>
+                        <Pressable onPress={() => openProfile(p.user_id)} accessibilityRole="button" accessibilityLabel={p.display_name}>
+                          <ForestAvatar name={p.display_name} url={p.avatar_url} size={34} />
+                        </Pressable>
+                        <Text style={[styles.liName, styles.flex]} numberOfLines={1}>
+                          {p.display_name}
+                        </Text>
+                        <KindPill
+                          label="Decline"
+                          tone="quiet"
+                          disabled={busy}
+                          onPress={() => void act(() => respondForestRequest(id, p.user_id, false), 'Could not decline')}
+                        />
+                        <KindPill
+                          label="Approve"
+                          disabled={busy}
+                          onPress={() => void act(() => respondForestRequest(id, p.user_id, true), 'Could not approve')}
+                        />
+                      </View>
+                    ))}
+                    <Text style={styles.sec}>Members</Text>
                   </>
                 ) : null}
+                <View style={styles.members}>
+                  {(forest.members ?? []).map((m) => (
+                    <Pressable key={m.user_id} style={styles.member} onPress={() => tapMember(m)} accessibilityRole="button" accessibilityLabel={m.display_name}>
+                      <ForestAvatar name={m.display_name} url={m.avatar_url} size={44} live={m.locked_in} />
+                      <Text style={styles.memberName} numberOfLines={1}>
+                        {m.display_name.split(' ')[0]}
+                      </Text>
+                      {m.role === 'owner' ? <Text style={styles.memberRole}>owner</Text> : null}
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ) : null}
 
-                {tab === 'chat' ? (
-                  <Text style={styles.quiet}>
-                    {isMember ? 'The room chat opens on a newer version of the app.' : 'Join this forest to talk with its members.'}
-                  </Text>
-                ) : null}
-
-                {tab === 'members' ? (
-                  <View style={styles.members}>
-                    {(forest.members ?? []).map((m) => (
-                      <Pressable key={m.user_id} style={styles.member} onPress={() => tapMember(m)} accessibilityRole="button" accessibilityLabel={m.display_name}>
-                        <ForestAvatar name={m.display_name} url={m.avatar_url} size={40} live={m.locked_in} />
-                        <Text style={styles.memberName} numberOfLines={1}>
-                          {m.display_name.split(' ')[0]}
-                        </Text>
-                        {m.role === 'owner' ? <Text style={styles.memberRole}>owner</Text> : null}
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : null}
-
-                {tab === 'events' ? (
-                  <Text style={styles.quiet}>Events are coming soon — for now, plan them in the chat.</Text>
-                ) : null}
-              </>
-            )}
-          </ScrollView>
+            {tab === 'events' ? (
+              <View style={[styles.pad, styles.emptyCard]}>
+                <Icon name="calendar" size={22} color={Colors.spaceDim} />
+                <Text style={styles.emptyTitle}>No events yet</Text>
+                <Text style={styles.quiet}>Events are on their way. For now, plan the next meetup in the circle chat.</Text>
+                {canChat ? <KindPill label="Open chat" tone="quiet" onPress={openChat} style={styles.emptyCta} /> : null}
+              </View>
+            ) : null}
+          </>
         )}
-      </SafeAreaView>
+      </ScrollView>
 
-      {forest ? (
-        <>
-          <ForestSheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={forest.name}>
-            <SheetRow
-              label="Report this forest"
-              onPress={() => {
-                setMenuOpen(false);
-                setReportOpen(true);
-              }}
-            />
-            {forest.is_owner ? (
-              <SheetRow
-                label="Cover, logo and colour"
-                onPress={() => {
-                  setMenuOpen(false);
-                  setBrandingOpen(true);
-                }}
-              />
-            ) : null}
-            {forest.is_owner ? (
-              <SheetRow
-                label="Close this forest"
-                danger
-                onPress={() => {
-                  setMenuOpen(false);
-                  setCloseOpen(true);
-                }}
-              />
-            ) : null}
-            <SheetRow label="Cancel" onPress={() => setMenuOpen(false)} />
-          </ForestSheet>
-
-          <ForestReportSheet
-            forestId={forest.id}
-            visible={reportOpen}
-            onClose={() => setReportOpen(false)}
-            onReported={() => Alert.alert('Reported', 'Thanks — a person will look at this forest.')}
-          />
-
-          {/* Spec 24 item 1: the Search card's cover, logo and colour. Owner only (0339). */}
-          <ForestBrandingSheet forestId={forest.id} name={forest.name} visible={brandingOpen} onClose={() => setBrandingOpen(false)} />
-
-          <ForestCampfireSheet
-            forestId={forest.id}
-            visible={campfireOpen}
-            onClose={() => setCampfireOpen(false)}
-            onCreated={(group) => {
-              setCampfireOpen(false);
-              router.push(`/group/${group.id}`);
+      {/* ── ⋯ : Insights (members), report, and the owner's tools ── */}
+      <ForestSheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={forest.name}>
+        {showInsights ? (
+          <SheetRow
+            label="Insights"
+            onPress={() => {
+              setMenuOpen(false);
+              setInsightsOpen(true);
             }}
           />
-        </>
-      ) : null}
+        ) : null}
+        {forest.is_owner ? (
+          <SheetRow
+            label="Cover, logo and colour"
+            onPress={() => {
+              setMenuOpen(false);
+              setBrandingOpen(true);
+            }}
+          />
+        ) : null}
+        <SheetRow
+          label="Report this circle"
+          onPress={() => {
+            setMenuOpen(false);
+            setReportOpen(true);
+          }}
+        />
+        {isMember && !forest.is_owner ? (
+          <SheetRow
+            label="Leave this circle"
+            onPress={() => {
+              setMenuOpen(false);
+              setLeaveOpen(true);
+            }}
+          />
+        ) : null}
+        {forest.is_owner ? (
+          <SheetRow
+            label="Close this circle"
+            danger
+            onPress={() => {
+              setMenuOpen(false);
+              setCloseOpen(true);
+            }}
+          />
+        ) : null}
+        <SheetRow label="Cancel" onPress={() => setMenuOpen(false)} />
+      </ForestSheet>
+
+      {/* Insights: the circle's week together and its standings switch (0292). Members only; the
+          switch is the owner's. Moved off the header (spec 26 §C). */}
+      <ForestSheet visible={insightsOpen} onClose={() => setInsightsOpen(false)} title="Insights">
+        {roomWeek ? (
+          <View style={styles.insights}>
+            <ClubWeekCard
+              kind="forest"
+              id={forest.id}
+              week={roomWeek}
+              canManage={forest.is_owner}
+              onChanged={(enabled) => setRoomWeek((w) => (w ? { ...w, standingsEnabled: enabled } : w))}
+            />
+          </View>
+        ) : null}
+      </ForestSheet>
+
+      <ForestReportSheet
+        forestId={forest.id}
+        visible={reportOpen}
+        onClose={() => setReportOpen(false)}
+        onReported={() => Alert.alert('Reported', 'Thanks — a person will look at this circle.')}
+      />
+
+      {/* Spec 24 item 1: the Search card's cover, logo and colour. Owner only (0339). */}
+      <ForestBrandingSheet forestId={forest.id} name={forest.name} visible={brandingOpen} onClose={() => setBrandingOpen(false)} />
+
+      <ForestCampfireSheet
+        forestId={forest.id}
+        visible={campfireOpen}
+        onClose={() => setCampfireOpen(false)}
+        onCreated={(group) => {
+          setCampfireOpen(false);
+          router.push(`/group/${group.id}`);
+        }}
+      />
 
       {/* A post's ⋯ — yours or the owner's gets Remove; someone else's gets report/block. */}
       <ForestSheet visible={postFor !== null} onClose={() => setPostFor(null)}>
-        {postFor && (postMine || forest?.is_owner) ? (
+        {postFor && (postMine || forest.is_owner) ? (
           <SheetRow
-            label={postMine ? 'Delete post' : 'Remove from forest'}
+            label={postMine ? 'Delete post' : 'Remove from circle'}
             danger
             onPress={() => {
               const item = postFor;
@@ -655,7 +781,7 @@ export default function ForestScreen() {
           }}
         />
         <SheetRow
-          label="Remove from forest"
+          label="Remove from circle"
           danger
           onPress={() => {
             setRemoveMemberFor(memberFor);
@@ -673,7 +799,7 @@ export default function ForestScreen() {
 
       <ConfirmDialog
         visible={leaveOpen}
-        title="Leave this forest?"
+        title="Leave this circle?"
         body="You can rejoin any time. Campfires you’re in stay yours."
         confirmLabel="Leave"
         destructive={false}
@@ -683,9 +809,9 @@ export default function ForestScreen() {
       />
       <ConfirmDialog
         visible={closeOpen}
-        title="Close this forest?"
+        title="Close this circle?"
         body="It disappears for everyone. Its campfires keep running on their own."
-        confirmLabel="Close forest"
+        confirmLabel="Close circle"
         busy={busy}
         onCancel={() => setCloseOpen(false)}
         onConfirm={() => void confirmClose()}
@@ -693,7 +819,7 @@ export default function ForestScreen() {
       <ConfirmDialog
         visible={removeMemberFor !== null}
         title={`Remove ${removeMemberFor?.display_name ?? 'this member'}?`}
-        body="They can’t rejoin, and their posts in this forest are removed."
+        body="They can’t rejoin, and their posts in this circle are removed."
         confirmLabel="Remove"
         busy={busy}
         onCancel={() => setRemoveMemberFor(null)}
@@ -703,108 +829,130 @@ export default function ForestScreen() {
   );
 }
 
+function Chrome({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
+  return (
+    <Pressable onPress={onPress} style={styles.chrome} hitSlop={8} accessibilityRole="button" accessibilityLabel={label}>
+      {children}
+    </Pressable>
+  );
+}
+
+function HeadButton({
+  label,
+  icon,
+  primary = false,
+  busy = false,
+  dim = false,
+  onPress,
+  accessibilityLabel,
+}: {
+  label: string;
+  icon?: 'chat';
+  primary?: boolean;
+  busy?: boolean;
+  /** Drawn but not available yet (the circle chat on a server without 0284). */
+  dim?: boolean;
+  onPress?: () => void;
+  accessibilityLabel: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress || busy}
+      style={({ pressed }) => [styles.btn, primary && styles.btnPrimary, dim && styles.btnIdle, pressed && styles.pressed]}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !onPress || busy, busy }}
+      accessibilityLabel={accessibilityLabel}>
+      {busy ? (
+        <ActivityIndicator size="small" color={primary ? Colors.onEmber : Colors.ink} />
+      ) : (
+        <>
+          {icon ? <Icon name={icon} size={15} color={Colors.ink} /> : null}
+          <Text style={[styles.btnText, primary && styles.btnTextPrimary]} numberOfLines={1}>
+            {label}
+          </Text>
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+function CampfireRow({ campfire: c, busy, onPress }: { campfire: ForestCampfire; busy: boolean; onPress: () => void }) {
+  const can = c.is_member || Boolean(c.join_code) || c.privacy === 'gated';
+  const sub = [
+    `${c.member_count} ${c.member_count === 1 ? 'member' : 'members'}`,
+    c.join_code ? `code ${c.join_code}` : c.privacy === 'gated' ? 'ask to join' : c.privacy === 'private' ? 'invite only' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <View style={styles.li}>
+      <Pressable style={styles.liMain} onPress={onPress} disabled={busy || !can} accessibilityRole="button" accessibilityLabel={`${c.name}, campfire`}>
+        <CampfireTile />
+        <View style={styles.liText}>
+          <Text style={styles.liName} numberOfLines={1}>
+            {c.emoji ? `${c.emoji} ` : ''}
+            {c.name}
+          </Text>
+          <Text style={styles.liSub} numberOfLines={1}>
+            {sub}
+          </Text>
+        </View>
+      </Pressable>
+      {c.is_member ? (
+        <KindPill label="Open" tone="quiet" onPress={onPress} accessibilityLabel={`Open ${c.name}`} />
+      ) : c.join_code ? (
+        <KindPill label="Join" disabled={busy} onPress={onPress} accessibilityLabel={`Join ${c.name}`} />
+      ) : c.privacy === 'gated' ? (
+        <KindPill label="Ask to join" tone="quiet" disabled={busy} onPress={onPress} accessibilityLabel={`Ask to join ${c.name}`} />
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  safeArea: {
-    flex: 1,
-  },
-  loader: {
-    marginTop: Spacing.six,
-  },
-  body: {
-    paddingHorizontal: SPACE_GUTTER,
-    paddingBottom: Spacing.six,
-  },
-  hero: {
-    alignItems: 'center',
-    paddingVertical: Spacing.two,
-  },
-  heroEmoji: {
-    width: 68,
-    height: 68,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,122,47,0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,122,47,0.45)',
+  safeArea: { flex: 1 },
+  scroll: { paddingBottom: Spacing.six + 40 },
+  loader: { marginTop: Spacing.five },
+  flex: { flex: 1 },
+  pressed: { opacity: 0.75 },
+  cover: { height: 150 },
+  coverBar: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: SPACE_GUTTER, paddingTop: 6 },
+  chrome: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.scrimDeep,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  heroEmojiText: {
-    fontSize: 32,
-  },
-  name: {
-    fontFamily: Fonts.black,
-    fontSize: 22,
-    color: Colors.ink,
-    textAlign: 'center',
-    marginTop: Spacing.twelve,
-  },
-  purpose: {
-    fontFamily: Fonts.body,
-    fontSize: 13,
-    lineHeight: 19,
-    color: Colors.spaceDim,
-    textAlign: 'center',
-    marginTop: 4,
-  },
-  presence: {
-    fontFamily: Fonts.bodySemiBold,
-    fontSize: 12,
-    color: Colors.spaceDim,
-    textAlign: 'center',
     marginTop: Spacing.two,
   },
-  presenceLive: {
-    color: Colors.navEmber2,
-  },
-  tags: {
+  head: { paddingHorizontal: SPACE_GUTTER, marginTop: -30 },
+  headTop: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
+  headText: { flex: 1, paddingBottom: 2 },
+  name: { fontFamily: Fonts.black, fontSize: 20, color: Colors.ink },
+  stat: { fontFamily: Fonts.bodySemiBold, fontSize: 12.5, color: Colors.spaceDim, marginTop: 2 },
+  statLive: { color: LIVE_GREEN },
+  purpose: { fontFamily: Fonts.body, fontSize: 13.5, lineHeight: 19, color: Colors.muted, marginTop: 10 },
+  btnRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  btn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 20,
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    marginTop: Spacing.two,
-  },
-  // Tags are secondary metadata — legend purple, the kit's secondary accent.
-  tag: {
-    fontFamily: Fonts.bodySemiBold,
-    fontSize: 11.5,
-    color: Colors.legend,
-  },
-  ownerNote: {
-    fontFamily: Fonts.bodySemiBold,
-    fontSize: 11.5,
-    color: Colors.gold,
-    marginTop: Spacing.three,
-  },
-  heroBtn: {
-    marginTop: Spacing.three,
-    minWidth: 180,
-  },
-  // "Requested" — the secondary SpaceButton's shape, as a non-pressable label.
-  ghostBtn: {
-    marginTop: Spacing.three,
-    minWidth: 180,
-    minHeight: 50,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 16,
-    paddingHorizontal: Spacing.four,
     backgroundColor: Colors.spacePanel2,
     borderWidth: 1,
     borderColor: Colors.spaceLine,
   },
-  ghostText: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 13,
-    color: Colors.spaceDim,
-  },
-  btnOff: {
-    opacity: 0.6,
-  },
+  btnPrimary: { backgroundColor: Colors.navEmber, borderColor: Colors.navEmber },
+  btnIdle: { opacity: 0.55 },
+  btnText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: Colors.ink },
+  btnTextPrimary: { color: Colors.onEmber },
+  pendingNote: { marginTop: 10, alignSelf: 'flex-start' },
+  pendingText: { fontFamily: Fonts.bodyBold, fontSize: 12.5, color: Colors.gold },
   locked: {
     fontFamily: Fonts.body,
     fontSize: 12.5,
@@ -812,183 +960,68 @@ const styles = StyleSheet.create({
     color: Colors.spaceDim,
     textAlign: 'center',
     marginTop: Spacing.four,
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: Spacing.four,
   },
-  clubWeek: {
-    marginTop: Spacing.three,
-  },
-  tabRow: {
+  tabs: {
     flexDirection: 'row',
-    gap: 6,
-    marginTop: Spacing.four,
+    gap: 20,
+    paddingHorizontal: SPACE_GUTTER,
+    marginTop: Spacing.three,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.spaceLine,
+  },
+  tab: { paddingTop: 6 },
+  tabText: { fontFamily: Fonts.bodySemiBold, fontSize: 14, color: Colors.spaceDim, paddingBottom: 8 },
+  tabTextOn: { fontFamily: Fonts.bodyBold, color: Colors.ink },
+  underline: { height: 2, borderRadius: 1, backgroundColor: 'transparent' },
+  underlineOn: { backgroundColor: Colors.navEmber },
+  posts: { paddingTop: Spacing.two },
+  pad: { paddingHorizontal: SPACE_GUTTER, paddingTop: Spacing.two },
+  sec: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 11.5,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    color: Colors.spaceDim,
+    marginTop: Spacing.three,
     marginBottom: Spacing.two,
   },
-  tabPill: {
-    borderRadius: Radius.pill,
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: Colors.spaceLine,
-  },
-  tabPillOn: {
-    backgroundColor: Colors.spacePanel2,
-    borderColor: Colors.navEmber2,
-  },
-  tabText: {
-    fontFamily: Fonts.bodySemiBold,
-    fontSize: 12.5,
-    color: Colors.spaceDim,
-  },
-  tabTextOn: {
-    color: Colors.navEmber2,
-  },
-  quiet: {
-    fontFamily: Fonts.body,
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: Colors.spaceDim,
-  },
-  row: {
+  quiet: { fontFamily: Fonts.body, fontSize: 12.5, lineHeight: 18, color: Colors.spaceDim },
+  emptyCard: { alignItems: 'center', gap: 6, paddingVertical: Spacing.four, paddingHorizontal: Spacing.four },
+  emptyTitle: { fontFamily: Fonts.bodyBold, fontSize: 15, color: Colors.ink },
+  emptyCta: { marginTop: Spacing.two },
+  li: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.twelve,
-    backgroundColor: Colors.spacePanel,
-    borderWidth: 1,
-    borderColor: Colors.spaceLine,
-    borderRadius: 14,
-    padding: Spacing.twelve,
-    marginBottom: Spacing.two,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.spaceLine,
   },
-  rowText: {
-    flex: 1,
-  },
-  rowName: {
-    flex: 1,
-    fontFamily: Fonts.bodyBold,
-    fontSize: 14,
-    color: Colors.ink,
-  },
-  rowSub: {
-    fontFamily: Fonts.body,
-    fontSize: 12,
-    color: Colors.spaceDim,
-    marginTop: 2,
-  },
-  campfireEmoji: {
-    fontSize: 22,
-  },
-  // The join code is the tap's payoff, so it carries the ember chip.
-  codeChip: {
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    backgroundColor: 'rgba(255,122,47,0.12)',
-    borderWidth: 1,
-    borderColor: Colors.navEmber,
-  },
-  codeText: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 12,
-    letterSpacing: 1,
-    color: Colors.navEmber2,
-  },
-  inText: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 11,
-    color: Colors.spaceDim,
-  },
+  liMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.twelve, minWidth: 0 },
+  liText: { flex: 1, minWidth: 0, gap: 2 },
+  liName: { fontFamily: Fonts.bodyBold, fontSize: 14, color: Colors.ink },
+  liSub: { fontFamily: Fonts.body, fontSize: 12, color: Colors.spaceDim },
   addRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    marginTop: Spacing.three,
     borderRadius: 14,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: Colors.spaceLine,
+    borderColor: 'rgba(255,255,255,0.18)',
     paddingVertical: Spacing.twelve,
   },
-  addText: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 13,
-    color: Colors.navEmber2,
-  },
-  composer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    backgroundColor: Colors.spacePanel,
-    borderWidth: 1,
-    borderColor: Colors.spaceLine,
-    borderRadius: 14,
-    paddingHorizontal: Spacing.twelve,
-    paddingVertical: 10,
-    marginBottom: Spacing.twelve,
-  },
-  composerHint: {
-    flex: 1,
-    fontFamily: Fonts.body,
-    fontSize: 13,
-    color: Colors.spaceFaint,
-  },
-  card: {
-    marginBottom: Spacing.three,
-  },
-  moreBtn: {
-    alignSelf: 'center',
-    paddingVertical: Spacing.two,
-  },
-  members: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.twelve,
-  },
-  member: {
-    width: 56,
-    alignItems: 'center',
-  },
-  memberName: {
-    fontFamily: Fonts.bodySemiBold,
-    fontSize: 10.5,
-    color: Colors.spaceDim,
-    marginTop: 4,
-    maxWidth: 56,
-  },
-  memberRole: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 8.5,
-    color: Colors.gold,
-  },
-  smallGhost: {
-    borderRadius: Radius.pill,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    backgroundColor: Colors.spacePanel2,
-    borderWidth: 1,
-    borderColor: Colors.spaceLine,
-  },
-  smallGhostText: {
-    fontFamily: Fonts.bodyBold,
-    fontSize: 11.5,
-    color: Colors.ink,
-  },
-  smallPrimary: {
-    borderRadius: Radius.pill,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    backgroundColor: Colors.navEmber,
-  },
-  smallPrimaryText: {
-    fontFamily: Fonts.black,
-    fontSize: 11.5,
-    color: '#2A0F05',
-  },
-  emptyWrap: {
-    alignItems: 'center',
-    marginTop: Spacing.six,
-    paddingHorizontal: Spacing.four,
-  },
-  emptyBtn: {
-    alignSelf: 'stretch',
-  },
+  addText: { fontFamily: Fonts.bodySemiBold, fontSize: 13, color: Colors.spaceDim },
+  moreBtn: { alignSelf: 'center', paddingVertical: Spacing.two },
+  moreText: { fontFamily: Fonts.bodyBold, fontSize: 13, color: Colors.spaceDim },
+  members: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.twelve, paddingTop: Spacing.two },
+  member: { width: 60, alignItems: 'center' },
+  memberName: { fontFamily: Fonts.bodySemiBold, fontSize: 10.5, color: Colors.spaceDim, marginTop: 4, maxWidth: 60 },
+  memberRole: { fontFamily: Fonts.bodyBold, fontSize: 8.5, color: Colors.gold },
+  insights: { paddingBottom: Spacing.two },
+  emptyWrap: { alignItems: 'center', marginTop: Spacing.six, paddingHorizontal: Spacing.four },
+  emptyBtn: { alignSelf: 'stretch' },
 });

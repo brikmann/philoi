@@ -230,7 +230,7 @@ function LockInDoneScreenV1({
       : audience.kind === 'everyone'
         ? 'Everyone'
         : audience.kind === 'forest'
-          ? (audienceForest?.name ?? 'Forest')
+          ? (audienceForest?.name ?? 'Circle')
           : (audienceCampfire?.name ?? 'Campfire');
   const audienceIcon: IconName = audience.kind;
 

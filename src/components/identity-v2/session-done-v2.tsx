@@ -155,7 +155,7 @@ export function SessionDoneV2({
       : audience.kind === 'everyone'
         ? 'Everyone'
         : audience.kind === 'forest'
-          ? (forests.find((f) => f.id === audience.id)?.name ?? 'Forest')
+          ? (forests.find((f) => f.id === audience.id)?.name ?? 'Circle')
           : (groups.find((g) => g.id === audience.id)?.name ?? 'Campfire');
 
   async function saveNote() {

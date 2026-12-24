@@ -57,7 +57,7 @@ export function ForestCampfireSheet({
   return (
     <ForestSheet visible={visible} onClose={busy ? () => {} : onClose} title="Start a campfire here">
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Text style={styles.hint}>Forest members see its join code and can step straight in.</Text>
+        <Text style={styles.hint}>Circle members see its join code and can step straight in.</Text>
 
         <Text style={styles.label}>NAME</Text>
         <TextInput

@@ -340,7 +340,7 @@ export function ChatListV2() {
             query.trim() ? (
               <Empty title="Nothing matches" body="Try another name." />
             ) : segment === 'groups' ? (
-              <Empty title="No groups yet" body="Join a campfire or a forest to get its chat." cta="Find a campfire" onCta={() => router.push('/campfires')} />
+              <Empty title="No groups yet" body="Join a campfire or a circle to get its chat." cta="Find a campfire" onCta={() => router.push('/campfires')} />
             ) : (
               <Empty title="No chats yet" body="Message a friend, or join a campfire for a group chat." cta="Find people" onCta={() => router.push('/people')} />
             )

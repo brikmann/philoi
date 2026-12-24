@@ -435,7 +435,7 @@ export function audienceTag(item: Pick<AgoraItem, 'audience' | 'audience_name' |
     case 'campfire':
       return { label: item.audience_name ?? 'Campfire', emoji: item.audience_emoji || null, icon: 'campfire' };
     case 'forest':
-      return { label: item.audience_name ?? 'Forest', emoji: item.audience_emoji || null, icon: 'forest' };
+      return { label: item.audience_name ?? 'Circle', emoji: item.audience_emoji || null, icon: 'forest' };
     case 'everyone':
       return { label: 'Everyone', emoji: null, icon: 'everyone' };
     case 'campus':

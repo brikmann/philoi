@@ -272,8 +272,8 @@ export const CATEGORY_TYPE_KEYS: Record<NotificationCategoryKey, NotificationTyp
     },
     {
       key: 'type_forest_post',
-      label: 'Someone posts in your forest',
-      description: 'At most one a person, each forest, every six hours',
+      label: 'Someone posts in your circle',
+      description: 'At most one a person, each circle, every six hours',
     },
   ],
   cat_streak_reminders: [],
