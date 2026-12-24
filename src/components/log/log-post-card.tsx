@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { memo } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AgoraVideoTile } from '@/components/agora/agora-video-tile';
@@ -10,13 +10,13 @@ import { CardThemeBackdrop, WornRing } from '@/components/identity-v2/renderers'
 import { resolveCosmetics } from '@/components/identity-v2/equipped';
 import { Icon } from '@/components/ui/icon';
 import { NavGlyph } from '@/components/ui/nav-glyph';
-import { Colors, Fonts } from '@/constants/theme';
+import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
 import { agoraPhotoUrl } from '@/lib/api/agora';
-import { isTimelapsePost, itemVideo } from '@/lib/api/agora-video';
+import { formatClipLength, getAgoraVideoUrls, isTimelapsePost, itemVideo, type AgoraVideoSnapshot } from '@/lib/api/agora-video';
+import { OFF_CAMPUS_LABEL, postPlaceLabel } from '@/lib/api/my-log';
 import { useAuth } from '@/lib/auth/auth-context';
 import { formatRelativeTime, formatSessionDuration } from '@/lib/format';
-import { shortSchoolName } from '@/lib/universities';
 import type { Loadout } from '@/lib/economy/loadout';
 import type { AgoraItem } from '@/types/database';
 
@@ -31,6 +31,9 @@ import type { AgoraItem } from '@/types/database';
 
 export type LogKind = 'media' | 'text' | 'moment';
 
+/** The Off-campus chip's ink: the mock's muted lavender, not the spot chip's ember. */
+const OFF_INK = '#cfc8e6';
+
 /** Which card an item gets. A session that carried photos is a photo post; a bare one is a moment. */
 export function logKindOf(item: AgoraItem): LogKind {
   if (feedCardImage(item) || itemVideo(item)) return 'media';
@@ -39,11 +42,13 @@ export function logKindOf(item: AgoraItem): LogKind {
   return item.body?.trim() || item.attachments?.length ? 'text' : 'moment';
 }
 
-/** The campus-location chip: the tagged spot when there is one (0308), else the poster's campus. */
+/**
+ * The location chip (26 §H): the tagged spot (0308); else "Off-campus" for a post the composer saw
+ * off campus (0344); else null and no chip. NEVER the poster's university — that fallback made a
+ * post from home read "Wilfrid Laurier". The rule itself is postPlaceLabel (lib/api/my-log).
+ */
 export function placeChip(item: AgoraItem): string | null {
-  if (item.place_label) return item.place_label;
-  if (item.university) return shortSchoolName(item.university);
-  return null;
+  return postPlaceLabel(item as AgoraItem & { off_campus?: boolean | null });
 }
 
 type CardProps = {
@@ -56,6 +61,12 @@ type CardProps = {
   /** The author's public loadout (usePublicLoadouts, batched by the list). Feed = a repeated
    *  surface: reduced flare, flame pin, and their card theme behind the author row. */
   loadout?: Loadout;
+  /**
+   * 26 §F · the posts viewer passes whether this row is the one on screen (≥60% visible). false
+   * draws the clip's poster instead of mounting a player, so nothing plays off-screen. Feeds omit it
+   * (= true, today's behaviour).
+   */
+  videoActive?: boolean;
 };
 
 function Author({ item, loadout, onMore }: { item: AgoraItem; loadout?: Loadout; onMore?: (item: AgoraItem) => void }) {
@@ -100,12 +111,21 @@ function Author({ item, loadout, onMore }: { item: AgoraItem; loadout?: Loadout;
         </View>
       </Pressable>
       {place ? (
-        <View style={styles.place} accessibilityLabel={`At ${place}`}>
-          <Ionicons name="location-sharp" size={11} color={Colors.navEmber2} />
-          <Text style={styles.placeText} numberOfLines={1}>
-            {place}
-          </Text>
-        </View>
+        place === OFF_CAMPUS_LABEL && !item.place_label ? (
+          <View style={[styles.place, styles.placeOff]} accessibilityLabel="Posted off campus">
+            <Ionicons name="home-outline" size={11} color={OFF_INK} />
+            <Text style={[styles.placeText, styles.placeOffText]} numberOfLines={1}>
+              {place}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.place} accessibilityLabel={`At ${place}`}>
+            <Ionicons name="location-sharp" size={11} color={Colors.navEmber2} />
+            <Text style={styles.placeText} numberOfLines={1}>
+              {place}
+            </Text>
+          </View>
+        )
       ) : null}
       {onMore ? (
         <Pressable onPress={() => onMore(item)} hitSlop={10} accessibilityRole="button" accessibilityLabel="More options">
@@ -169,7 +189,11 @@ export const LogPostCard = memo(function LogPostCard(props: CardProps) {
     <View style={[styles.card, night && styles.cardNight]}>
       <Author item={item} loadout={props.loadout} onMore={props.onMore} />
       {video ? (
-        <AgoraVideoTile postId={item.id} video={video} ambient={isTimelapsePost(item)} />
+        props.videoActive === false ? (
+          <VideoPoster postId={item.id} video={video} />
+        ) : (
+          <PostVideo item={item} video={video} />
+        )
       ) : img ? (
         <Pressable onPress={open} accessibilityRole="imagebutton" accessibilityLabel="Open post">
           <Image source={{ uri: img }} style={styles.media} contentFit="cover" transition={150} />
@@ -187,6 +211,116 @@ export const LogPostCard = memo(function LogPostCard(props: CardProps) {
     </View>
   );
 });
+
+// ───────────────────────────── a post's clip, with its lock-in overlay ─────────────────────────────
+
+/** What the lock-in behind a clip says over it (26 §G, mock §3 phone 2): XP and what it was. */
+export function lockinOverlay(item: Pick<AgoraItem, 'attachments'>): { xp: number | null; what: string | null; duration: string | null } {
+  const s = (item.attachments ?? []).find((a) => a?.kind === 'lockin')?.snapshot;
+  if (!s) return { xp: null, what: null, duration: null };
+  const xp = Number(s.xp_earned) > 0 ? Math.round(Number(s.xp_earned)) : null;
+  return {
+    xp,
+    what: s.goal_label?.trim() || null,
+    duration: s.duration_seconds ? formatSessionDuration(s.duration_seconds) : null,
+  };
+}
+
+/** null = this viewer can't play it (gone, or not theirs to open); undefined = still asking. */
+function useVideoUrlsKnown(postId: string): boolean | undefined {
+  const [ok, setOk] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    // The same batched, cached call AgoraVideoTile makes, so this costs no extra round trip.
+    getAgoraVideoUrls(postId).then((u) => {
+      if (alive) setOk(u !== null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [postId]);
+  return ok;
+}
+
+/**
+ * THE clip on a post, everywhere a post is drawn (the Log, a Circle's Posts, the posts viewer and
+ * /agora/[id]): AgoraVideoTile — ambient (muted, looping) for a lock-in timelapse — with the
+ * lock-in's facts laid over it: "Timelapse · 2h 14m" top-left and the XP pill at the foot. The
+ * overlay never takes a touch (the tile's play button and report flag stay live under it), and it
+ * isn't drawn over the tile's "Video unavailable" line.
+ */
+export function PostVideo({
+  item,
+  video,
+  onReport,
+}: {
+  item: AgoraItem;
+  video?: AgoraVideoSnapshot | null;
+  /** Someone else's clip: the tile's report flag. */
+  onReport?: () => void;
+}) {
+  const clip = video ?? itemVideo(item);
+  const playable = useVideoUrlsKnown(item.id);
+  if (!clip) return null;
+  const timelapse = isTimelapsePost(item);
+  const { xp, what, duration } = lockinOverlay(item);
+  return (
+    <View>
+      <AgoraVideoTile postId={item.id} video={clip} ambient={timelapse} onReport={onReport} />
+      {playable && (timelapse || xp) ? (
+        <View pointerEvents="none" style={styles.overlay}>
+          {timelapse ? (
+            <View style={styles.tlChip}>
+              <Icon name="timer" size={11} color="#fff" />
+              <Text style={styles.tlChipText} numberOfLines={1}>
+                {duration ? `Timelapse · ${duration}` : 'Timelapse'}
+              </Text>
+            </View>
+          ) : null}
+          {xp ? (
+            <View style={styles.xpPill} accessibilityLabel={`${xp} XP${what ? `, ${what}` : ''}`}>
+              <Text style={styles.xpText}>+{xp} XP</Text>
+              {what ? (
+                <Text style={styles.xpSub} numberOfLines={1}>
+                  {what}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Portrait clips clamp to 4:5 … 16:9, the same as AgoraVideoTile, so swapping the two never jumps. */
+function clipAspect(video: AgoraVideoSnapshot): number {
+  const ratio = video.width && video.height ? video.width / video.height : 16 / 9;
+  return Math.min(16 / 9, Math.max(4 / 5, ratio));
+}
+
+/** The clip at rest: its poster frame and length, no player mounted (the viewer's off-screen rows). */
+export function VideoPoster({ postId, video }: { postId: string; video: AgoraVideoSnapshot }) {
+  const [poster, setPoster] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    getAgoraVideoUrls(postId).then((u) => {
+      if (alive) setPoster(u?.posterUrl ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [postId]);
+  return (
+    <View style={[styles.poster, { aspectRatio: clipAspect(video) }]}>
+      {poster ? <Image source={{ uri: poster }} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} /> : null}
+      <View style={styles.posterLen}>
+        <Icon name="play" size={10} color="#fff" />
+        <Text style={styles.tlChipText}>{formatClipLength(video.duration_s)}</Text>
+      </View>
+    </View>
+  );
+}
 
 function momentLine(item: AgoraItem): { what: string; detail: string | null } {
   const a = (item.attachments ?? []).find((x) => x.kind === 'lockin');
@@ -267,6 +401,61 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,176,90,.3)',
   },
   placeText: { fontFamily: Fonts.bodySemiBold, fontSize: 11, color: Colors.navEmber2 },
+  // Off-campus is a quieter chip than a spot (mock §3): lavender-grey, a house, no ember.
+  placeOff: { backgroundColor: 'rgba(164,156,189,.14)', borderColor: 'rgba(164,156,189,.28)' },
+  placeOffText: { color: OFF_INK },
+  overlay: {
+    position: 'absolute',
+    top: Spacing.two,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    padding: 10,
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  tlChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: '80%',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(6,5,10,0.6)',
+  },
+  tlChipText: { fontFamily: Fonts.bodyBold, fontSize: 11, color: '#fff' },
+  xpPill: {
+    alignSelf: 'center',
+    alignItems: 'center',
+    maxWidth: '70%',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: 'rgba(6,5,10,0.62)',
+    marginBottom: 4,
+  },
+  xpText: { fontFamily: Fonts.black, fontSize: 17, color: Colors.gold },
+  xpSub: { fontFamily: Fonts.bodySemiBold, fontSize: 10.5, color: '#e8e2f6' },
+  poster: {
+    width: '100%',
+    marginTop: Spacing.two,
+    borderRadius: Radius.card,
+    overflow: 'hidden',
+    backgroundColor: '#000',
+  },
+  posterLen: {
+    position: 'absolute',
+    left: Spacing.two,
+    bottom: Spacing.two,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(6,5,10,0.65)',
+  },
   media: { width: '100%', aspectRatio: 4 / 5, backgroundColor: Colors.spacePanel2 },
   caption: { fontFamily: Fonts.body, fontSize: 13.5, lineHeight: 19, color: Colors.ink, paddingHorizontal: 12, paddingTop: 10 },
   captionBig: { fontSize: 15.5, lineHeight: 22, paddingTop: 0 },

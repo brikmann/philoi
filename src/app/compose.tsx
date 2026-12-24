@@ -1,4 +1,5 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
@@ -11,7 +12,8 @@ import { Icon, type IconName } from '@/components/ui/icon';
 import { useCampusVerified } from '@/hooks/use-campus-verified';
 import { PRECISE_ACCURACY_M, useDeviceLocation } from '@/hooks/use-device-location';
 import { useAfterglowMode } from '@/lib/afterglow-mode';
-import { placeAt } from '@/lib/campus-geo';
+import { announceAgoraPost } from '@/lib/agora-just-posted';
+import { metresBetween, placeAt } from '@/lib/campus-geo';
 import { AudienceSelector, PlacePicker, useLivePlaces, V2Section } from '@/components/v2/composer-blocks';
 import { V2 } from '@/components/v2/tokens';
 import { Fonts } from '@/constants/theme';
@@ -24,10 +26,14 @@ import {
   uploadAgoraVideo,
   type PreparedAgoraVideo,
 } from '@/lib/api/agora-video';
+import { channelKey, createCampfirePost, fetchMyFeedChannels, type FeedChannel } from '@/lib/api/feed-channels';
+import { createForestPost } from '@/lib/api/forests';
 import { fetchMyFriends, type Friend } from '@/lib/api/friends';
-import { fetchMyPresence, fetchPlaceRadii } from '@/lib/api/presence';
+import { fetchMyPresence, fetchPlaceRadii, type LivePlace } from '@/lib/api/presence';
 import { useAuth } from '@/lib/auth/auth-context';
+import type { ComposerLane } from '@/lib/compose/open-composer';
 import { getErrorMessage } from '@/lib/errors';
+import { supabase } from '@/lib/supabase';
 import type { AgoraAttachInput, AgoraVisibility } from '@/types/database';
 
 // THE v2 COMPOSER (P1 · 07): opened from the Log's story rail ("Post", your avatar +) — it left the
@@ -49,9 +55,73 @@ import type { AgoraAttachInput, AgoraVisibility } from '@/types/database';
 // "— with Sam, Priya". That is visible text, never a hidden claim. Per-photo tag approval (direction
 // §7) arrives with a real tag table.
 //
-// The v1 composer (agora/compose.tsx, with lock-ins, achievements, anthems, links) is untouched.
+// The v1 composer (agora/compose.tsx, with lock-ins, achievements, anthems, links) is legacy now:
+// reached only from share-intake / agora/import (26 §E).
+//
+// 26 §E · ONE COMPOSER, WITH A LANE. Every "+ Post" opens this screen: the bottom bar, the Log, a
+// Circle's "+ Post" and a Room (lib/compose/open-composer → ?lane=forest|campfire|room&laneId=
+// &laneName=; the older ?forestId= / ?campfireId= / ?roomId= params are read too). The lane is the
+// "Posting to" row: preset by whoever opened the composer, tappable to change (Your Log, or one of
+// your circles / campfires / rooms). With a lane, Share writes through create_forest_post (a
+// Circle) or create_campfire_post (a campfire, and a Room, which IS a `groups` row, 0297), whose
+// reach is the room's members — so the audience dial steps aside. Without one, create_agora_post
+// with the dial, exactly as before. Media upload and set_agora_post_meta are unchanged either way.
+//
+// 26 §H · OFF-CAMPUS. A precise fix that is on no campus spot AND more than OFF_CAMPUS_M past the
+// edge of every one presets the spot to "Off-campus", and the post is stamped p_off_campus=true
+// (0344). Precise-in, boolean-out: no coordinate is ever written. The picker always offers
+// Off-campus and No location as explicit rows, unverified accounts included (they still get no
+// campus spots). A server without 0344 refuses the new argument; the tag call is then retried
+// without it, so the post and any spot tag still land.
 
 const MAX_BODY = 1000;
+
+/** Past every campus spot's own radius by this much (and a building-level fix) = off campus. A
+ *  walk between buildings stays within it, so a fix between two spots is never called off campus. */
+const OFF_CAMPUS_M = 300;
+
+type Lane = { kind: ComposerLane['kind']; id: string; name: string };
+
+const LANE_WORD: Record<Lane['kind'], string> = { forest: 'Circle', campfire: 'Campfire', room: 'Room' };
+
+/** What the composer was opened with: openComposer's lane, else the legacy per-kind params. */
+function laneFromParams(p: Record<string, string | undefined>): Lane | null {
+  const kind = p.lane;
+  if ((kind === 'forest' || kind === 'campfire' || kind === 'room') && p.laneId) {
+    return { kind, id: p.laneId, name: p.laneName || `this ${LANE_WORD[kind].toLowerCase()}` };
+  }
+  if (p.forestId) return { kind: 'forest', id: p.forestId, name: p.forestName || 'this circle' };
+  if (p.roomId) return { kind: 'room', id: p.roomId, name: p.roomName || 'this room' };
+  if (p.campfireId) return { kind: 'campfire', id: p.campfireId, name: p.campfireName || 'this campfire' };
+  return null;
+}
+
+// set_agora_post_meta's p_off_campus (0344) is not in the generated types until the DB agent lands.
+const db = supabase as unknown as SupabaseClient;
+
+/**
+ * Stamp the spot / Afterglow / Off-campus on a just-created post. p_off_campus is sent only when
+ * true, and a server without 0344 (PGRST202 / 42883: no such signature) is asked again without it.
+ */
+async function tagPost(postId: string, meta: { placeId: string | null; afterglow: boolean; offCampus: boolean }): Promise<void> {
+  if (meta.offCampus) {
+    const { error } = await db.rpc('set_agora_post_meta', {
+      p_post_id: postId,
+      p_place_id: meta.placeId,
+      p_afterglow: meta.afterglow,
+      p_off_campus: true,
+    });
+    if (!error) return;
+    if (error.code !== 'PGRST202' && error.code !== '42883') throw error;
+  }
+  await setAgoraPostMeta(postId, { placeId: meta.placeId, afterglow: meta.afterglow });
+}
+
+/** Off campus = a precise fix outside every spot's radius by more than OFF_CAMPUS_M. */
+function isOffCampus(fix: { lat: number; lng: number }, places: LivePlace[], radii: Map<string, number>): boolean {
+  if (places.length === 0) return false;
+  return places.every((p) => metresBetween(p.lat, p.lng, fix.lat, fix.lng) - (radii.get(p.place_id) ?? 80) > OFF_CAMPUS_M);
+}
 
 export default function ComposeScreen() {
   const router = useRouter();
@@ -66,8 +136,27 @@ export default function ComposeScreen() {
   const [uploading, setUploading] = useState<number | null>(null);
   // "Post from here" on the Map's place sheet opens /compose?place=<placeId>&placeName=<name>: that
   // spot is seeded once at mount and counts as an explicit pick, so it wins over your presence place.
-  const { place: placeParam } = useLocalSearchParams<{ place?: string; placeName?: string }>();
+  const params = useLocalSearchParams<{
+    place?: string;
+    placeName?: string;
+    lane?: string;
+    laneId?: string;
+    laneName?: string;
+    forestId?: string;
+    forestName?: string;
+    campfireId?: string;
+    campfireName?: string;
+    roomId?: string;
+    roomName?: string;
+  }>();
+  const placeParam = params.place;
   const seededPlace = typeof placeParam === 'string' && placeParam.length > 0 ? placeParam : null;
+  // 26 §E · where the post goes. Null = Your Log (the audience dial decides who sees it).
+  const [lane, setLane] = useState<Lane | null>(() => laneFromParams(params));
+  const [laneSheet, setLaneSheet] = useState(false);
+  const [channels, setChannels] = useState<FeedChannel[] | null>(null);
+  // 26 §H · an explicit Off-campus / No location pick. Null = a spot, or let detection decide.
+  const [locPick, setLocPick] = useState<'off' | 'none' | null>(null);
   const [placeId, setPlaceId] = useState<string | null>(seededPlace);
   const [placeTouched, setPlaceTouched] = useState(seededPlace !== null);
   // Campus is the default only once the campus is verified. A brand-new account (school picked,
@@ -152,14 +241,19 @@ export default function ComposeScreen() {
   const { fix } = useDeviceLocation(autoDetecting);
   // Only a building-level fix may tag a spot: venues are 19–116 m across, so a 100 m fix tagged the
   // neighbour. (An unknown accuracy is still trusted, as before; iOS/Android always report one.)
-  const detected =
-    fix && (fix.accuracy == null || fix.accuracy <= PRECISE_ACCURACY_M) ? placeAt(fix.lat, fix.lng, places, radii) : null;
+  const preciseFix = fix && (fix.accuracy == null || fix.accuracy <= PRECISE_ACCURACY_M) ? fix : null;
+  const detected = preciseFix ? placeAt(preciseFix.lat, preciseFix.lng, places, radii) : null;
+  // §H · the same precise fix, on no spot and well clear of all of them.
+  const detectedOff = Boolean(preciseFix && !detected && isOffCampus(preciseFix, places, radii));
 
-  const effectivePlace = !campusVerified
+  const effectivePlace = !campusVerified || locPick !== null
     ? null
     : placeTouched
       ? placeId
       : (placeId ?? myPlaceId ?? detected?.place_id ?? null);
+  const autoOff = locPick === null && !placeTouched && effectivePlace === null && detectedOff;
+  const offCampus = locPick === 'off' || autoOff;
+  const noLocation = !offCampus && effectivePlace === null && (locPick === 'none' || placeTouched);
   const placeSource: 'picked' | 'checkin' | 'detected' | null = !effectivePlace
     ? null
     : placeTouched || placeId
@@ -262,6 +356,20 @@ export default function ComposeScreen() {
     else router.replace('/');
   }
 
+  // The "Posting to" sheet lists your circles and campfires / rooms — the Log's channel list.
+  function openLaneSheet() {
+    setLaneSheet(true);
+    if (channels !== null) return;
+    fetchMyFeedChannels()
+      .then(setChannels)
+      .catch(() => setChannels([]));
+  }
+
+  function chooseLane(next: Lane | null) {
+    setLane(next);
+    setLaneSheet(false);
+  }
+
   async function post() {
     if (!userId || !canPost) return;
     setPosting(true);
@@ -274,9 +382,19 @@ export default function ComposeScreen() {
       }
       const withLine = taggedNames.length ? `\n— with ${taggedNames.join(', ')}` : '';
       const text = `${body.trim()}${withLine}`.trim().slice(0, MAX_BODY);
-      const id = await createAgoraPost({ userId, body: text || null, photoUri, visibility: audience, attachments });
+      let id: string;
+      if (lane?.kind === 'forest') {
+        id = await createForestPost({ forestId: lane.id, userId, body: text || null, photoUri, attachments });
+        announceAgoraPost({ id, itemType: 'post', channel: channelKey({ kind: 'forest', id: lane.id }) });
+      } else if (lane) {
+        // A Room is a `groups` row (0297): it posts into its channel exactly like a campfire.
+        id = await createCampfirePost({ campfireId: lane.id, userId, body: text || null, photoUri, attachments });
+        announceAgoraPost({ id, itemType: 'post', channel: channelKey({ kind: 'campfire', id: lane.id }) });
+      } else {
+        id = await createAgoraPost({ userId, body: text || null, photoUri, visibility: audience, attachments });
+      }
       try {
-        await setAgoraPostMeta(id, { placeId: effectivePlace, afterglow });
+        await tagPost(id, { placeId: effectivePlace, afterglow, offCampus });
       } catch (e) {
         Alert.alert('Posted', `Your post is up, but the tag didn’t stick: ${getErrorMessage(e, 'unknown error')}`);
       }
@@ -303,11 +421,12 @@ export default function ComposeScreen() {
           onPress={post}
           disabled={!canPost}
           accessibilityRole="button"
+          accessibilityLabel={lane ? `Share to ${lane.name}` : 'Share'}
           style={[styles.postBtn, !canPost && { opacity: 0.45 }]}>
           {posting ? (
             <ActivityIndicator color={V2.ctaInk} size="small" />
           ) : (
-            <Text style={styles.postText}>Post</Text>
+            <Text style={styles.postText}>Share</Text>
           )}
         </Pressable>
       </View>
@@ -368,6 +487,22 @@ export default function ComposeScreen() {
           style={styles.caption}
         />
 
+        {/* 26 §E · Posting to (mock §2 phone 3): preset by whoever opened the composer, tap to change. */}
+        <Pressable
+          onPress={openLaneSheet}
+          style={styles.laneRow}
+          accessibilityRole="button"
+          accessibilityLabel={`Posting to ${lane ? lane.name : 'your Log'}. Change`}>
+          <LaneMark kind={lane?.kind ?? null} />
+          <View style={styles.flex1}>
+            <Text style={styles.laneLabel}>Posting to</Text>
+            <Text style={styles.laneName} numberOfLines={1}>
+              {lane ? lane.name : 'Your Log'}
+            </Text>
+          </View>
+          <Icon name="forward" size={14} color={V2.dim} />
+        </Pressable>
+
         <V2Section>Campus spot</V2Section>
         {campusVerified ? (
           <PlacePicker
@@ -377,6 +512,8 @@ export default function ComposeScreen() {
             onChange={(id) => {
               setPlaceTouched(true);
               setPlaceId(id);
+              // Tapping the lit spot again clears it: that is "No location", said out loud below.
+              setLocPick(id ? null : 'none');
             }}
           />
         ) : canVerify ? (
@@ -392,6 +529,28 @@ export default function ComposeScreen() {
         ) : (
           <Text style={styles.fine}>Campus places can be tagged once your school can be verified.</Text>
         )}
+        {/* 26 §H · the two explicit rows (mock §3 phone 3). Everyone gets them, verified or not. */}
+        <LocRow
+          icon={<Ionicons name="home-outline" size={16} color={offCampus ? V2.ember2 : V2.dim} />}
+          title="Off-campus"
+          sub={autoOff ? 'Auto: you’re not at a campus spot' : 'Not at a campus spot'}
+          on={offCampus}
+          onPress={() => {
+            setPlaceTouched(true);
+            setPlaceId(null);
+            setLocPick(locPick === 'off' ? 'none' : 'off');
+          }}
+        />
+        <LocRow
+          icon={<MaterialIcons name="location-off" size={16} color={noLocation ? V2.ember2 : V2.dim} />}
+          title="No location"
+          on={noLocation}
+          onPress={() => {
+            setPlaceTouched(true);
+            setPlaceId(null);
+            setLocPick('none');
+          }}
+        />
         {placeSource === 'detected' || placeSource === 'checkin' ? (
           <Text style={styles.fine}>
             {placeSource === 'detected' ? 'Auto-detected from where you are.' : 'From your check-in.'} Not here? Tap
@@ -437,7 +596,15 @@ export default function ComposeScreen() {
         ) : null}
 
         <V2Section>Audience</V2Section>
-        <AudienceSelector value={audience} onChange={setAudience} campusAvailable={hasCampus} />
+        {lane ? (
+          // A lane's reach is the lane (0274 / 0277): there is no dial to set.
+          <Text style={styles.fine}>
+            {lane.kind === 'forest' ? `Lands in ${lane.name}’s Posts.` : `Only ${lane.name}’s members see it.`} Change
+            “Posting to” to post to your Log instead.
+          </Text>
+        ) : (
+          <AudienceSelector value={audience} onChange={setAudience} campusAvailable={hasCampus} />
+        )}
 
         {/* Afterglow is the app-wide night mode now (the moon on the Log), not a switch per post. */}
         {afterglow ? (
@@ -479,7 +646,121 @@ export default function ComposeScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <Modal visible={laneSheet} transparent animationType="fade" onRequestClose={() => setLaneSheet(false)}>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setLaneSheet(false)} accessibilityLabel="Close">
+          <Pressable style={styles.sheet} onPress={() => {}}>
+            <View style={styles.grabber} />
+            <Text style={styles.sheetTitle}>Posting to</Text>
+            <ScrollView style={styles.laneList}>
+              <LaneOption kind={null} name="Your Log" sub="Your audience picks who sees it" on={!lane} onPress={() => chooseLane(null)} />
+              {/* The lane you came in with stays offered even before (or without) the list loading. */}
+              {lane && !(channels ?? []).some((c) => c.id === lane.id) ? (
+                <LaneOption kind={lane.kind} name={lane.name} sub={LANE_WORD[lane.kind]} on onPress={() => setLaneSheet(false)} />
+              ) : null}
+              {channels === null ? (
+                <ActivityIndicator color={V2.dim} style={{ marginVertical: 14 }} />
+              ) : (
+                channels.map((c) => {
+                  // A seeded Room keeps its word; the channel list itself only knows campfire | forest.
+                  const kind: Lane['kind'] = c.kind === 'forest' ? 'forest' : lane?.id === c.id ? lane.kind : 'campfire';
+                  return (
+                    <LaneOption
+                      key={`${c.kind}:${c.id}`}
+                      kind={kind}
+                      name={c.name}
+                      sub={`${LANE_WORD[kind]} · ${c.member_count.toLocaleString()} ${c.member_count === 1 ? 'member' : 'members'}`}
+                      on={lane?.id === c.id}
+                      onPress={() => chooseLane({ kind, id: c.id, name: c.name })}
+                    />
+                  );
+                })
+              )}
+              {channels !== null && channels.length === 0 ? (
+                <Text style={styles.fine}>Join a circle or a campfire to post into it.</Text>
+              ) : null}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
+  );
+}
+
+/** Circle = purple rounded square · Room = green live dot · Campfire = ember flame (27 §1). */
+function LaneMark({ kind }: { kind: Lane['kind'] | null }) {
+  if (kind === 'forest') {
+    return (
+      <View style={[styles.laneMark, { backgroundColor: 'rgba(185,139,255,0.16)', borderRadius: 9 }]}>
+        <Icon name="forest" size={15} color={V2.legend} />
+      </View>
+    );
+  }
+  if (kind === 'room') {
+    return (
+      <View style={[styles.laneMark, { backgroundColor: 'rgba(53,208,127,0.12)' }]}>
+        <View style={styles.liveDot} />
+      </View>
+    );
+  }
+  if (kind === 'campfire') {
+    return (
+      <View style={[styles.laneMark, { backgroundColor: 'rgba(255,122,47,0.14)' }]}>
+        <Icon name="campfire" size={15} color={V2.ember} />
+      </View>
+    );
+  }
+  return (
+    <View style={[styles.laneMark, { backgroundColor: 'rgba(255,255,255,0.06)' }]}>
+      <Icon name="person" size={15} color={V2.ink} />
+    </View>
+  );
+}
+
+function LaneOption({
+  kind,
+  name,
+  sub,
+  on,
+  onPress,
+}: {
+  kind: Lane['kind'] | null;
+  name: string;
+  sub: string;
+  on: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable onPress={onPress} style={styles.sheetRow} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={name}>
+      <LaneMark kind={kind} />
+      <View style={styles.flex1}>
+        <Text style={styles.sheetRowText} numberOfLines={1}>
+          {name}
+        </Text>
+        <Text style={styles.laneSub} numberOfLines={1}>
+          {sub}
+        </Text>
+      </View>
+      {on ? <Icon name="check" size={16} color={V2.ember2} /> : null}
+    </Pressable>
+  );
+}
+
+function LocRow({ icon, title, sub, on, onPress }: { icon: React.ReactNode; title: string; sub?: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={[styles.locRow, on && styles.locRowOn]}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      accessibilityLabel={title}>
+      <View style={styles.locIcon}>{icon}</View>
+      <View style={styles.flex1}>
+        <Text style={styles.locTitle}>{title}</Text>
+        {sub ? <Text style={styles.laneSub}>{sub}</Text> : null}
+      </View>
+      {on ? <Icon name="check" size={15} color={V2.ember2} /> : null}
+    </Pressable>
   );
 }
 
@@ -593,4 +874,35 @@ const styles = StyleSheet.create({
   friend: { alignItems: 'center', width: 54, opacity: 0.75 },
   friendRing: { borderWidth: 2, borderColor: 'transparent', borderRadius: 24, padding: 1 },
   friendName: { color: V2.ink, fontSize: 11, marginTop: 4 },
+  flex1: { flex: 1 },
+  laneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: V2.line,
+    backgroundColor: V2.card,
+  },
+  laneLabel: { color: V2.dim, fontSize: 11.5, fontFamily: Fonts.bodySemiBold },
+  laneName: { color: V2.ink, fontSize: 14, fontFamily: Fonts.bodyBold },
+  laneSub: { color: V2.dim, fontSize: 11.5, marginTop: 1 },
+  laneMark: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  liveDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#35d07f' },
+  laneList: { maxHeight: 420 },
+  locRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 6,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+  },
+  locRowOn: { backgroundColor: 'rgba(255,122,61,0.08)' },
+  locIcon: { width: 22, alignItems: 'center' },
+  locTitle: { color: V2.ink, fontSize: 13.5, fontFamily: Fonts.bodyBold },
 });

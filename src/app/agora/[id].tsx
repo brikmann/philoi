@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AgoraCard } from '@/components/agora/agora-card';
 import { AgoraCommentsSheet } from '@/components/agora/agora-comments-sheet';
 import { ReelChallengeSheet } from '@/components/agora/reel-challenge-sheet';
+import { PostVideo } from '@/components/log/log-post-card';
 import { ReportBlockSheet } from '@/components/report-block-sheet';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
@@ -22,6 +23,7 @@ import {
   setMilestoneInAgora,
 } from '@/lib/api/agora';
 import { mergeAgoraMeta } from '@/lib/api/agora-meta';
+import { itemVideo } from '@/lib/api/agora-video';
 import { forgetVerifiedLift, formatLiftWeight, getVerifiedLift, type VerifiedLift } from '@/lib/api/reel-challenge';
 import { useAuth } from '@/lib/auth/auth-context';
 import { getErrorMessage } from '@/lib/errors';
@@ -33,6 +35,12 @@ import type { AgoraItem } from '@/types/database';
 //
 // Same card, same comments sheet as the feed. A notification that opened a differently-shaped
 // version of the thing you were told about is how a deep link stops feeling like the same app.
+//
+// 26 §G · A CLIP LEADS. A post with a video (a lock-in timelapse above all) opens on the clip —
+// PostVideo: AgoraVideoTile, ambient for a timelapse, with the lock-in's "Timelapse · 2h 14m" and
+// XP laid over it — ABOVE the caption, the same clip the Log and the posts viewer draw. The card
+// below gets the post without its video attachment so the clip isn't drawn twice; every other
+// attachment (the lock-in row, links, art) stays on the card.
 
 export default function AgoraPostScreen() {
   const router = useRouter();
@@ -144,6 +152,11 @@ export default function AgoraPostScreen() {
   }
 
   const isMine = item != null && item.user_id === profile?.id;
+  const hasVideo = item != null && itemVideo(item) !== null;
+  const cardItem = useMemo(
+    () => (item && hasVideo ? { ...item, attachments: (item.attachments ?? []).filter((a) => a?.kind !== 'video') } : item),
+    [item, hasVideo]
+  );
   const canChallenge = !isMine && lift != null && lift.can_challenge;
 
   return (
@@ -160,8 +173,13 @@ export default function AgoraPostScreen() {
           <ActivityIndicator color={Colors.coral} style={styles.loader} />
         ) : item ? (
           <ScrollView contentContainerStyle={styles.body}>
+            {hasVideo ? (
+              <View style={styles.hero}>
+                <PostVideo item={item} onReport={isMine ? undefined : () => setMoreOpen(true)} />
+              </View>
+            ) : null}
             <AgoraCard
-              item={item}
+              item={cardItem ?? item}
               loadout={loadout}
               plain
               onComment={() => setSheetOpen(true)}
@@ -247,6 +265,9 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.bodyBold,
     fontSize: 15,
     color: Colors.ink,
+  },
+  hero: {
+    marginBottom: Spacing.two,
   },
   challenge: {
     flexDirection: 'row',

@@ -6,6 +6,7 @@ import { NavGlyph } from '@/components/ui/nav-glyph';
 import { UiGlyph } from '@/components/ui/ui-glyph';
 import { Colors, Fonts } from '@/constants/theme';
 import { formatPeopleHours, type PeopleActiveNow, type PeopleWeek } from '@/lib/api/home';
+import { postPlaceLabel } from '@/lib/api/my-log';
 import { formatRelativeTime } from '@/lib/format';
 import type { AgoraItem, SocialChallenge } from '@/types/database';
 
@@ -87,7 +88,8 @@ export function HubFeed({ items, onCompose }: { items: AgoraItem[]; onCompose: (
                   {displayName(it)}
                 </Text>
                 <Text style={styles.postMeta} numberOfLines={1}>
-                  {[it.audience === 'campfire' || it.audience === 'forest' ? it.audience_name : it.university, formatRelativeTime(it.created_at)]
+                  {/* 26 §H · the room it went to, else its spot / Off-campus, never the poster's school. */}
+                  {[it.audience === 'campfire' || it.audience === 'forest' ? it.audience_name : postPlaceLabel(it), formatRelativeTime(it.created_at)]
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>

@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IdentityLine } from '@/components/house/identity-line';
@@ -16,6 +17,7 @@ import { useMyRanks } from '@/hooks/use-my-ranks';
 import { useNameAccents } from '@/hooks/use-name-accents';
 import { useTrophyHall } from '@/hooks/use-trophy-hall';
 import { fetchMyProgram } from '@/lib/api/house';
+import { formatClipLength, getAgoraVideoUrls } from '@/lib/api/agora-video';
 import { fetchMyLogPosts, type MyLogPost } from '@/lib/api/my-log';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useFloatingFooterClearance } from '@/lib/floating-footer';
@@ -32,14 +34,18 @@ import { V2, V2_RADIUS } from './tokens';
 //                  (patron titles are retired from display — IdentityLine no longer draws them)
 //   chips        — streak · program · lifetime XP (no rank belt: ranks are retired)
 //   bio · stats  — hours locked in, longest streak, posts (relics retired from profiles)
-//   Your Log     — a 3-up grid of your posts; the first tile is the door into the Archive
+//   Posts        — 26 §F: tabs (Posts · Lock-ins · Archive) over an Instagram grid, 3-up 4:5 tiles
+//                  edge to edge, every tile a door into the posts viewer at that post
 //   clubs        — the existing ProfileClubs block
 //
 // Own profile only. A visitor's profile (?userId=) keeps the production screen until v2 has a
 // visitor read for posts (agora_posts is own-rows RLS). Behind UI_V2.
 
 const AVATAR = 84;
-const GRID_PREVIEW = 8; // + the Archive tile = a 3×3
+/** The profile shows the newest 30 (ten rows); the Archive keeps the rest. */
+const GRID_LIMIT = 30;
+/** The scroll's side padding, which the grid bleeds back out of (edge to edge, mock §3). */
+const SIDE = 16;
 
 export function ProfileV2Screen() {
   const router = useRouter();
@@ -49,6 +55,7 @@ export function ProfileV2Screen() {
   const hall = useTrophyHall(profile?.id);
   const [program, setProgram] = useState<MyProgramRow | null>(null);
   const [posts, setPosts] = useState<MyLogPost[] | null>(null);
+  const [postTab, setPostTab] = useState<PostTab>('posts');
   const userId = profile?.id;
   // Your Philoi+ name accent (0316), via the same Plus-checked read everyone else gets.
   const myAccent = useNameAccents([userId])[userId ?? ''];
@@ -64,7 +71,7 @@ export function ProfileV2Screen() {
       fetchMyProgram()
         .then((p) => live && setProgram(p))
         .catch(() => {});
-      fetchMyLogPosts(userId, { limit: GRID_PREVIEW })
+      fetchMyLogPosts(userId, { limit: GRID_LIMIT })
         .then((p) => live && setPosts(p))
         .catch(() => live && setPosts([]));
       return () => {
@@ -133,7 +140,7 @@ export function ProfileV2Screen() {
           <View style={styles.stats}>
             <Stat value={lockedInLabel ?? '–'} label="Locked in" />
             <Stat value={String(profile.longest_streak ?? 0)} label="Best streak" />
-            <Stat value={posts ? String(posts.length >= GRID_PREVIEW ? `${GRID_PREVIEW}+` : posts.length) : '–'} label="Posts" />
+            <Stat value={posts ? String(posts.length >= GRID_LIMIT ? `${GRID_LIMIT}+` : posts.length) : '–'} label="Posts" />
           </View>
 
           {/* ④¼ Integrations, as they show up (CORE-1 §E.24, mock 33): Listening to · This week · Going */}
@@ -167,32 +174,24 @@ export function ProfileV2Screen() {
             <Icon name="forward" size={16} color={V2.dim} />
           </Pressable>
 
-          {/* ⑤ Your Log grid, Archive tile first */}
-          <SectionLabel>Your Log</SectionLabel>
-          <View style={styles.grid}>
-            <Pressable
-              style={[styles.tile, styles.archiveTile]}
-              onPress={() => router.push('/archive' as never)}
-              accessibilityRole="button"
-              accessibilityLabel="Open your Archive">
-              <Ionicons name="albums-outline" size={22} color={V2.gold} />
-              <Text style={styles.archiveText}>Archive</Text>
-              <Text style={styles.archiveSub}>Posts · Weekly Logs</Text>
-            </Pressable>
-            {(posts ?? []).map((p) => (
-              <View key={p.id} style={styles.tile}>
-                {p.photoUrl ? (
-                  <Image source={{ uri: p.photoUrl }} style={StyleSheet.absoluteFill} />
-                ) : (
-                  <Text style={styles.tileBody} numberOfLines={4}>
-                    {p.body ?? ''}
-                  </Text>
-                )}
-              </View>
-            ))}
+          {/* ⑤ Posts (26 §F, mock §3 phone 1): tabs, then the grid. The Archive is a tab now, not
+              the first tile. */}
+          <PostTabs
+            value={postTab}
+            onChange={(t) => (t === 'archive' ? router.push('/archive' as never) : setPostTab(t))}
+            archive
+          />
+          <View style={styles.bleed}>
+            <PostGrid
+              posts={posts}
+              lockinsOnly={postTab === 'lockins'}
+              onOpen={(id) => router.push({ pathname: '/posts/[userId]', params: { userId: profile.id, start: id } } as never)}
+            />
           </View>
           {posts && posts.length === 0 ? (
             <Text style={styles.empty}>Nothing on your Log yet. Post a moment with the + and it lands here.</Text>
+          ) : posts && postTab === 'lockins' && !posts.some((p) => p.lockin) ? (
+            <Text style={styles.empty}>Lock-ins you post land here, timelapses too.</Text>
           ) : null}
 
           {/* ⑥ clubs */}
@@ -200,6 +199,127 @@ export function ProfileV2Screen() {
         </ScrollView>
       </SafeAreaView>
     </View>
+  );
+}
+
+// ───────────────────────────── the posts grid (26 §F) ─────────────────────────────
+// Shared with friend-profile.tsx: one grid for your profile and theirs.
+
+export type PostTab = 'posts' | 'lockins' | 'archive';
+
+/** ▦ Posts · Lock-ins · Archive (Archive only on your own profile; it opens /archive). */
+export function PostTabs({ value, onChange, archive = false }: { value: PostTab; onChange: (t: PostTab) => void; archive?: boolean }) {
+  const tabs: { key: PostTab; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
+    { key: 'posts', label: 'Posts', icon: 'grid-outline' },
+    { key: 'lockins', label: 'Lock-ins', icon: 'lock-closed-outline' },
+    ...(archive ? [{ key: 'archive' as const, label: 'Archive', icon: 'albums-outline' as const }] : []),
+  ];
+  return (
+    <View style={styles.tabs} accessibilityRole="tablist">
+      {tabs.map((t) => {
+        const on = t.key === value;
+        return (
+          <Pressable
+            key={t.key}
+            onPress={() => onChange(t.key)}
+            style={[styles.tab, on && styles.tabOn]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={t.label}>
+            <Ionicons name={t.icon} size={14} color={on ? V2.ink : V2.dim} />
+            <Text style={[styles.tabText, on && styles.tabTextOn]}>{t.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * 3 columns, 2 px gaps, 4:5 tiles, edge to edge — the caller removes its own side padding. Every
+ * tile is a Pressable into the posts viewer. Clips show their poster frame (signed through
+ * agora-video's batched cache) with a play badge and length; a lock-in timelapse adds its XP chip;
+ * a carousel gets the stacked-squares mark; a text post is a quiet quote tile.
+ */
+export function PostGrid({
+  posts,
+  lockinsOnly = false,
+  onOpen,
+}: {
+  posts: MyLogPost[] | null;
+  lockinsOnly?: boolean;
+  onOpen: (postId: string) => void;
+}) {
+  const { width } = useWindowDimensions();
+  const tileW = Math.floor((width - GAP * 2) / 3);
+  const shown = (posts ?? []).filter((p) => !lockinsOnly || p.lockin);
+  if (shown.length === 0) return null;
+  return (
+    <View style={styles.grid}>
+      {shown.map((p) => (
+        <PostGridTile key={p.id} post={p} width={tileW} onPress={() => onOpen(p.id)} />
+      ))}
+    </View>
+  );
+}
+
+const GAP = 2;
+
+function PostGridTile({ post, width, onPress }: { post: MyLogPost; width: number; onPress: () => void }) {
+  const isClip = post.kind === 'video' || post.kind === 'timelapse';
+  const [poster, setPoster] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isClip) return;
+    let alive = true;
+    getAgoraVideoUrls(post.id).then((u) => {
+      if (alive) setPoster(u?.posterUrl ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isClip, post.id]);
+
+  const image = isClip ? poster : post.photoUrl;
+  const quote = post.body?.trim() || post.lockinLine || '';
+  const label =
+    post.kind === 'timelapse'
+      ? 'Timelapse'
+      : post.kind === 'video'
+        ? 'Video'
+        : post.kind === 'carousel'
+          ? 'Photos'
+          : post.kind === 'photo'
+            ? 'Photo'
+            : 'Post';
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.tile, { width, height: Math.round((width * 5) / 4) }, pressed && styles.tilePressed]}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}${quote ? `: ${quote}` : ''}. Open`}>
+      {image ? (
+        <Image source={{ uri: image }} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} />
+      ) : post.kind === 'text' ? (
+        <Text style={styles.tileQuote} numberOfLines={6}>
+          {quote}
+        </Text>
+      ) : null}
+      {isClip && post.durationS != null ? (
+        <View style={styles.tileBadge}>
+          <Ionicons name="play" size={9} color="#fff" />
+          <Text style={styles.tileBadgeText}>{formatClipLength(post.durationS)}</Text>
+        </View>
+      ) : post.kind === 'carousel' ? (
+        <View style={styles.tileBadge}>
+          <Ionicons name="copy-outline" size={11} color="#fff" />
+        </View>
+      ) : null}
+      {post.kind === 'timelapse' && post.xp ? (
+        <View style={styles.tileXp}>
+          <Text style={styles.tileXpText}>+{post.xp} XP</Text>
+        </View>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -285,17 +405,44 @@ const styles = StyleSheet.create({
   section: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
   sectionText: { color: V2.dim, fontFamily: Fonts.black, fontSize: 10.5, letterSpacing: 1 },
   hairline: { flex: 1, height: 1, backgroundColor: V2.line },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  bleed: { marginHorizontal: -SIDE },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
   tile: {
-    width: '32.6%',
-    aspectRatio: 1,
-    borderRadius: 10,
     overflow: 'hidden',
     backgroundColor: V2.cardSolid,
-    padding: 8,
     justifyContent: 'center',
+    alignItems: 'center',
   },
-  tileBody: { color: V2.dim, fontFamily: Fonts.body, fontSize: 11, lineHeight: 15 },
+  tilePressed: { opacity: 0.82 },
+  tileQuote: { color: V2.dim, fontFamily: Fonts.body, fontSize: 11, lineHeight: 15, textAlign: 'center', padding: 8 },
+  tileBadge: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  tileBadgeText: { color: '#fff', fontFamily: Fonts.bodyExtraBold, fontSize: 10, fontVariant: ['tabular-nums'] },
+  tileXp: {
+    position: 'absolute',
+    left: 5,
+    bottom: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255,122,61,0.9)',
+  },
+  tileXpText: { color: '#fff', fontFamily: Fonts.bodyExtraBold, fontSize: 9.5 },
+  tabs: { flexDirection: 'row', gap: 18, borderBottomWidth: 1, borderBottomColor: V2.line, marginTop: 4 },
+  tab: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingBottom: 8, borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  tabOn: { borderBottomColor: V2.ember },
+  tabText: { color: V2.dim, fontFamily: Fonts.bodyBold, fontSize: 12.5 },
+  tabTextOn: { color: V2.ink },
   patternsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -311,8 +458,5 @@ const styles = StyleSheet.create({
   patternsPressed: { opacity: 0.85 },
   patternsTitle: { color: V2.ink, fontFamily: Fonts.bodyBold, fontSize: 14 },
   patternsSub: { color: V2.dim, fontFamily: Fonts.body, fontSize: 12, marginTop: 1 },
-  archiveTile: { alignItems: 'center', gap: 3, borderWidth: 1, borderColor: V2.gold + '55', backgroundColor: 'rgba(255,209,102,0.07)' },
-  archiveText: { color: V2.gold, fontFamily: Fonts.black, fontSize: 13 },
-  archiveSub: { color: V2.dim, fontFamily: Fonts.bodySemiBold, fontSize: 9.5, textAlign: 'center' },
   empty: { color: V2.dim, fontFamily: Fonts.body, fontSize: 13 },
 });

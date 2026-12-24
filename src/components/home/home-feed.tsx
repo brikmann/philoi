@@ -7,6 +7,8 @@ import { Avatar } from '@/components/ui/avatar';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { agoraPhotoUrl, fetchAgoraFeed } from '@/lib/api/agora';
 import { fetchPeopleWeek, formatPeopleHours, type PeopleWeek } from '@/lib/api/home';
+import { postPlaceLabel } from '@/lib/api/my-log';
+import { openComposer } from '@/lib/compose/open-composer';
 import { getErrorMessage } from '@/lib/errors';
 import type { AgoraItem, AgoraScope } from '@/types/database';
 
@@ -181,7 +183,7 @@ export function HomeFeed({ scope }: { scope: Extract<AgoraScope, 'all' | 'friend
         <View style={styles.empty}>
           <Text style={styles.emptyTitle}>{error ?? (scope === 'friends' ? 'No posts from friends yet' : 'Nothing here yet')}</Text>
           <Text style={styles.emptyBody}>Post something, or find your people in Search.</Text>
-          <Pressable style={styles.emptyBtn} onPress={() => router.push('/agora/compose')} accessibilityRole="button">
+          <Pressable style={styles.emptyBtn} onPress={() => openComposer()} accessibilityRole="button">
             <Text style={styles.emptyBtnText}>Post</Text>
           </Pressable>
         </View>
@@ -209,7 +211,8 @@ function FeedCard({ item }: { item: AgoraItem }) {
   const router = useRouter();
   const img = feedCardImage(item);
   const tag = feedCardTag(item);
-  const sub = [item.audience_name ? `${item.audience_emoji ?? ''} ${item.audience_name}`.trim() : null, item.university]
+  // 26 §H · the spot (or Off-campus), never the poster's school.
+  const sub = [item.audience_name ? `${item.audience_emoji ?? ''} ${item.audience_name}`.trim() : null, postPlaceLabel(item)]
     .filter(Boolean)
     .join(' · ');
 
