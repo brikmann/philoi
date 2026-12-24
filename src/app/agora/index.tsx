@@ -70,7 +70,7 @@ import type { AgoraItem, AgoraScope } from '@/types/database';
 type AgoraTab = 'feed' | 'forests';
 const TABS: { key: AgoraTab; label: string }[] = [
   { key: 'feed', label: 'Feed' },
-  { key: 'forests', label: 'Forests' },
+  { key: 'forests', label: 'Circles' },
 ];
 
 /**

@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { forestSubline } from '@/components/forests/forest-bits';
+import { CircleLogo, LIVE_GREEN } from '@/components/forests/kinds';
 import { Icon } from '@/components/ui/icon';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { SPACE_GUTTER, SpaceButton, SpaceChip } from '@/components/ui/space-kit';
@@ -32,6 +33,9 @@ import type { ForestSort, ForestSummary } from '@/types/social';
 // rather than printing a Postgres error, and the Feed tab beside it is untouched.
 
 const SEARCH_DEBOUNCE_MS = 300;
+
+/** get_forests carries 0339's logo and colour; the shared type predates them. */
+type Branded = ForestSummary & { logo_url?: string | null; brand_color?: string | null };
 
 /** What is loaded, tagged with the request it answers — so a fast sort switch can't show stale rows. */
 type Loaded = { key: string; rows: ForestSummary[]; failed: boolean };
@@ -122,8 +126,8 @@ export function ForestsBrowse({ header }: { header?: ReactNode } = {}) {
           {/* Bled back out to full width: the list's gutter is the rows', the chrome has its own. */}
           {header ? <View style={styles.headerBleed}>{header}</View> : null}
           <View style={styles.headRow}>
-            <Text style={styles.headTitle}>Find your forest</Text>
-            <Pressable style={styles.createBtn} onPress={create} accessibilityRole="button" accessibilityLabel="Create a forest">
+            <Text style={styles.headTitle}>Find your circle</Text>
+            <Pressable style={styles.createBtn} onPress={create} accessibilityRole="button" accessibilityLabel="Create a circle">
               <UiGlyph name="add" size={13} color="#2A0F05" />
               <Text style={styles.createText}>Create</Text>
             </Pressable>
@@ -139,7 +143,7 @@ export function ForestsBrowse({ header }: { header?: ReactNode } = {}) {
               placeholderTextColor={Colors.spaceFaint}
               returnKeyType="search"
               autoCorrect={false}
-              accessibilityLabel="Search forests"
+              accessibilityLabel="Search circles"
             />
             {queryText ? (
               <Pressable onPress={() => setQueryText('')} hitSlop={8} accessibilityLabel="Clear search">
@@ -152,12 +156,12 @@ export function ForestsBrowse({ header }: { header?: ReactNode } = {}) {
             <>
               <View style={styles.pulseLabelRow}>
                 <View style={styles.pulseDot} />
-                <Text style={styles.sectionLabel}>FORESTS WITH A PULSE</Text>
+                <Text style={styles.sectionLabel}>CIRCLES WITH A PULSE</Text>
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pulseRow}>
                 {pulse.map((f) => (
                   <Pressable key={f.id} style={styles.pulseCard} onPress={() => open(f)} accessibilityRole="button">
-                    <Text style={styles.pulseEmoji}>{f.emoji}</Text>
+                    <CircleLogo id={f.id} name={f.name} emoji={f.emoji} logoUrl={(f as Branded).logo_url} brandColor={(f as Branded).brand_color} size={34} />
                     <Text style={styles.pulseName} numberOfLines={1}>
                       {f.name}
                     </Text>
@@ -196,9 +200,14 @@ function ForestRow({ forest, onPress }: { forest: ForestSummary; onPress: () => 
   const status = forest.my_status === 'active' ? 'Joined' : forest.my_status === 'pending' ? 'Requested' : null;
   return (
     <Pressable style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={forest.name}>
-      <View style={styles.rowEmoji}>
-        <Text style={styles.rowEmojiText}>{forest.emoji}</Text>
-      </View>
+      <CircleLogo
+        id={forest.id}
+        name={forest.name}
+        emoji={forest.emoji}
+        logoUrl={(forest as Branded).logo_url}
+        brandColor={(forest as Branded).brand_color}
+        size={44}
+      />
       <View style={styles.rowText}>
         <View style={styles.rowNameLine}>
           <Text style={styles.rowName} numberOfLines={1}>
@@ -239,23 +248,23 @@ function EmptyForests({
     return (
       <View style={styles.empty}>
         <Icon name="sprout" size={32} color={Colors.spaceDim} />
-        <Text style={styles.emptyTitle}>Forests are still being planted</Text>
+        <Text style={styles.emptyTitle}>Circles are still being set up</Text>
         <Text style={styles.emptyBody}>Couldn’t reach them just now. The feed works as normal.</Text>
         <SpaceButton label="Try again" variant="secondary" onPress={onRetry} style={styles.emptyBtn} />
       </View>
     );
   }
   const copy = query
-    ? { title: `No forest matches “${query}”`, body: 'Start it — a forest is cheap to make, and the next person searching finds yours.' }
+    ? { title: `No circle matches “${query}”`, body: 'Start it — a circle is cheap to make, and the next person searching finds yours.' }
     : sort === 'mine'
-      ? { title: 'You’re not in a forest yet', body: 'Check Active for the ones with a pulse, or start one for your people.' }
-      : { title: 'No forests here yet', body: 'Plant the first one — your class, your sport, your 6am crew.' };
+      ? { title: 'You’re not in a circle yet', body: 'Check Active for the ones with a pulse, or start one for your people.' }
+      : { title: 'No circles here yet', body: 'Start the first one — your class, your sport, your 6am crew.' };
   return (
     <View style={styles.empty}>
-      <Icon name="forest" size={32} color={Colors.spaceDim} />
+      <Icon name="friends" size={32} color={Colors.spaceDim} />
       <Text style={styles.emptyTitle}>{copy.title}</Text>
       <Text style={styles.emptyBody}>{copy.body}</Text>
-      <SpaceButton label="Create a forest" onPress={onCreate} style={styles.emptyBtn} />
+      <SpaceButton label="Create a circle" onPress={onCreate} style={styles.emptyBtn} />
     </View>
   );
 }
@@ -325,7 +334,7 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: Colors.green,
+    backgroundColor: LIVE_GREEN,
   },
   sectionLabel: {
     fontFamily: Fonts.bodyBold,
@@ -347,9 +356,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: Spacing.twelve,
   },
-  pulseEmoji: {
-    fontSize: 22,
-  },
   pulseName: {
     fontFamily: Fonts.bodyBold,
     fontSize: 13.5,
@@ -365,7 +371,7 @@ const styles = StyleSheet.create({
   pulseLive: {
     fontFamily: Fonts.bodyBold,
     fontSize: 11,
-    color: Colors.navEmber2,
+    color: LIVE_GREEN,
     marginTop: 6,
   },
   sorts: {
@@ -384,17 +390,6 @@ const styles = StyleSheet.create({
     borderColor: Colors.spaceLine,
     borderRadius: 14,
     padding: Spacing.twelve,
-  },
-  rowEmoji: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: Colors.spacePanel2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowEmojiText: {
-    fontSize: 21,
   },
   rowText: {
     flex: 1,
@@ -430,7 +425,7 @@ const styles = StyleSheet.create({
   liveTag: {
     fontFamily: Fonts.bodyBold,
     fontSize: 10.5,
-    color: Colors.navEmber2,
+    color: LIVE_GREEN,
   },
   status: {
     fontFamily: Fonts.bodyBold,

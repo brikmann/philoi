@@ -491,7 +491,7 @@ export async function fetchMyChats(userId: string): Promise<SocialChat[] | null>
     return {
       kind: 'forest',
       id: r.out_room_id,
-      name: r.out_name ?? 'Forest',
+      name: r.out_name ?? 'Circle',
       emoji: channel?.emoji ?? '',
       memberCount: channel?.member_count ?? 0,
       lastAt: r.out_last_at,

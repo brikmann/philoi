@@ -5,6 +5,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/ui/avatar';
+import { Icon } from '@/components/ui/icon';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { fetchMyFriends } from '@/lib/api/friends';
 import { fetchRoomGate, joinRoom, joinRoomMessage, RoomsNotLiveError, type RoomGate, type RoomPerson } from '@/lib/api/rooms';
@@ -116,10 +117,10 @@ export default function RoomCodeGateScreen() {
           {gate ? (
             <>
               <View style={styles.crest}>
-                <Text style={styles.crestText}>{gate.room.emoji || '📚'}</Text>
+                {gate.room.emoji ? <Text style={styles.crestText}>{gate.room.emoji}</Text> : <Icon name="lock" size={28} color={Colors.ink} />}
               </View>
               <Text style={styles.name}>{gate.room.name}</Text>
-              <Text style={styles.meta}>Private room · {gate.room.member_count} members · code required</Text>
+              <Text style={styles.meta}>{[gate.room.course_code, 'Code to enter'].filter(Boolean).join(' · ')}</Text>
             </>
           ) : (
             <Text style={styles.name}>Enter a room code</Text>

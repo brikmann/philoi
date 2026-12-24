@@ -152,7 +152,7 @@ export default function AgoraComposeScreen() {
     params.campfireId
       ? { kind: 'campfire', id: params.campfireId, name: params.campfireName || 'this campfire' }
       : params.forestId
-        ? { kind: 'forest', id: params.forestId, name: params.forestName || 'this forest' }
+        ? { kind: 'forest', id: params.forestId, name: params.forestName || 'this circle' }
         : null
   );
   const [lanePicker, setLanePicker] = useState(false);

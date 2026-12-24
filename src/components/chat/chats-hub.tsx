@@ -53,13 +53,13 @@ const CHAT_FILTERS: { key: ChatFilter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'dm', label: 'DMs' },
   { key: 'campfire', label: 'Campfires' },
-  { key: 'forest', label: 'Forests' },
+  { key: 'forest', label: 'Circles' },
 ];
 const FILTER_EMPTY: Record<ChatFilter, { title: string; body: string; cta: string; route: string }> = {
   all: { title: 'No chats yet', body: 'Join a campfire for a group chat, or message a friend from their profile.', cta: 'Find a campfire', route: '/campfires' },
   dm: { title: 'No DMs yet', body: 'Message a friend from their profile — DMs are between friends.', cta: 'Find people', route: '/people' },
   campfire: { title: 'No campfires yet', body: 'A campfire is a small group that locks in together, with its own chat.', cta: 'Find a campfire', route: '/campfires' },
-  forest: { title: 'No forests yet', body: 'Forests are bigger rooms around a class, a gym or a goal.', cta: 'Browse forests', route: '/forests' },
+  forest: { title: 'No circles yet', body: 'Circles are your people: a class, a club, a crew.', cta: 'Browse circles', route: '/forests' },
 };
 
 export function ChatsHub() {
@@ -86,7 +86,7 @@ export function ChatsHub() {
     const rooms = matched.filter((c) => c.kind !== 'dm');
     const dms = matched.filter((c) => c.kind === 'dm');
     return [
-      ...(rooms.length ? [{ title: 'Your campfires & forests', data: rooms }] : []),
+      ...(rooms.length ? [{ title: 'Your campfires & circles', data: rooms }] : []),
       ...(dms.length ? [{ title: 'Friends', data: dms }] : []),
     ];
   }, [chats, filter, query]);
@@ -239,7 +239,7 @@ function NewChatSheet({ visible, onClose }: { visible: boolean; onClose: () => v
   const options: { icon: IconName; label: string; sub: string; route: string }[] = [
     { icon: 'chat', label: 'Message a friend', sub: 'DMs are between friends', route: '/people' },
     { icon: 'campfire', label: 'Start a campfire', sub: 'A small group that locks in together', route: '/group/create' },
-    { icon: 'forest', label: 'Start a forest', sub: 'A bigger room around a class, gym or goal', route: '/forest/create' },
+    { icon: 'forest', label: 'Start a circle', sub: 'Your people: a class, a club, a crew', route: '/forest/create' },
   ];
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -281,7 +281,7 @@ function ChatRow({ chat, live, onPress }: { chat: SocialChat; live: number; onPr
       style={styles.row}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${chat.name}${chat.kind === 'campfire' ? ', campfire chat' : chat.kind === 'forest' ? ', forest' : ''}${live > 0 ? (chat.kind === 'dm' ? ', locked in now' : `, ${live} locked in now`) : ''}${unread > 0 ? `, ${unread} unread` : ''}${muted ? ', muted' : ''}`}>
+      accessibilityLabel={`${chat.name}${chat.kind === 'campfire' ? ', campfire chat' : chat.kind === 'forest' ? ', circle' : ''}${live > 0 ? (chat.kind === 'dm' ? ', locked in now' : `, ${live} locked in now`) : ''}${unread > 0 ? `, ${unread} unread` : ''}${muted ? ', muted' : ''}`}>
       <View>
         {chat.kind === 'campfire' || chat.kind === 'forest' ? (
           <View style={[styles.avatar, styles.campfireAvatar]}>

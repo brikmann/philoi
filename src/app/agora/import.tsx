@@ -326,7 +326,7 @@ export default function AgoraImportScreen() {
                   on={false}
                   onPress={() => toRoom('campfire')}
                 />
-                <AudienceOption icon="forest" label="A forest" sub="pick which" on={false} onPress={() => toRoom('forest')} />
+                <AudienceOption icon="forest" label="A circle" sub="pick which" on={false} onPress={() => toRoom('forest')} />
               </>
             ) : null}
             <Text style={styles.note}>Comment-only · no likes. Tagged “from your story”.</Text>

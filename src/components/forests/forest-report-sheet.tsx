@@ -41,7 +41,7 @@ export function ForestReportSheet({
   }
 
   return (
-    <ForestSheet visible={visible} onClose={onClose} title="Report this forest">
+    <ForestSheet visible={visible} onClose={onClose} title="Report this circle">
       <Text style={styles.hint}>What’s wrong with it? A person reviews every report.</Text>
       {FOREST_REPORT_REASONS.map((r) => (
         <SheetRow

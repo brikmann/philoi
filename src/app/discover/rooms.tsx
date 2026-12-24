@@ -3,22 +3,26 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { CoverCard, EmptyLine, ErrorLine, JoinButton, SectionHead, useJoin } from '@/components/discover/kit';
+import { CoverCard, EmptyLine, SectionHead } from '@/components/discover/kit';
+import { KindPill, roomLiveText } from '@/components/forests/kinds';
 import { Icon } from '@/components/ui/icon';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { SpaceHeader } from '@/components/ui/space-kit';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import type { Branding } from '@/lib/api/branding';
-import { fetchDiscoverRooms, joinRoomFromCard, openRoom, type DiscoverRoom } from '@/lib/api/discover';
+import { fetchDiscoverRooms, openRoom, type DiscoverRoom } from '@/lib/api/discover';
 import { fetchMyGroups } from '@/lib/api/groups';
 import { useAuth } from '@/lib/auth/auth-context';
 
-// ROOMS BROWSE (ShareSpot ss2, mock 355) — cover-art cards, live-online counts, Your rooms +
-// Discover. Group messaging lives in Rooms, not Messages. Rooms themselves (detail, chat, the code
-// gate) are ss1's; this is the discovery surface. A code-gated room shows a lock and its Join routes
-// to ss1's gate screen (384), which lists the owner and mods to message for the code.
+// ROOMS BROWSE (ShareSpot ss2, mock 355) — cover-art cards, Your rooms + Discover. Rooms themselves
+// (the live screen, chat, the code gate) live under /room/[id]; this is the discovery surface.
+//
+// Spec 27 §1: a Room is WHERE / WHEN, so every card shows its LIVE state ("9 locked in" in green, or
+// "Quiet: last session 2h ago") and never a member count. Its one action is Enter: the room's own
+// "Lock in here" joins and starts the session. A code-gated room shows a lock, and entering it lands
+// on the gate screen (384), which lists the owner and mods to message for the code.
 
-type Mine = { id: string; name: string; branding: Branding; sub: string; online: number };
+type Mine = { id: string; name: string; branding: Branding; sub: string; online: number; last: string | null };
 
 export default function RoomsBrowse() {
   const router = useRouter();
@@ -27,7 +31,6 @@ export default function RoomsBrowse() {
   const [query, setQuery] = useState('');
   const [mine, setMine] = useState<Mine[] | null>(null);
   const [found, setFound] = useState<{ q: string; rows: DiscoverRoom[] } | null>(null);
-  const joins = useJoin();
   const q = query.trim();
 
   // Your rooms: every membership (private ones included), with live counts from the discover list.
@@ -38,13 +41,15 @@ export default function RoomsBrowse() {
       .then(([groups, listed]) => {
         if (!live) return;
         const online = new Map(listed.map((r) => [r.id, r.online_count]));
+        const last = new Map(listed.map((r) => [r.id, r.last_activity_at]));
         setMine(
           groups.map((g) => ({
             id: g.id,
             name: g.name,
             branding: g as typeof g & Branding,
-            sub: [g.course_code, g.role === 'owner' ? 'you own it' : g.role === 'admin' ? 'moderator' : null].filter(Boolean).join(' · ') || 'Room',
+            sub: [g.course_code, g.role === 'owner' ? 'you own it' : g.role === 'admin' ? 'moderator' : null].filter(Boolean).join(' · '),
             online: online.get(g.id) ?? 0,
+            last: last.get(g.id) ?? null,
           })),
         );
       })
@@ -106,7 +111,15 @@ export default function RoomsBrowse() {
         {mineShown.length > 0 ? <SectionHead title="Your rooms" /> : null}
         <View style={styles.cards}>
           {mineShown.map((m) => (
-            <CoverCard key={m.id} id={m.id} branding={m.branding} title={m.name} sub={m.sub} online={m.online} onPress={() => openRoom(router, m.id)} />
+            <CoverCard
+              key={m.id}
+              id={m.id}
+              branding={m.branding}
+              title={m.name}
+              sub={liveSub(m.online, m.last, m.sub)}
+              online={m.online}
+              onPress={() => openRoom(router, m.id)}
+            />
           ))}
         </View>
 
@@ -119,23 +132,26 @@ export default function RoomsBrowse() {
               id={r.id}
               branding={r}
               title={r.name}
-              sub={[`${r.member_count} ${r.member_count === 1 ? 'member' : 'members'}`, r.course_code, r.join_policy === 'code' ? 'code to join' : null]
-                .filter(Boolean)
-                .join(' · ')}
+              sub={liveSub(r.online_count, r.last_activity_at, [r.course_code, r.join_policy === 'code' ? 'code to enter' : null].filter(Boolean).join(' · '))}
               online={r.online_count}
               locked={r.join_policy === 'code'}
               onPress={() => openRoom(router, r.id)}
-              action={<JoinButton label={r.name} state={joins.state[r.id]} onPress={() => joins.run(r.id, () => joinRoomFromCard(router, r.id))} />}
+              action={<KindPill label="Enter" tone="quiet" onPress={() => openRoom(router, r.id)} accessibilityLabel={`Enter ${r.name}`} />}
             />
           ))}
         </View>
         {discover && discover.length === 0 ? (
           <EmptyLine onPress={() => router.push('/group/create')}>{q ? `No rooms match “${q}” — start one ›` : 'No open rooms yet — start one ›'}</EmptyLine>
         ) : null}
-        <ErrorLine message={joins.error} />
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+/** The card's sub line. A live room's count is the card's green "N locked in"; a quiet one says when. */
+function liveSub(online: number, last: string | null, tail: string): string {
+  if (online > 0) return tail;
+  return [roomLiveText(0, last).text, tail].filter(Boolean).join(' · ');
 }
 
 const styles = StyleSheet.create({

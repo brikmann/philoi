@@ -106,7 +106,7 @@ export default function ForestChatScreen() {
   const loadouts = usePublicLoadouts(senders);
 
   const isMember = forest?.my_status === 'active';
-  const name = forest?.name ?? 'Forest';
+  const name = forest?.name ?? 'Circle';
   // 0284 · the room's mute — a forest is a loud room, and its pushes are the first thing people
   // want quieter. Only a member is offered it: chat_set_muted refuses anyone else.
   const mute = useRoomMute('forest', isMember ? id : null, supported);
@@ -160,8 +160,8 @@ export default function ForestChatScreen() {
         <View style={styles.center}>
           <EmptyState
             glyph="chat"
-            title="Forest chat is on its way"
-            body="This forest's conversation happens in its feed for now."
+            title="Circle chat is on its way"
+            body="This circle's conversation happens in its posts for now."
           />
         </View>
       </Screen>
@@ -179,7 +179,7 @@ export default function ForestChatScreen() {
       <View style={styles.body}>
         {shut ? (
           <View style={styles.center}>
-            <Text style={styles.shutText}>Join this forest to chat in it.</Text>
+            <Text style={styles.shutText}>Join this circle to chat in it.</Text>
           </View>
         ) : (
           <>
