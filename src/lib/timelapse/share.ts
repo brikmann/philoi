@@ -1,7 +1,7 @@
 import { Alert } from 'react-native';
 
-import { createAgoraPost } from '@/lib/api/agora';
-import { prepareAgoraVideo, uploadAgoraVideo } from '@/lib/api/agora-video';
+import { createAgoraPost, deleteAgoraPost, fetchAgoraItem } from '@/lib/api/agora';
+import { itemVideo, prepareAgoraVideo, uploadAgoraVideo } from '@/lib/api/agora-video';
 import { withPermissionPrompt } from '@/lib/permission-prompt';
 import {
   canShareComposedToInstagram,
@@ -78,6 +78,14 @@ export async function saveClipToLibrary(uri: string): Promise<boolean> {
   }
 }
 
+/**
+ * The clip reached the server but the post did not come out as a clip (26 §G): no video snapshot
+ * with a poster frame, or the lock-in fell off. The half-post is taken back down before this is
+ * thrown, so the clip screen's "Couldn't post the clip" retry starts clean instead of leaving a
+ * text-only "Locked in 1h 52m" card on the Log.
+ */
+export class ClipPostIncompleteError extends Error {}
+
 /** Post the clip as a Log post. Resolves the post id. */
 export async function postClip(input: {
   uri: string;
@@ -88,8 +96,10 @@ export async function postClip(input: {
   onProgress?: (fraction: number) => void;
 }): Promise<string> {
   const prepared = await prepareAgoraVideo({ uri: input.uri }, (p) => input.onProgress?.(p * 0.3));
+  // uploadAgoraVideo throws on a failed PUT (video or poster), so a failed upload never reaches
+  // createAgoraPost: the clip screen shows its retry and nothing is posted.
   const key = await uploadAgoraVideo(prepared, (p) => input.onProgress?.(0.3 + p * 0.7));
-  return createAgoraPost({
+  const id = await createAgoraPost({
     body: input.body,
     userId: input.userId,
     // Friends-only by default (TL-1 T6). The clip screen has no audience picker on purpose: wider
@@ -100,4 +110,34 @@ export async function postClip(input: {
       { kind: 'video' as const, ref_id: null, key },
     ],
   });
+  await assertClipPosted(id, input.checkInId !== null);
+  return id;
+}
+
+/**
+ * Read the post back and check it carries BOTH halves: the `video` attachment with its
+ * poster_key (what AgoraVideoTile needs, else every card falls back to the text StudyMoment) and,
+ * when the session had a check-in, the `lockin` attachment. A read that fails is not proof of a
+ * bad post, so only a post we could read and found short is taken down.
+ */
+async function assertClipPosted(postId: string, wantLockin: boolean): Promise<void> {
+  let item: Awaited<ReturnType<typeof fetchAgoraItem>>;
+  try {
+    item = await fetchAgoraItem(postId, 'post');
+  } catch (e) {
+    console.warn('[timelapse] could not read the clip post back:', e);
+    return;
+  }
+  if (!item) return;
+  const hasVideo = itemVideo(item) !== null;
+  const hasLockin = (item.attachments ?? []).some((a) => a?.kind === 'lockin');
+  if (hasVideo && (hasLockin || !wantLockin)) return;
+  try {
+    await deleteAgoraPost(postId);
+  } catch (e) {
+    console.warn('[timelapse] could not take down the incomplete clip post:', e);
+  }
+  throw new ClipPostIncompleteError(
+    hasVideo ? 'The lock-in didn’t attach to the clip.' : 'The clip didn’t attach to the post.'
+  );
 }

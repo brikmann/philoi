@@ -7,7 +7,8 @@ import { Colors, Fonts } from '@/constants/theme';
 // THE BOTTOM BAR, drawn (ShareSpot, mock 346): Home · Search · ➕Post · Lock In · You.
 //
 // POSTING IS THE CENTERPIECE. The raised slot is no longer a tab: it is the Post button, an ember
-// rounded-square lifted out of the bar, and a tap opens the composer (agora/compose) from any screen.
+// rounded-square lifted out of the bar, and a tap opens the composer (/compose, the one composer
+// since 26 §E — agora/compose is legacy, reached only from share-intake / agora/import) from any screen.
 // It is never "lit" — there is no Post screen to be on — so `active` only ever names one of the four
 // tabs around it.
 //
@@ -26,7 +27,7 @@ export type SlotKey = TabKey | 'post';
 export const TAB_SLOTS: { key: SlotKey; href: string; label: string; glyph: NavGlyphName; center?: boolean }[] = [
   { key: 'index', href: '/', label: 'Home', glyph: 'home' },
   { key: 'social', href: '/social', label: 'Search', glyph: 'search' },
-  { key: 'post', href: '/agora/compose', label: 'Post', glyph: 'plus', center: true },
+  { key: 'post', href: '/compose', label: 'Post', glyph: 'plus', center: true },
   { key: 'lockin', href: '/lock-in', label: 'Lock In', glyph: 'pencil' },
   { key: 'profile', href: '/profile', label: 'You', glyph: 'person' },
 ];

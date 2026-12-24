@@ -7,6 +7,7 @@ import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTimin
 import { FlarePerimeter } from '@/components/economy/flare-perimeter';
 import { ProfileHero } from '@/components/economy/profile-hero';
 import { resolveCosmetics } from '@/components/identity-v2/equipped';
+import { PostGrid, PostTabs, type PostTab } from '@/components/identity-v2/profile-v2';
 import { FlameBadge } from '@/components/identity-v2/renderers';
 import { FriendListeningBlock, FriendProfileIntegrationBlocks } from '@/components/integrations/profile-integration-blocks';
 import { IdentityAbout, WorkingToward } from '@/components/identity/identity-card';
@@ -33,6 +34,7 @@ import { respondFriendRequest, sendFriendRequest } from '@/lib/api/friend-reques
 import { removeFriend } from '@/lib/api/friends';
 import { fetchRelationshipWith } from '@/lib/api/leaderboard-social';
 import { fetchFriendAlertMutes, setFriendAlertMuted } from '@/lib/api/presence';
+import { fetchProfilePosts, postTileOfItem, type MyLogPost } from '@/lib/api/my-log';
 import { fetchProfileById } from '@/lib/api/profile';
 import { campfireUrl } from '@/lib/api/rooms';
 import { blockUser } from '@/lib/api/agora';
@@ -352,6 +354,9 @@ export function FriendProfileView({ userId }: { userId: string }) {
         {relationship === 'friends' && <FriendProfileIntegrationBlocks userId={userId} style={styles.integrations} />}
         <ProfileStatsRow hall={theirHall} prCount={null} />
         <ShowcaseWall userId={userId} isOwn={false} identity={identity} prs={[]} longest={showcase.longest} />
+
+        {/* 26 §F · their posts, the same grid and viewer as your own profile. */}
+        <TheirPosts userId={userId} />
       </ScrollView>
 
       {/* Spec 24 #12 (mock G): their flare glows round the screen edge, at rest (tier 1) — never
@@ -382,7 +387,52 @@ export function FriendProfileView({ userId }: { userId: string }) {
   );
 }
 
+// ───────────────────────────── their posts (26 §F) ─────────────────────────────
+// Read through fetchProfilePosts: the server's per-post audience gate (can_see_agora_post, via
+// get_profile_posts or the Log's own get_agora_feed('log') until that exists), so this grid can only
+// show what this viewer's Log could already show them. Nothing reads agora_posts directly here.
+const THEIR_LIMIT = 30;
+
+function TheirPosts({ userId }: { userId: string }) {
+  const router = useRouter();
+  const [state, setState] = useState<{ userId: string; posts: MyLogPost[] | null }>({ userId, posts: null });
+  const [tab, setTab] = useState<PostTab>('posts');
+  useEffect(() => {
+    let alive = true;
+    fetchProfilePosts(userId, { limit: THEIR_LIMIT })
+      .then((items) => {
+        if (alive) setState({ userId, posts: items.map(postTileOfItem) });
+      })
+      .catch(() => {
+        if (alive) setState({ userId, posts: [] });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+  const posts = state.userId === userId ? state.posts : null;
+  // Nothing to show (none yet, or none this viewer may see): no empty grid, no tabs.
+  if (!posts || posts.length === 0) return null;
+  return (
+    <View style={styles.posts}>
+      <PostTabs value={tab} onChange={(t) => t !== 'archive' && setTab(t)} />
+      <View style={styles.postsBleed}>
+        <PostGrid
+          posts={posts}
+          lockinsOnly={tab === 'lockins'}
+          onOpen={(id) => router.push({ pathname: '/posts/[userId]', params: { userId, start: id } } as never)}
+        />
+      </View>
+      {tab === 'lockins' && !posts.some((p) => p.lockin) ? <Text style={styles.postsEmpty}>No lock-ins posted yet.</Text> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  posts: { marginTop: Spacing.three, gap: Spacing.twelve },
+  // The grid runs edge to edge (mock §3): out of the container's side padding.
+  postsBleed: { marginHorizontal: -Spacing.three },
+  postsEmpty: { fontFamily: Fonts.body, fontSize: 13, color: Colors.spaceDim },
   safeArea: {
     flex: 1,
     // Was Colors.cream, an opaque flat fill that painted over the deep-purple radial. These
