@@ -677,6 +677,7 @@ function RootNavigator() {
             not as somewhere you navigated to. */}
         <Stack.Screen name="agora/index" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="agora/[id]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
+        <Stack.Screen name="posts/[userId]" options={{ headerShown: false, contentStyle: headerlessContentStyle }} />
         <Stack.Screen name="agora/compose" options={{ headerShown: false, presentation: 'modal', contentStyle: modalContentStyle }} />
         {/* The v2 composer (center (+) under UI_V2). Declared HERE, headerless from the first frame
             (FIX-A): it used to set its options from inside the screen, so it mounted as a card with

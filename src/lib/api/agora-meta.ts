@@ -11,7 +11,7 @@ import type { AgoraItem } from '@/types/database';
 // 0308's RPCs are not in the generated Database types yet; untyped handle scoped to this file.
 const db = supabase as unknown as SupabaseClient;
 
-type MetaRow = { post_id: string; place_id: string | null; place_label: string | null; afterglow: boolean };
+type MetaRow = { post_id: string; place_id: string | null; place_label: string | null; afterglow: boolean; off_campus?: boolean };
 
 function isMissingServer(error: { code?: string } | null): boolean {
   return error?.code === 'PGRST202' || error?.code === '42P01';
@@ -29,7 +29,7 @@ export async function setAgoraPostMeta(postId: string, meta: { placeId: string |
   if (error) throw error;
 }
 
-/** Fill place_label / afterglow on a page of feed items. Never throws: a failed read = no chips. */
+/** Fill place_label / afterglow / off_campus (0344) on a page of feed items. Never throws: a failed read = no chips. */
 export async function mergeAgoraMeta(items: AgoraItem[]): Promise<AgoraItem[]> {
   const ids = items.filter((i) => i.item_type === 'post').map((i) => i.id);
   if (ids.length === 0) return items;
@@ -39,7 +39,7 @@ export async function mergeAgoraMeta(items: AgoraItem[]): Promise<AgoraItem[]> {
     const byId = new Map((data as MetaRow[]).map((r) => [r.post_id, r]));
     return items.map((i) => {
       const m = i.item_type === 'post' ? byId.get(i.id) : undefined;
-      return m ? { ...i, place_label: m.place_label, afterglow: m.afterglow } : i;
+      return m ? { ...i, place_label: m.place_label, afterglow: m.afterglow, off_campus: m.off_campus ?? false } : i;
     });
   } catch {
     return items;

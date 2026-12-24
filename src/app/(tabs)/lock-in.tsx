@@ -26,6 +26,7 @@ import {
 } from '@/lib/api/home';
 import { fetchMySocialChallenges } from '@/lib/api/social-challenges';
 import { useCompetition } from '@/lib/competition';
+import { openComposer } from '@/lib/compose/open-composer';
 import { startLockIn } from '@/lib/lockin-start';
 import type { AgoraItem, FitnessActivity, LockInCategory, SocialChallenge } from '@/types/database';
 
@@ -238,7 +239,7 @@ function LockInHubV1() {
 
         {/* ── 4 · the feed — a feed, not a stat sheet ── */}
         <SectionLabel>Study season 📚</SectionLabel>
-        <HubFeed items={feed} onCompose={() => router.push('/agora/compose')} />
+        <HubFeed items={feed} onCompose={() => openComposer()} />
 
         {/* ── 5 · challenges ── */}
         <SectionLabel>Challenges</SectionLabel>

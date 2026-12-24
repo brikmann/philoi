@@ -22,10 +22,8 @@ import { ForestsBrowse } from '@/components/forests/forests-browse';
 import { ReportBlockSheet } from '@/components/report-block-sheet';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { IconText } from '@/components/ui/icon';
-import { V2_COMPOSE_HREF } from '@/components/nav/bottom-bar-v2';
 import { NavGlyph } from '@/components/ui/nav-glyph';
 import { ScreenBackground } from '@/components/ui/screen-background';
-import { UI_V2 } from '@/constants/feature-flags';
 import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useAgoraFeed } from '@/hooks/use-agora-feed';
 import { usePublicLoadouts, useRefreshPublicLoadoutsOnFocus } from '@/hooks/use-public-loadouts';
@@ -42,6 +40,7 @@ import {
 } from '@/lib/api/agora';
 import { channelKey, fetchMyFeedChannels, parseFeedKey, type FeedChannel, type FeedKey } from '@/lib/api/feed-channels';
 import { useAuth } from '@/lib/auth/auth-context';
+import { openComposer } from '@/lib/compose/open-composer';
 import { getErrorMessage } from '@/lib/errors';
 import { formatTimeLeft } from '@/lib/format';
 import { shortSchoolName } from '@/lib/universities';
@@ -473,16 +472,10 @@ export function AgoraFeed({
                     onPress={() => {
                       track('agora_composer_opened', {});
                       // In a channel, the composer opens on that channel's lane.
-                      router.push(
-                        channel?.kind === 'campfire'
-                          ? { pathname: '/agora/compose', params: { campfireId: channel.id, campfireName: channel.name } }
-                          : channel?.kind === 'forest'
-                            ? { pathname: '/agora/compose', params: { forestId: channel.id, forestName: channel.name } }
-                            : // FIX-A: the bare row opens the same composer as the center (+). Only a channel
-                              // lane still needs the v1 sheet, the one that can post into a campfire/forest.
-                              UI_V2
-                              ? (V2_COMPOSE_HREF as never)
-                              : '/agora/compose'
+                      openComposer(
+                        channel?.kind === 'campfire' || channel?.kind === 'forest'
+                          ? { lane: { kind: channel.kind, id: channel.id, name: channel.name } }
+                          : {}
                       );
                     }}
                     accessibilityRole="button"
