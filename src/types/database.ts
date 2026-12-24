@@ -3105,9 +3105,41 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      /** 0345 · dwell telemetry for For campus. RLS: insert-own only, never readable by clients — write
+       *  through log_post_views (it upserts, drops your own posts and caps at 120 s). */
+      post_views: {
+        Row: { post_id: string; viewer_id: string; day: string; dwell_ms: number };
+        Insert: { post_id: string; viewer_id: string; day?: string; dwell_ms: number };
+        Update: never;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
+      // ── spec 26/27, migrations 0344–0348. Row shapes live in src/lib/api/live26.ts (the shared
+      //    contract) and src/lib/api/agora-meta.ts. ──
+      /** 0344 · p_off_campus: null keeps the flag, true = Off-campus (refused with a spot), false clears. */
+      set_agora_post_meta: {
+        Args: { p_post_id: string; p_place_id?: string | null; p_afterglow?: boolean; p_off_campus?: boolean | null };
+        Returns: undefined;
+      };
+      get_agora_post_meta: {
+        Args: { p_post_ids: string[] };
+        Returns: { post_id: string; place_id: string | null; place_label: string | null; afterglow: boolean; off_campus: boolean }[];
+      };
+      /** 0345 · returns the number of rows written. */
+      log_post_views: { Args: { p_views: import('@/lib/api/live26').PostView[] }; Returns: number };
+      /** 0346 · keep p_limit fixed across pages: the per-page diversity re-order depends on it. */
+      get_campus_feed: {
+        Args: { p_offset?: number; p_limit?: number };
+        Returns: import('@/lib/api/live26').RankedAgoraItem[];
+      };
+      get_campus_pulse: { Args: Record<string, never>; Returns: import('@/lib/api/live26').CampusPulse };
+      /** 0347 */
+      get_search_home: { Args: Record<string, never>; Returns: import('@/lib/api/live26').SearchHome };
+      /** 0348 */
+      place_liveliness: { Args: Record<string, never>; Returns: import('@/lib/api/live26').PlaceLiveliness[] };
+      get_room_live: { Args: { p_room_id: string }; Returns: import('@/lib/api/live26').RoomLive };
       // S2 clubs (real orgs), 0314. Row shapes live in src/lib/api/clubs.ts.
       club_directory_search: { Args: { p_query?: string | null }; Returns: import('@/lib/api/clubs').ClubDirectoryRow[] };
       club_create: {
@@ -4698,6 +4730,11 @@ export type AgoraItem = {
    */
   place_label?: string | null;
   afterglow?: boolean;
+  /**
+   * 0344 · the author picked Off-campus (a flag, never a location). The chip reads place_label, else
+   * "Off-campus" when this is true, else nothing — never the university (26 §H).
+   */
+  off_campus?: boolean;
 };
 
 /** The keyset cursor. Both halves, because two posts can share a millisecond. */
